@@ -42,8 +42,10 @@ Future<Uint8List> localStatementPdf(
     }
   }
 
-  String amount(Money value) =>
-      NumberFormat('#,##0.00', 'en').format(value.toDouble());
+  // Exact grouped text built from integer minor units: at least two
+  // decimals, and never a stored non-zero digit dropped, so three- and
+  // four-decimal amounts print exactly as recorded.
+  String amount(Money value) => formatStatementAmount(value);
   String signed(Money value) => value.minorUnits < 0
       ? '${amount(Money.fromMinorUnits(-value.minorUnits))} له'
       : amount(value);
@@ -228,4 +230,21 @@ Future<Uint8List> localStatementPdf(
     );
   }
   return pdf.save();
+}
+
+/// Grouped decimal text of [value] with at least [minDecimals] places that
+/// keeps every non-zero stored digit (up to [Money.scale]).
+String formatStatementAmount(Money value, {int minDecimals = 2}) {
+  final text = value.toDecimalString();
+  final negative = text.startsWith('-');
+  final parts = (negative ? text.substring(1) : text).split('.');
+  var fraction = parts.length > 1 ? parts[1] : '';
+  while (fraction.length > minDecimals && fraction.endsWith('0')) {
+    fraction = fraction.substring(0, fraction.length - 1);
+  }
+  final whole = parts.first.replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ',',
+  );
+  return '${negative ? '-' : ''}$whole${fraction.isEmpty ? '' : '.$fraction'}';
 }

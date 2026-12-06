@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muthbat/core/database/app_database.dart';
+import 'package:muthbat/core/finance/money.dart';
 import 'package:muthbat/features/merchant/data/local_statement_pdf.dart';
 import 'package:muthbat/features/merchant/data/merchant_repository.dart';
 import 'package:muthbat/features/merchant/data/statement_period.dart';
@@ -51,6 +52,17 @@ void main() {
         throwsArgumentError,
       );
     });
+  });
+
+  test('PDF amounts keep every recorded decimal', () {
+    String f(int minor) => formatStatementAmount(Money.fromMinorUnits(minor));
+    expect(f(12345670000), '1,234,567.00');
+    expect(f(12340), '1.234');
+    expect(f(12345), '1.2345');
+    expect(f(50), '0.005');
+    expect(f(15000), '1.50');
+    expect(f(-12340), '-1.234');
+    expect(f(0), '0.00');
   });
 
   group('local statement', () {
