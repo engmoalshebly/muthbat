@@ -336,8 +336,62 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     }
   }
 
-  void _showEntryActions(LedgerEntryModel entry) {
-    if (entry.entryType == 'reversal' || entry.isReversed) return;
+  Future<void> _confirmCancelUnsent(LedgerEntryModel entry) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إلغاء القيد؟'),
+        content: const Text(
+          'هذا القيد محفوظ على هذا الجهاز فقط ولم يُرسل إلى الخادم بعد. '
+          'سيُحذف نهائيًا ويُعاد رصيد العميل كما كان، دون تسجيل قيد عكسي.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('تراجع'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('إلغاء القيد'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted) return;
+    final ok = await ref
+        .read(merchantControllerProvider.notifier)
+        .cancelUnsentEntry(entry.clientRequestId);
+    if (!mounted) return;
+    TopNotice.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'أُلغي القيد قبل إرساله'
+              : ref.read(merchantControllerProvider).lastError ??
+                    'تعذر إلغاء القيد',
+        ),
+        backgroundColor: ok ? null : AppColors.error,
+      ),
+    );
+    await _loadEntries(showLoading: false);
+  }
+
+  Future<void> _showEntryActions(LedgerEntryModel entry) async {
+    if (entry.isReversed) return;
+    var cancellable = false;
+    if (entry.syncStatus != 'synced') {
+      try {
+        final ids = await ref
+            .read(merchantControllerProvider.notifier)
+            .cancellableEntryRequestIds(entry.businessCustomerId);
+        cancellable = ids.contains(entry.clientRequestId);
+      } catch (_) {
+        cancellable = false;
+      }
+    }
+    if (!mounted) return;
+    if (entry.entryType == 'reversal' && !cancellable) return;
 
     showModalBottomSheet(
       context: context,
@@ -374,70 +428,104 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
               overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 20),
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(12),
+            if (cancellable)
+              ListTile(
+                key: const Key('cancel-unsent-entry'),
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.error,
+                  ),
                 ),
-                child: const Icon(AppIcons.reversal, color: AppColors.warning),
+                title: const Text(
+                  'إلغاء القيد (لم يُرسل بعد)',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: const Text(
+                  'حذف القيد من هذا الجهاز قبل وصوله إلى الخادم',
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _confirmCancelUnsent(entry);
+                },
+              )
+            else
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.warning.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    AppIcons.reversal,
+                    color: AppColors.warning,
+                  ),
+                ),
+                title: const Text(
+                  'عكس القيد (إلغاء العملية)',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: const Text(
+                  'إدراج قيد تسوية معاكس للحفاظ على تدقيق السجل',
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openReversal(entry);
+                },
               ),
-              title: const Text(
-                'عكس القيد (إلغاء العملية)',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              subtitle: const Text(
-                'إدراج قيد تسوية معاكس للحفاظ على تدقيق السجل',
-              ),
-              onTap: () {
-                Navigator.pop(ctx);
-                _openReversal(entry);
-              },
-            ),
             const SizedBox(height: 8),
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
+            if (entry.entryType != 'reversal')
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    AppIcons.whatsapp,
+                    color: AppColors.primary,
+                  ),
                 ),
-                child: const Icon(AppIcons.whatsapp, color: AppColors.primary),
-              ),
-              title: const Text(
-                'مشاركة سند مالي عبر واتساب',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              subtitle: const Text(
-                'إرسال سند موثق بتفاصيل القيد والرصيد المتبقي للعميل',
-              ),
-              onTap: () async {
-                Navigator.pop(ctx);
-                final bizName = ref
-                    .read(merchantControllerProvider)
-                    .businessName;
-                final sent =
-                    await StatementSharingService.shareReceiptViaWhatsApp(
-                      businessName: bizName.isNotEmpty
-                          ? bizName
-                          : 'دفتر الحساب',
-                      customer: _customer,
-                      entry: entry,
-                    );
-                if (!sent && mounted) {
-                  TopNotice.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'تعذر فتح تطبيق واتساب. يرجى التأكد من تثبيته على جهازك.',
+                title: const Text(
+                  'مشاركة سند مالي عبر واتساب',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: const Text(
+                  'إرسال سند موثق بتفاصيل القيد والرصيد المتبقي للعميل',
+                ),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final bizName = ref
+                      .read(merchantControllerProvider)
+                      .businessName;
+                  final sent =
+                      await StatementSharingService.shareReceiptViaWhatsApp(
+                        businessName: bizName.isNotEmpty
+                            ? bizName
+                            : 'دفتر الحساب',
+                        customer: _customer,
+                        entry: entry,
+                      );
+                  if (!sent && mounted) {
+                    TopNotice.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'تعذر فتح تطبيق واتساب. يرجى التأكد من تثبيته على جهازك.',
+                        ),
+                        backgroundColor: AppColors.warning,
+                        behavior: SnackBarBehavior.floating,
                       ),
-                      backgroundColor: AppColors.warning,
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
-                }
-              },
-            ),
+                    );
+                  }
+                },
+              ),
           ],
         ),
       ),

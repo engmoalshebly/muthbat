@@ -919,6 +919,22 @@ class MerchantController extends StateNotifier<MerchantDashboardState> {
     }
   }
 
+  /// القيود التي لم تُرسل إلى الخادم بعد ويمكن إلغاؤها محليًا.
+  Future<Set<String>> cancellableEntryRequestIds(String businessCustomerId) =>
+      _repository.getCancellableEntryRequestIds(businessCustomerId);
+
+  /// إلغاء قيد لم يُرسل إلى الخادم بعد (لا يحتاج قيدًا عكسيًا).
+  Future<bool> cancelUnsentEntry(String clientRequestId) async {
+    try {
+      await _repository.cancelUnsentLedgerEntry(clientRequestId);
+      await loadDashboard();
+      return true;
+    } catch (e) {
+      state = state.copyWith(lastError: _friendlyError(e));
+      return false;
+    }
+  }
+
   /// تشغيل المزامنة الفورية
   Future<bool> syncNow() async {
     _requestBackgroundSync();

@@ -85,6 +85,25 @@ class SyncStatusBanner extends StatelessWidget {
             break;
         }
 
+        // عمليات لم تصل الخادم منذ يوم أو أكثر موجودة على هذا الجهاز فقط؛
+        // فقدان الجهاز يعني فقدانها، فيُرفع التنبيه إلى مستوى الخطر.
+        if (progress.state != SyncState.syncing &&
+            progress.isStale(DateTime.now())) {
+          final age = DateTime.now().difference(progress.oldestUnsyncedAt!);
+          final since = age.inDays >= 2
+              ? 'منذ ${age.inDays} أيام'
+              : age.inDays == 1
+              ? 'منذ يوم'
+              : 'منذ ${age.inHours} ساعة';
+          bgColor = AppColors.errorLight;
+          fgColor = AppColors.error;
+          icon = Icons.warning_amber_rounded;
+          text =
+              '$pending عملية لم تُرفع $since وهي محفوظة على هذا الجهاز فقط — '
+              'اتصل بالإنترنت واضغط هنا للمزامنة';
+          onTap = () => SyncEngine.instance.triggerSync();
+        }
+
         return Material(
           color: bgColor,
           child: InkWell(
