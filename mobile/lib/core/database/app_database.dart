@@ -318,31 +318,65 @@ class AppDatabase {
   /// Irreversibly removes every local trace of [userId] after the server
   /// confirmed the account deletion: database files, their encryption keys and
   /// the remembered-account preferences.
-  Future<void> deleteAccountData(String userId) =>
-      _serializeAccountTransition(() async {
-        if (!RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(userId)) {
-          throw ArgumentError('Invalid account id');
+  Future<void> deleteAccountData(
+    String userId,
+  ) => _serializeAccountTransition(() async {
+    if (!RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(userId)) {
+      throw ArgumentError('Invalid account id');
+    }
+    if (_accountId == userId) await _lockAccount();
+    final directory = await _factory.getDatabasesPath();
+    for (final name in [
+      _accountFileName(userId),
+      'muthbat_account_$userId.db',
+    ]) {
+      for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+        final file = File(join(directory, '$name$suffix'));
+        if (await file.exists()) await file.delete();
+      }
+      if (debugDatabaseFactory == null) {
+        await _keyStore.removePassphrase(name);
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    // The pre-account database is copied, not moved, into the account
+    // file. Remove the original too when it is this account's data.
+    const legacyClaimKey = 'muthbat_legacy_database_claim_v1';
+    final legacyPath = join(directory, _dbName);
+    var ownsLegacy =
+        prefs.getString(legacyClaimKey)?.endsWith(':$userId') ?? false;
+    if (!ownsLegacy && await File(legacyPath).exists()) {
+      try {
+        final old = await _factory.openDatabase(
+          legacyPath,
+          options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+        );
+        try {
+          final profiles = await old.query('local_profiles', columns: ['id']);
+          ownsLegacy = profiles.length == 1 && profiles.single['id'] == userId;
+        } finally {
+          await old.close();
         }
-        if (_accountId == userId) await _lockAccount();
-        final directory = await _factory.getDatabasesPath();
-        for (final name in [
-          _accountFileName(userId),
-          'muthbat_account_$userId.db',
-        ]) {
-          for (final suffix in const ['', '-wal', '-shm', '-journal']) {
-            final file = File(join(directory, '$name$suffix'));
-            if (await file.exists()) await file.delete();
-          }
-          if (debugDatabaseFactory == null) {
-            await _keyStore.removePassphrase(name);
-          }
-        }
-        final prefs = await SharedPreferences.getInstance();
-        for (final key in [_rememberedOwnerKey, _rememberedCustomerKey]) {
-          if (prefs.getString(key) == userId) await prefs.remove(key);
-        }
-        await prefs.remove('muthbat_legacy_account_claim_v1_$userId');
-      });
+      } catch (_) {
+        // Unreadable or another format: ownership is unproven, keep it.
+        ownsLegacy = false;
+      }
+    }
+    if (ownsLegacy) {
+      for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+        final file = File('$legacyPath$suffix');
+        if (await file.exists()) await file.delete();
+      }
+      if (debugDatabaseFactory == null) {
+        await _keyStore.removePassphrase(_dbName);
+      }
+      await prefs.remove(legacyClaimKey);
+    }
+    for (final key in [_rememberedOwnerKey, _rememberedCustomerKey]) {
+      if (prefs.getString(key) == userId) await prefs.remove(key);
+    }
+    await prefs.remove('muthbat_legacy_account_claim_v1_$userId');
+  });
 
   /// Reopens this account's database after another Flutter engine closed the
   /// native sqflite connection while this isolate retained a stale handle.
@@ -2157,6 +2191,20 @@ class AppDatabase {
         where: 'client_request_id = ?',
         whereArgs: [clientRequestId],
       );
+      // A rejected entry stops counting toward the displayed balance at once,
+      // exactly as the next server pull would compute it.
+      final rejected = await txn.query(
+        'local_ledger_entries',
+        where: 'client_request_id = ?',
+        whereArgs: [clientRequestId],
+        limit: 1,
+      );
+      if (rejected.isNotEmpty &&
+          _countsTowardLocalBalance(
+            rejected.single['sync_status'] as String?,
+          )) {
+        await _applyEntryToLocalBalances(txn, rejected.single, add: false);
+      }
       await txn.update(
         'local_ledger_entries',
         {'sync_status': 'dead_letter'},
@@ -2386,6 +2434,15 @@ class AppDatabase {
         where: 'client_request_id = ?',
         whereArgs: [clientRequestId],
       );
+      final retried = await txn.query(
+        'local_ledger_entries',
+        where: "client_request_id = ? AND sync_status = 'dead_letter'",
+        whereArgs: [clientRequestId],
+        limit: 1,
+      );
+      if (retried.isNotEmpty) {
+        await _applyEntryToLocalBalances(txn, retried.single, add: true);
+      }
       await txn.update(
         'local_ledger_entries',
         {'sync_status': 'pending_insert'},
@@ -2454,8 +2511,9 @@ class AppDatabase {
     });
   }
 
-  /// Removes an unsynced optimistic entry and undoes exactly what
-  /// [saveLedgerEntryOptimistic] added to the local balances.
+  /// Removes an unsynced optimistic entry. A rejected (dead_letter) entry was
+  /// already taken out of the balances when it was rejected; any other
+  /// unsynced entry is still counted and is taken out here.
   Future<void> _withdrawOptimisticLedgerEntry(
     Transaction txn,
     String clientRequestId,
@@ -2468,23 +2526,7 @@ class AppDatabase {
     );
     if (entries.isEmpty) return;
     final entry = entries.single;
-    final amountMinor =
-        (entry['amount_minor'] as num?)?.toInt() ??
-        Money.fromNum((entry['amount'] as num).toDouble()).minorUnits;
     final entryType = entry['entry_type'] as String;
-    final direction = (entry['direction'] as String?) ?? 'debit';
-    final custId = entry['business_customer_id'] as String;
-    final currency =
-        (entry['currency_code'] as String?)?.toUpperCase() ?? 'YER';
-    final isDebit =
-        entryType == 'debt' ||
-        entryType == 'fee' ||
-        (entryType == 'reversal' && direction == 'debit');
-    final isCredit =
-        entryType == 'payment' ||
-        entryType == 'discount' ||
-        (entryType == 'reversal' && direction != 'debit');
-    final signed = isDebit ? amountMinor : (isCredit ? -amountMinor : 0);
 
     if (entryType == 'reversal') {
       final queued = await txn.query(
@@ -2518,6 +2560,43 @@ class AppDatabase {
       }
     }
 
+    if (_countsTowardLocalBalance(entry['sync_status'] as String?)) {
+      await _applyEntryToLocalBalances(txn, entry, add: false);
+    }
+    await txn.delete(
+      'local_ledger_entries',
+      where: 'id = ?',
+      whereArgs: [entry['id']],
+    );
+  }
+
+  /// Mirrors the pull logic: the displayed balance is the server balance plus
+  /// every unsynced entry that may still be accepted. Rejected entries are
+  /// never part of it.
+  static bool _countsTowardLocalBalance(String? syncStatus) =>
+      syncStatus != null &&
+      (syncStatus.startsWith('pending') ||
+          syncStatus == 'failed' ||
+          syncStatus == 'blocked');
+
+  /// Adds or removes one unsynced entry from the cached balance projections.
+  Future<void> _applyEntryToLocalBalances(
+    Transaction txn,
+    Map<String, Object?> entry, {
+    required bool add,
+  }) async {
+    final amountMinor =
+        (entry['amount_minor'] as num?)?.toInt() ??
+        Money.fromNum((entry['amount'] as num).toDouble()).minorUnits;
+    final isDebit = ((entry['direction'] as String?) ?? 'debit') == 'debit';
+    final isCredit = !isDebit;
+    final custId = entry['business_customer_id'] as String;
+    final currency =
+        (entry['currency_code'] as String?)?.toUpperCase() ?? 'YER';
+    final factor = add ? -1 : 1;
+    final signed = factor * (isDebit ? amountMinor : -amountMinor);
+    final amount = factor * amountMinor;
+
     final balances = await txn.query(
       'local_customer_currency_balances',
       where: 'business_customer_id = ? AND currency_code = ?',
@@ -2532,12 +2611,11 @@ class AppDatabase {
       final balance =
           minor('current_balance_minor', 'current_balance') - signed;
       final debits =
-          minor('total_debits_minor', 'total_debits') -
-          (isDebit ? amountMinor : 0);
+          minor('total_debits_minor', 'total_debits') - (isDebit ? amount : 0);
       final credits =
           minor('total_credits_minor', 'total_credits') -
-          (isCredit ? amountMinor : 0);
-      final count = ((row['entry_count'] as num?)?.toInt() ?? 1) - 1;
+          (isCredit ? amount : 0);
+      final count = ((row['entry_count'] as num?)?.toInt() ?? 0) - factor;
       await txn.update(
         'local_customer_currency_balances',
         {
@@ -2599,11 +2677,6 @@ class AppDatabase {
         whereArgs: [custId],
       );
     }
-    await txn.delete(
-      'local_ledger_entries',
-      where: 'id = ?',
-      whereArgs: [entry['id']],
-    );
   }
 
   Future<bool> hasMutation(String clientRequestId) async {

@@ -45,6 +45,29 @@ void main() {
     expect(await store.getPendingMutationsCount(), 0);
 
     await store.lockAccount();
+
+    // A pre-account database is removed only when it belongs to the deleted
+    // account; another person's legacy data is left alone.
+    Future<void> writeLegacy(String profileId) async {
+      final legacy = await databaseFactoryFfi.openDatabase(
+        '${folder.path}/muthbat_offline_ledger.db',
+      );
+      await legacy.execute(
+        'CREATE TABLE IF NOT EXISTS local_profiles (id TEXT PRIMARY KEY)',
+      );
+      await legacy.delete('local_profiles');
+      await legacy.insert('local_profiles', {'id': profileId});
+      await legacy.close();
+    }
+
+    final legacyFile = File('${folder.path}/muthbat_offline_ledger.db');
+    await writeLegacy(kept);
+    await store.deleteAccountData(deleted);
+    expect(await legacyFile.exists(), isTrue);
+    await writeLegacy(deleted);
+    await store.deleteAccountData(deleted);
+    expect(await legacyFile.exists(), isFalse);
+
     await folder.delete(recursive: true);
   });
 }

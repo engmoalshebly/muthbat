@@ -70,6 +70,34 @@ void main() {
         attemptCount: 1,
         error: 'Credit limit exceeded',
       );
+      // Rejection alone already removes the entry from the displayed balance.
+      expect(await balance(), 60 * 10000);
+      // Retrying counts it again; a second rejection removes it once.
+      await store.retryDeadLetterMutation('rejected-debt');
+      expect(await balance(), before);
+      await store.markMutationDeadLetter(
+        'rejected-debt',
+        attemptCount: 2,
+        error: 'Credit limit exceeded',
+      );
+      await store.markMutationDeadLetter(
+        'rejected-debt',
+        attemptCount: 3,
+        error: 'Credit limit exceeded',
+      );
+      expect(await balance(), 60 * 10000);
+      // A server pull that follows the rejection must not change the outcome.
+      await store.upsertCurrencyBalancesFromServer('business-1', [
+        {
+          'business_customer_id': 'cust-1',
+          'currency_code': 'YER',
+          'current_balance': 0,
+          'total_debits': 0,
+          'total_credits': 0,
+          'entry_count': 0,
+        },
+      ]);
+      expect(await balance(), 60 * 10000);
 
       // A non-financial dependent can be dropped on its own.
       await expectLater(
@@ -111,6 +139,7 @@ void main() {
       expect(rows.single['total_credits_minor'], 40 * 10000);
       expect(await balance(), 60 * 10000);
       expect(before - await balance(), 2505000);
+      expect(await store.hasMutation('rejected-debt'), isFalse);
       expect(await store.getDeadLetterCount(), 0);
 
       // Withdrawing twice is harmless.
