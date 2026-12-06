@@ -144,6 +144,11 @@ void main() {
       isTrue,
     );
 
+    expect(
+      p.basename(p.dirname(p.dirname(stored))),
+      isNot('muthbat_attachments'),
+    );
+
     // Still referenced: the sweep keeps it.
     expect(await store.pruneOrphanAttachments(), 0);
     // Once uploaded and replaced by the server copy it is removed.
@@ -177,13 +182,36 @@ void main() {
   test('account deletion removes stored attachments', () async {
     final picked = await pickedFile('receipt.jpg');
     await debt(50, attachmentPath: picked.path);
-    final directory = Directory(
-      p.join(folder.path, 'muthbat_attachments', _account),
-    );
-    expect(directory.listSync(), hasLength(1));
+    final stored =
+        (await (await store.database).query(
+              'local_ledger_entries',
+            )).single['attachment_path']!
+            as String;
+    // Another environment's files for the same user id are not ours to delete.
+    final other = await File(
+      p.join(
+        folder.path,
+        'muthbat_attachments',
+        'other-env',
+        _account,
+        'a.jpg',
+      ),
+    ).create(recursive: true);
     await store.deleteAccountData(_account);
-    expect(directory.existsSync(), isFalse);
+    expect(File(stored).parent.existsSync(), isFalse);
+    expect(other.existsSync(), isTrue);
     await store.bindAccount(_account);
+  });
+
+  test('the sweep leaves a file whose entry is still being saved', () async {
+    final picked = await pickedFile('receipt.jpg');
+    final stored = await store.persistAttachment(picked.path);
+    // A sync finishing between the copy and the commit must not delete it.
+    expect(await store.pruneOrphanAttachments(), 0);
+    expect(File(stored).existsSync(), isTrue);
+    // A save that failed leaves nothing behind.
+    await store.finishAttachmentSave(stored, saved: false);
+    expect(File(stored).existsSync(), isFalse);
   });
 
   test('a debt over the credit limit is refused before saving', () async {

@@ -338,7 +338,8 @@ class AppDatabase {
         await _keyStore.removePassphrase(name);
       }
     }
-    final attachments = Directory(join(directory, _attachmentsDirName, userId));
+    // Same scope as the database files removed above.
+    final attachments = await _attachmentsDirectory(userId);
     if (await attachments.exists()) await attachments.delete(recursive: true);
     final prefs = await SharedPreferences.getInstance();
     // The pre-account database is copied, not moved, into the account
@@ -2249,8 +2250,18 @@ class AppDatabase {
 
   static const String _attachmentsDirName = 'muthbat_attachments';
 
+  /// Files copied but whose entry is not committed yet; the sweep skips them.
+  final Set<String> _attachmentsBeingSaved = {};
+
+  /// Scoped like the account database, so two environments on one install
+  /// never sweep or delete each other's files.
   Future<Directory> _attachmentsDirectory(String userId) async => Directory(
-    join(await _factory.getDatabasesPath(), _attachmentsDirName, userId),
+    join(
+      await _factory.getDatabasesPath(),
+      _attachmentsDirName,
+      _environmentNamespace,
+      userId,
+    ),
   );
 
   /// Copies a picked file into this account's private storage. The picker
@@ -2269,8 +2280,25 @@ class AppDatabase {
       directory.path,
       '${_uuid.v4()}${extension(sourcePath).toLowerCase()}',
     );
-    await source.copy(target);
+    _attachmentsBeingSaved.add(target);
+    try {
+      await source.copy(target);
+    } catch (_) {
+      _attachmentsBeingSaved.remove(target);
+      rethrow;
+    }
     return target;
+  }
+
+  /// Ends the sweep protection of [persistAttachment] once the entry that
+  /// refers to the file is committed. When [saved] is false the copy is
+  /// removed, because nothing will ever refer to it.
+  Future<void> finishAttachmentSave(String path, {required bool saved}) async {
+    try {
+      if (!saved) await deleteStoredAttachment(path);
+    } finally {
+      _attachmentsBeingSaved.remove(path);
+    }
   }
 
   /// Deletes a file only when it is one of this account's stored attachments.
@@ -2293,7 +2321,7 @@ class AppDatabase {
     final db = await database;
     var removed = 0;
     await for (final item in directory.list()) {
-      if (item is! File) continue;
+      if (item is! File || _attachmentsBeingSaved.contains(item.path)) continue;
       final name = basename(item.path);
       final queued = Sqflite.firstIntValue(
         await db.rawQuery(
@@ -2311,6 +2339,7 @@ class AppDatabase {
       );
       if ((queued ?? 0) > 0 || (shown ?? 0) > 0) continue;
       if (_accountId != userId) return removed;
+      if (_attachmentsBeingSaved.contains(item.path)) continue;
       await item.delete();
       removed++;
     }

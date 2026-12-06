@@ -818,24 +818,35 @@ class MerchantRepository {
     );
 
     // حفظ أوفلاين فوري في الكاش المحلي وتحديث أرصدة العملات
-    await AppDatabase.instance.saveLedgerEntryOptimistic(
-      entry: entry.toMap(),
-      commandType: RpcContract.cmdCreateLedgerEntry,
-      payload: payload,
-      dependentMutation: attachmentPath == null
-          ? null
-          : {
-              'client_request_id': _uuid.v4(),
-              'command_type': 'upload_attachment',
-              'local_ref_id': entryId,
-              'payload': {
-                'localPath': attachmentPath,
-                'entityId': entryId,
-                'filename': p.basename(attachmentPath),
-                'mimeType': _attachmentMimeType(attachmentPath),
+    var saved = false;
+    try {
+      await AppDatabase.instance.saveLedgerEntryOptimistic(
+        entry: entry.toMap(),
+        commandType: RpcContract.cmdCreateLedgerEntry,
+        payload: payload,
+        dependentMutation: attachmentPath == null
+            ? null
+            : {
+                'client_request_id': _uuid.v4(),
+                'command_type': 'upload_attachment',
+                'local_ref_id': entryId,
+                'payload': {
+                  'localPath': attachmentPath,
+                  'entityId': entryId,
+                  'filename': p.basename(attachmentPath),
+                  'mimeType': _attachmentMimeType(attachmentPath),
+                },
               },
-            },
-    );
+      );
+      saved = true;
+    } finally {
+      if (attachmentPath != null) {
+        await AppDatabase.instance.finishAttachmentSave(
+          attachmentPath,
+          saved: saved,
+        );
+      }
+    }
 
     // إطلاق محرك المزامنة في الخلفية
     _requestSync();
