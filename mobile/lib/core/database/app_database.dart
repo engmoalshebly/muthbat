@@ -136,7 +136,7 @@ class AppDatabase {
   static final AppDatabase instance = AppDatabase._();
 
   static const String _dbName = 'muthbat_offline_ledger.db';
-  static const int _dbVersion = 12;
+  static const int _dbVersion = 13;
 
   static const _uuid = Uuid();
   final DbEncryptionKeyStore _keyStore = DbEncryptionKeyStore();
@@ -338,6 +338,9 @@ class AppDatabase {
         await _keyStore.removePassphrase(name);
       }
     }
+    // Same scope as the database files removed above.
+    final attachments = await _attachmentsDirectory(userId);
+    if (await attachments.exists()) await attachments.delete(recursive: true);
     final prefs = await SharedPreferences.getInstance();
     // The pre-account database is copied, not moved, into the account
     // file. Remove the original too when it is this account's data.
@@ -521,6 +524,27 @@ class AppDatabase {
     if (oldVersion < 10) await _migrateToV10(db);
     if (oldVersion < 11) await _migrateToV11(db);
     if (oldVersion < 12) await _migrateToV12(db);
+    if (oldVersion < 13) await _migrateToV13(db, existingQueue: true);
+  }
+
+  /// v13: `dispatched_at` records the first time a command was handed to the
+  /// network. A command that was never dispatched cannot exist on the server,
+  /// so the merchant may cancel it locally without a reversal.
+  Future<void> _migrateToV13(Database db, {required bool existingQueue}) async {
+    await _addColumnIfMissing(
+      db,
+      'offline_mutations_queue',
+      'dispatched_at',
+      'dispatched_at TEXT',
+    );
+    if (existingQueue) {
+      // History before this column is unknown: treat every queued command as
+      // possibly sent, so none of them becomes cancellable by mistake.
+      await db.execute(
+        'UPDATE offline_mutations_queue SET dispatched_at = created_at '
+        'WHERE dispatched_at IS NULL',
+      );
+    }
   }
 
   Future<void> _migrateToV11(Database db) async {
@@ -1037,6 +1061,7 @@ class AppDatabase {
         created_at TEXT NOT NULL
       )
     ''');
+    await _migrateToV13(db, existingQueue: false);
 
     // 7. جدول النزاعات المحلية
     await db.execute('''
@@ -2117,14 +2142,256 @@ class AppDatabase {
     return recovered;
   }
 
-  Future<void> markMutationSyncing(String clientRequestId) async {
+  /// Claims a due command for dispatch. Returns false when the command is no
+  /// longer due (for example the merchant cancelled it a moment ago); the
+  /// caller must then not send it.
+  Future<bool> markMutationSyncing(String clientRequestId) async {
     final db = await database;
-    await db.update(
-      'offline_mutations_queue',
-      {'status': 'syncing'},
-      where: 'client_request_id = ?',
-      whereArgs: [clientRequestId],
+    final claimed = await db.rawUpdate(
+      "UPDATE offline_mutations_queue SET status = 'syncing', "
+      'dispatched_at = COALESCE(dispatched_at, ?) '
+      "WHERE client_request_id = ? AND status IN ('pending', 'failed')",
+      [DateTime.now().toIso8601String(), clientRequestId],
     );
+    return claimed > 0;
+  }
+
+  /// Client request ids of ledger entries that were saved on this device and
+  /// have not been handed to the network yet, so they can still be cancelled.
+  Future<Set<String>> getCancellableEntryRequestIds(
+    String businessCustomerId,
+  ) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      '''SELECT q.client_request_id FROM offline_mutations_queue q
+      JOIN local_ledger_entries e ON e.client_request_id = q.client_request_id
+      WHERE e.business_customer_id = ? AND e.sync_status != 'synced'
+        AND q.status = 'pending' AND q.dispatched_at IS NULL''',
+      [businessCustomerId],
+    );
+    return rows.map((row) => row['client_request_id'] as String).toSet();
+  }
+
+  /// Cancels a ledger entry (or a queued reversal) that never left this
+  /// device. The check and the withdrawal run in one transaction against the
+  /// same row the sync engine claims, so a command is either cancelled or
+  /// sent, never both. Returns the local attachment files to delete.
+  Future<List<String>> cancelUnsentLedgerEntry(String clientRequestId) async {
+    final db = await database;
+    final attachments = <String>[];
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'offline_mutations_queue',
+        where: 'client_request_id = ?',
+        whereArgs: [clientRequestId],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        throw StateError('تمت مزامنة هذا القيد؛ استخدم «عكس القيد» لتصحيحه.');
+      }
+      final mutation = rows.single;
+      if (!isFinancialSyncCommand(mutation['command_type'] as String? ?? '')) {
+        throw StateError('هذه العملية ليست قيدًا ماليًا.');
+      }
+      final requests = [
+        ...await _mutationDescendants(txn, clientRequestId),
+        clientRequestId,
+      ];
+      final placeholders = List.filled(requests.length, '?').join(',');
+      final sent = Sqflite.firstIntValue(
+        await txn.rawQuery(
+          'SELECT COUNT(*) FROM offline_mutations_queue '
+          'WHERE client_request_id IN ($placeholders) '
+          "AND (dispatched_at IS NOT NULL OR status = 'syncing')",
+          requests,
+        ),
+      );
+      if (mutation['status'] != 'pending' || (sent ?? 0) > 0) {
+        throw StateError(
+          'بدأ إرسال هذا القيد إلى الخادم ولا يمكن إلغاؤه الآن. '
+          'انتظر اكتمال المزامنة ثم استخدم «عكس القيد».',
+        );
+      }
+      // Children first, so a cancelled parent never leaves an orphan behind.
+      for (final request in requests) {
+        final queued = await txn.query(
+          'offline_mutations_queue',
+          columns: ['command_type', 'payload_json'],
+          where: 'client_request_id = ?',
+          whereArgs: [request],
+          limit: 1,
+        );
+        if (queued.isNotEmpty &&
+            queued.single['command_type'] == 'upload_attachment') {
+          try {
+            final payload =
+                jsonDecode(queued.single['payload_json'] as String) as Map;
+            final path = payload['localPath'] as String?;
+            if (path != null) attachments.add(path);
+          } catch (_) {}
+        }
+        await _withdrawOptimisticLedgerEntry(txn, request);
+        await txn.delete(
+          'local_dispute_messages',
+          where: "client_request_id = ? AND sync_status != 'synced'",
+          whereArgs: [request],
+        );
+        await txn.delete(
+          'offline_mutations_queue',
+          where: 'client_request_id = ?',
+          whereArgs: [request],
+        );
+      }
+    });
+    return attachments;
+  }
+
+  // ==================== مرفقات القيود غير المرفوعة ====================
+
+  static const String _attachmentsDirName = 'muthbat_attachments';
+
+  /// Files copied but whose entry is not committed yet; the sweep skips them.
+  final Set<String> _attachmentsBeingSaved = {};
+
+  /// Scoped like the account database, so two environments on one install
+  /// never sweep or delete each other's files.
+  Future<Directory> _attachmentsDirectory(String userId) async => Directory(
+    join(
+      await _factory.getDatabasesPath(),
+      _attachmentsDirName,
+      _environmentNamespace,
+      userId,
+    ),
+  );
+
+  /// Copies a picked file into this account's private storage. The picker
+  /// hands out a path in the OS cache, which the system may purge long before
+  /// a queued upload runs; the copy lives until the upload is confirmed.
+  Future<String> persistAttachment(String sourcePath) async {
+    final userId = _accountId;
+    if (userId == null) throw StateError('لا يوجد حساب مفتوح.');
+    final source = File(sourcePath);
+    if (!await source.exists()) {
+      throw const FileSystemException('attachment_file_missing');
+    }
+    final directory = await _attachmentsDirectory(userId);
+    await directory.create(recursive: true);
+    final target = join(
+      directory.path,
+      '${_uuid.v4()}${extension(sourcePath).toLowerCase()}',
+    );
+    _attachmentsBeingSaved.add(target);
+    try {
+      await source.copy(target);
+    } catch (_) {
+      _attachmentsBeingSaved.remove(target);
+      rethrow;
+    }
+    return target;
+  }
+
+  /// Ends the sweep protection of [persistAttachment] once the entry that
+  /// refers to the file is committed. When [saved] is false the copy is
+  /// removed, because nothing will ever refer to it.
+  Future<void> finishAttachmentSave(String path, {required bool saved}) async {
+    try {
+      if (!saved) await deleteStoredAttachment(path);
+    } finally {
+      _attachmentsBeingSaved.remove(path);
+    }
+  }
+
+  /// Deletes a file only when it is one of this account's stored attachments.
+  Future<void> deleteStoredAttachment(String path) async {
+    final userId = _accountId;
+    if (userId == null) return;
+    final directory = await _attachmentsDirectory(userId);
+    if (!isWithin(directory.path, path)) return;
+    final file = File(path);
+    if (await file.exists()) await file.delete();
+  }
+
+  /// Removes stored attachments that no queued upload and no local entry
+  /// refers to any more (uploaded and replaced by the server copy).
+  Future<int> pruneOrphanAttachments() async {
+    final userId = _accountId;
+    if (userId == null) return 0;
+    final directory = await _attachmentsDirectory(userId);
+    if (!await directory.exists()) return 0;
+    final db = await database;
+    var removed = 0;
+    await for (final item in directory.list()) {
+      if (item is! File || _attachmentsBeingSaved.contains(item.path)) continue;
+      final name = basename(item.path);
+      final queued = Sqflite.firstIntValue(
+        await db.rawQuery(
+          'SELECT COUNT(*) FROM offline_mutations_queue '
+          "WHERE command_type = 'upload_attachment' AND instr(payload_json, ?) > 0",
+          [name],
+        ),
+      );
+      final shown = Sqflite.firstIntValue(
+        await db.rawQuery(
+          'SELECT COUNT(*) FROM local_ledger_entries '
+          'WHERE attachment_path IS NOT NULL AND instr(attachment_path, ?) > 0',
+          [name],
+        ),
+      );
+      if ((queued ?? 0) > 0 || (shown ?? 0) > 0) continue;
+      if (_accountId != userId) return removed;
+      if (_attachmentsBeingSaved.contains(item.path)) continue;
+      await item.delete();
+      removed++;
+    }
+    return removed;
+  }
+
+  /// What the server will compare a new entry against: the customer's credit
+  /// limit and the balance in [currencyCode], including unsynced entries.
+  Future<({int balanceMinor, int? creditLimitMinor})> getEntryLimitSnapshot(
+    String businessCustomerId,
+    String currencyCode,
+  ) async {
+    final db = await database;
+    final balances = await db.query(
+      'local_customer_currency_balances',
+      columns: ['current_balance', 'current_balance_minor'],
+      where: 'business_customer_id = ? AND currency_code = ?',
+      whereArgs: [businessCustomerId, currencyCode],
+      limit: 1,
+    );
+    var balanceMinor = 0;
+    if (balances.isNotEmpty) {
+      final row = balances.single;
+      balanceMinor =
+          (row['current_balance_minor'] as num?)?.toInt() ??
+          Money.fromNum((row['current_balance'] as num?) ?? 0).minorUnits;
+    }
+    final customers = await db.query(
+      'local_business_customers',
+      columns: ['credit_limit'],
+      where: 'id = ?',
+      whereArgs: [businessCustomerId],
+      limit: 1,
+    );
+    final limit = customers.isEmpty
+        ? null
+        : customers.single['credit_limit'] as num?;
+    return (
+      balanceMinor: balanceMinor,
+      creditLimitMinor: limit == null ? null : Money.fromNum(limit).minorUnits,
+    );
+  }
+
+  /// Creation time of the oldest command that has not reached the server.
+  Future<DateTime?> getOldestUnsyncedMutationAt() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT MIN(created_at) AS oldest FROM offline_mutations_queue '
+      "WHERE status IN ('pending', 'syncing', 'failed')",
+    );
+    final raw = rows.isEmpty ? null : rows.single['oldest'] as String?;
+    return raw == null ? null : DateTime.tryParse(raw);
   }
 
   Future<void> markMutationFailed(
