@@ -1,0 +1,67 @@
+// All HTTP calls are intercepted: no account is created, closed or deleted.
+Deno.test("account deletion needs a session, an explicit confirmation and the password", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalServe = Deno.serve;
+  const env = new Map<string, string | undefined>();
+  for (const [key, value] of Object.entries({ SUPABASE_URL: "https://example.test", SUPABASE_ANON_KEY: "test-anon-key", SUPABASE_SERVICE_ROLE_KEY: "test-service-key" })) {
+    env.set(key, Deno.env.get(key));
+    Deno.env.set(key, value);
+  }
+  const userId = "d1950000-0000-4000-8000-000000000001";
+  const calls: string[] = [];
+  let passwordAccepted = false;
+  let handler: (request: Request) => Promise<Response>;
+  try {
+    Deno.serve = ((callback: typeof handler) => { handler = callback; return {}; }) as unknown as typeof Deno.serve;
+    globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+      const request = input instanceof Request ? input : null;
+      const url = new URL(request ? request.url : input.toString());
+      const method = request?.method ?? init?.method ?? "GET";
+      const authorization = new Headers(request?.headers ?? init?.headers).get("authorization") ?? "";
+      const reply = (data: unknown, status = 200) =>
+        Promise.resolve(new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } }));
+      if (url.pathname === "/auth/v1/user") {
+        return authorization === "Bearer valid-user-token"
+          ? reply({ id: userId, phone: "967777123456", aud: "authenticated" })
+          : reply({ msg: "invalid" }, 401);
+      }
+      if (url.pathname.endsWith("/service_consume_rate_limit")) return reply(null);
+      if (url.pathname === "/auth/v1/token") {
+        calls.push("password");
+        return passwordAccepted
+          ? reply({ access_token: "a", refresh_token: "r", token_type: "bearer", expires_in: 900, user: { id: userId, aud: "authenticated" } })
+          : reply({ error_code: "invalid_credentials", msg: "Invalid login credentials" }, 400);
+      }
+      if (url.pathname.endsWith("/service_close_user_account")) { calls.push("close"); return reply({ status: "closed" }); }
+      if (url.pathname === `/auth/v1/admin/users/${userId}` && method === "DELETE") {
+        calls.push(`delete:${JSON.stringify(init?.body ? JSON.parse(init.body as string) : null)}`);
+        return reply({});
+      }
+      throw new Error(`Unexpected request ${method} ${url}`);
+    }) as typeof fetch;
+    await import("./index.ts");
+    const send = async (token: string, body: unknown) => {
+      const response = await handler!(new Request("https://example.test/delete-account", {
+        method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      }));
+      await response.body?.cancel();
+      return response.status;
+    };
+    const ok = { confirm: "DELETE_MY_ACCOUNT", password: "correct-password" };
+    if (await send("stolen-or-anon-token", ok) !== 401) throw new Error("A request without a valid session must be refused");
+    if (await send("valid-user-token", { password: "correct-password" }) !== 422) throw new Error("Missing confirmation must be refused");
+    if (await send("valid-user-token", ok) !== 403) throw new Error("A wrong password must be refused");
+    if (calls.some((call) => call !== "password")) throw new Error("Nothing may be closed or deleted before the password is proven");
+    passwordAccepted = true;
+    if (await send("valid-user-token", ok) !== 200) throw new Error("A confirmed request must succeed");
+    const tail = calls.slice(-3);
+    if (tail[0] !== "password" || tail[1] !== "close" || tail[2] !== 'delete:{"should_soft_delete":true}') {
+      throw new Error(`Deletion must close data then soft-delete the auth user, got ${tail.join(" > ")}`);
+    }
+  } finally {
+    Deno.serve = originalServe;
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of env) { if (value === undefined) Deno.env.delete(key); else Deno.env.set(key, value); }
+  }
+});

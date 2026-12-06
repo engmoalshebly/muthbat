@@ -18,14 +18,48 @@ class DaraiChatConfig {
     this.webSocketPath = '/ws/ws',
   });
 
-  const DaraiChatConfig.development()
-    : baseUrl = 'https://devdarai.prideidea.com',
-      cId = 'appchat_da989a3626a7',
-      appId = 'app_1cf1c3bc',
-      platform = 'appchat',
-      tokenPath = '/ws/token',
-      uploadPath = '/ws/upload',
-      webSocketPath = '/ws/ws';
+  static const String _envBaseUrl = String.fromEnvironment('DARAI_BASE_URL');
+  static const String _envCId = String.fromEnvironment('DARAI_CID');
+  static const String _envAppId = String.fromEnvironment('DARAI_APP_ID');
+  static const String _appEnv = String.fromEnvironment(
+    'APP_ENV',
+    defaultValue: 'dev',
+  );
+
+  // Development channel. Used only by dev builds; staging and production must
+  // inject their own channel at build time or the support chat stays hidden.
+  static const DaraiChatConfig _development = DaraiChatConfig(
+    baseUrl: 'https://devdarai.prideidea.com',
+    cId: 'appchat_da989a3626a7',
+    appId: 'app_1cf1c3bc',
+  );
+
+  /// The support channel for this build, or null when none is configured.
+  static DaraiChatConfig? get current => resolve(
+    appEnv: _appEnv,
+    baseUrl: _envBaseUrl,
+    cId: _envCId,
+    appId: _envAppId,
+  );
+
+  static DaraiChatConfig? resolve({
+    required String appEnv,
+    required String baseUrl,
+    required String cId,
+    required String appId,
+  }) {
+    if (baseUrl.isNotEmpty && cId.isNotEmpty && appId.isNotEmpty) {
+      final uri = Uri.tryParse(baseUrl);
+      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return null;
+      if (appEnv == 'prod' &&
+          uri.host == Uri.parse(_development.baseUrl).host) {
+        return null;
+      }
+      return DaraiChatConfig(baseUrl: baseUrl, cId: cId, appId: appId);
+    }
+    final isDev = appEnv != 'prod' && appEnv != 'staging';
+    return isDev ? _development : null;
+  }
 
   final String baseUrl;
   final String cId;
@@ -37,7 +71,6 @@ class DaraiChatConfig {
 }
 
 class DaraiChatClient {
-  static const developmentConfig = DaraiChatConfig.development();
   static const _supportedMediaTypes = {'audio', 'document', 'image', 'video'};
   static const _supportedImageMimeTypes = {
     'image/jpeg',
@@ -45,7 +78,7 @@ class DaraiChatClient {
     'image/webp',
   };
 
-  DaraiChatClient({required this.onEvent, this.config = developmentConfig});
+  DaraiChatClient({required this.onEvent, required this.config});
 
   final void Function(Map<String, dynamic>) onEvent;
   final DaraiChatConfig config;

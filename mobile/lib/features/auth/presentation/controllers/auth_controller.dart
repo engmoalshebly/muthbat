@@ -47,6 +47,15 @@ enum AuthStatus {
 enum AuthPendingAction { signup, recovery }
 
 /// نتيجة الخروج المحلي وعدد العمليات المحفوظة، إن أمكن قراءته.
+enum AccountDeletionResult {
+  deleted,
+  wrongPassword,
+  rateLimited,
+  sessionRequired,
+  offline,
+  failed,
+}
+
 class SignOutResult {
   /// true إذا أُغلقت الجلسة فعلاً.
   final bool signedOut;
@@ -1082,6 +1091,75 @@ class AuthController extends StateNotifier<AuthState> {
       if (mounted) _watchSessionExpiry();
       SyncEngine.instance.resume();
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // حذف الحساب نهائيًا: الخادم أولًا، ثم محو بيانات هذا الجهاز.
+  // ---------------------------------------------------------------------------
+
+  /// Permanently deletes the signed-in account. Nothing local is touched
+  /// unless the server confirmed the deletion.
+  Future<AccountDeletionResult> deleteAccount(String password) async {
+    final userId = _auth.currentUser?.id;
+    final session = _auth.currentSession;
+    if (userId == null || session == null) {
+      return AccountDeletionResult.sessionRequired;
+    }
+    try {
+      final response = await Supabase.instance.client.functions
+          .invoke(
+            'delete-account',
+            body: {'confirm': 'DELETE_MY_ACCOUNT', 'password': password},
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.data is! Map || response.data['success'] != true) {
+        return AccountDeletionResult.failed;
+      }
+    } on FunctionException catch (e) {
+      final details = e.details;
+      final code = details is Map && details['error'] is Map
+          ? details['error']['code']
+          : null;
+      if (code == 'wrong_password') return AccountDeletionResult.wrongPassword;
+      if (e.status == 429) return AccountDeletionResult.rateLimited;
+      if (e.status == 401) return AccountDeletionResult.sessionRequired;
+      return AccountDeletionResult.failed;
+    } on TimeoutException {
+      return AccountDeletionResult.offline;
+    } on SocketException {
+      return AccountDeletionResult.offline;
+    } catch (e) {
+      debugPrint('[AuthController] deleteAccount error: ${e.runtimeType}');
+      return AccountDeletionResult.offline;
+    }
+
+    // The account no longer exists on the server; local cleanup is best
+    // effort and must never report the deletion as failed.
+    _explicitSignOut = true;
+    _loginRequest++;
+    _sessionRevision++;
+    _sessionExpiryTimer?.cancel();
+    try {
+      await SyncEngine.instance.pauseAndDrain();
+      try {
+        await _auth.signOut(scope: SignOutScope.local);
+      } catch (_) {
+        // The server already revoked every session of this account.
+      }
+      final vault = SecureAuthVault(supabaseUrl: SupabaseConfig.effectiveUrl);
+      await vault.remove(vault.legacySessionKey);
+      await AppDatabase.instance.forgetRememberedOwner();
+      await AppDatabase.instance.deleteAccountData(userId);
+    } catch (e) {
+      debugPrint(
+        '[AuthController] local wipe after deletion: ${e.runtimeType}',
+      );
+    } finally {
+      _explicitSignOut = false;
+      SyncEngine.instance.resume();
+    }
+    state = const AuthState(status: AuthStatus.unauthenticated);
+    return AccountDeletionResult.deleted;
   }
 
   void reset() {

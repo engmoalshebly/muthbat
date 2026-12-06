@@ -32,6 +32,8 @@ services:
       DASHBOARD_ENABLED: '${DASHBOARD_ENABLED:-false}'
       CORS_ORIGINS: '${CORS_ORIGINS:-debtledger://}'
       QUEUE_ENABLED: '${QUEUE_ENABLED:-false}'
+      # This host only delivers OTP texts; never keep their bodies at rest.
+      STORE_OUTGOING_MESSAGE_BODY: 'false'
     depends_on:
       postgres:
         condition: service_healthy

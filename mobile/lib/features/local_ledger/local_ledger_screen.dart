@@ -1,3 +1,4 @@
+import '../support/data/darai_chat_client.dart';
 import '../../app/theme/app_typography.dart';
 import 'local_pdf_preview.dart';
 import '../../shared/widgets/brand_logo.dart';
@@ -485,27 +486,29 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                       );
                     },
                   ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'المساعدة',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primaryDark,
+                  if (DaraiChatConfig.current != null) ...[
+                    const SizedBox(height: 20),
+                    const Text(
+                      'المساعدة',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primaryDark,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  option(
-                    AppIcons.whatsapp,
-                    'دردشة الدعم',
-                    'التواصل مع فريق الدعم',
-                    () async {
-                      await Navigator.pushNamed(
-                        settingsContext,
-                        AppRoutes.daraiChat,
-                      );
-                    },
-                  ),
+                    const SizedBox(height: 12),
+                    option(
+                      AppIcons.whatsapp,
+                      'دردشة الدعم',
+                      'التواصل مع فريق الدعم',
+                      () async {
+                        await Navigator.pushNamed(
+                          settingsContext,
+                          AppRoutes.daraiChat,
+                        );
+                      },
+                    ),
+                  ],
                 ],
               ),
             );

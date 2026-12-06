@@ -25,6 +25,7 @@ import '../../features/merchant/presentation/screens/merchant_profile_screen.dar
 import '../../features/merchant/presentation/screens/statement_preview_screen.dart';
 import '../../features/splash/presentation/screens/splash_screen.dart';
 import '../../features/sync/presentation/rejected_operations_screen.dart';
+import '../../features/support/data/darai_chat_client.dart';
 import '../../features/support/presentation/darai_chat_screen.dart';
 
 /// مسارات التنقل المعتمدة في تطبيق «مُثبَت | MUTHBAT»
@@ -101,7 +102,14 @@ class AppRoutes {
         );
       case daraiChat:
         return _guardedRoute(
-          builder: (_) => const DaraiChatScreen(),
+          // Unreachable from the UI when no channel is configured; falls
+          // back to the entry screen instead of a development server.
+          builder: (_) {
+            final config = DaraiChatConfig.current;
+            return config == null
+                ? const WelcomeScreen()
+                : DaraiChatScreen(config: config);
+          },
           settings: settings,
         );
       case rejectedOperations:

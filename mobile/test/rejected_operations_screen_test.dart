@@ -30,5 +30,13 @@ void main() {
     expect(find.text('12.3400 USD'), findsOneWidget);
     expect(find.text('إعادة المحاولة'), findsOneWidget);
     expect(find.text('تجاهل العملية'), findsNothing);
+    expect(find.text('حذف من هذا الجهاز'), findsOneWidget);
+
+    await tester.tap(find.text('حذف من هذا الجهاز'));
+    await tester.pumpAndSettle();
+    expect(find.text('حذف القيد المرفوض من هذا الجهاز؟'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(find.text('قيد مالي مرفوض'), findsOneWidget);
   });
 }
