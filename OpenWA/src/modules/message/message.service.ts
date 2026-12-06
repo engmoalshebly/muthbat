@@ -435,7 +435,8 @@ export class MessageService {
       chatId: data.chatId,
       from: session?.phone || 'me',
       to: data.chatId,
-      body: data.body,
+      // OTP and other sensitive outgoing texts must not be retained at rest.
+      body: process.env.STORE_OUTGOING_MESSAGE_BODY === 'false' ? undefined : data.body,
       type: data.type,
       direction: MessageDirection.OUTGOING,
       timestamp: data.timestamp,

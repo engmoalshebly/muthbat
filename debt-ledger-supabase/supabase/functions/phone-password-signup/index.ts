@@ -11,7 +11,11 @@ Deno.serve(async (request: Request) => {
   if (preflight) return preflight;
   const methodError = requirePost(request);
   if (methodError) return methodError;
-  if (Deno.env.get("ALLOW_PHONE_PASSWORD_SIGNUP") !== "true") {
+  // Fail closed twice over: production never accepts signup without proof of
+  // phone ownership, whatever the flag says, and an unset APP_ENV counts as prod.
+  const appEnv = Deno.env.get("APP_ENV");
+  if ((appEnv !== "staging" && appEnv !== "dev" && appEnv !== "local") ||
+      Deno.env.get("ALLOW_PHONE_PASSWORD_SIGNUP") !== "true") {
     return errorResponse(request, 403, "password_signup_disabled", "Password registration is disabled.");
   }
   try {

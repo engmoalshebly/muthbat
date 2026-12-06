@@ -64,3 +64,6 @@ verify_jwt = false
 
 [functions.customer-contacts]
 verify_jwt = true
+
+[functions.delete-account]
+verify_jwt = true

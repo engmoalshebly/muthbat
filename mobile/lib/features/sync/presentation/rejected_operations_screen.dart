@@ -9,7 +9,7 @@ import '../../../core/sync/sync_engine.dart';
 import '../../../core/sync/sync_policy.dart';
 
 /// قائمة صريحة ودائمة للأوامر التي رفضها الخادم.
-/// لا تُحذف أي عملية مالية من هذه الشاشة؛ يمكن تصحيح السبب ثم إعادة المحاولة.
+/// يمكن تصحيح السبب ثم إعادة المحاولة، أو سحب العملية من هذا الجهاز بتأكيد صريح.
 class RejectedOperationsScreen extends StatefulWidget {
   const RejectedOperationsScreen({super.key, this.loadOperations});
 
@@ -42,7 +42,17 @@ class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
   }
 
   Future<void> _discard(String requestId) async {
-    await AppDatabase.instance.discardDeadLetterMutation(requestId);
+    try {
+      await AppDatabase.instance.discardDeadLetterMutation(requestId);
+      // Blocked operations that depended on other work can now proceed.
+      await SyncEngine.instance.triggerSync();
+    } on StateError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
     if (mounted) _refresh();
   }
 
@@ -162,6 +172,17 @@ class _RejectedOperationCard extends StatelessWidget {
                   TextButton(
                     onPressed: () => _confirmDiscard(context, requestId),
                     child: const Text('تجاهل العملية'),
+                  )
+                else if (isFinancialSyncCommand(command) &&
+                    code != 'dependency_failed')
+                  TextButton(
+                    onPressed: () => _confirmDiscard(
+                      context,
+                      requestId,
+                      financial: true,
+                      dependents: dependents.toInt(),
+                    ),
+                    child: const Text('حذف من هذا الجهاز'),
                   ),
                 FilledButton.icon(
                   onPressed: () => onRetry(requestId),
@@ -180,13 +201,27 @@ class _RejectedOperationCard extends StatelessWidget {
     );
   }
 
-  Future<void> _confirmDiscard(BuildContext context, String requestId) async {
+  Future<void> _confirmDiscard(
+    BuildContext context,
+    String requestId, {
+    bool financial = false,
+    int dependents = 0,
+  }) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('تجاهل عملية غير مالية؟'),
-        content: const Text(
-          'سيُحذف طلب المزامنة فقط. لا يمكن تنفيذ هذا الإجراء للقيود المالية أو الأنواع غير المعروفة.',
+        title: Text(
+          financial
+              ? 'حذف القيد المرفوض من هذا الجهاز؟'
+              : 'تجاهل عملية غير مالية؟',
+        ),
+        content: Text(
+          financial
+              ? 'رفض الخادم هذا القيد ولم يُسجَّل في الحساب. سيُحذف من هذا الجهاز '
+                    'ويُصحَّح رصيد العميل المعروض'
+                    '${dependents > 0 ? '، وتُحذف معه $dependents عمليات تابعة له' : ''}. '
+                    'لا يمكن التراجع؛ إن كان القيد صحيحًا فأعد تسجيله بعد معالجة سبب الرفض.'
+              : 'سيُحذف طلب المزامنة فقط. لا يغيّر هذا أي قيد مالي.',
         ),
         actions: [
           TextButton(
@@ -194,8 +229,11 @@ class _RejectedOperationCard extends StatelessWidget {
             child: const Text('إلغاء'),
           ),
           FilledButton(
+            style: financial
+                ? FilledButton.styleFrom(backgroundColor: AppColors.error)
+                : null,
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('تجاهل'),
+            child: Text(financial ? 'حذف القيد' : 'تجاهل'),
           ),
         ],
       ),

@@ -118,6 +118,8 @@ jobs:
           supabase/functions/send-whatsapp-otp/index_test.ts
           supabase/functions/verify-whatsapp-otp/index_test.ts
           supabase/functions/bootstrap-user-contact/index_test.ts
+          supabase/functions/phone-password-signup/index_test.ts
+          supabase/functions/delete-account/index_test.ts
 
   # ---------------------------------------------------------------------------
   # المرحلة 4 — اختبارات تكامل Edge Functions (الخطوة 10 / EF-I01..I07)
@@ -299,6 +301,13 @@ jobs:
         run: |
           test -n "$RELEASE_SUPABASE_URL"
           test -n "$RELEASE_SUPABASE_KEY"
+          # الإنتاج مشروع مستقل: يُرفض بناء الإصدار إن طابق عنوانه مشروع staging.
+          staging_url="$(sed -n 's/.*"SUPABASE_URL"[^"]*"\([^"]*\)".*/\1/p' config/supabase.cloud.json)"
+          test -n "$staging_url"
+          if [ "${RELEASE_SUPABASE_URL%/}" = "${staging_url%/}" ]; then
+            echo "::error::SUPABASE_URL secret points at the staging project (config/supabase.cloud.json). Production needs its own project."
+            exit 1
+          fi
           dart tool/prepare_release_plugin_registrant.dart
           flutter build appbundle --release --no-pub \
             --dart-define="SUPABASE_URL=$RELEASE_SUPABASE_URL" \

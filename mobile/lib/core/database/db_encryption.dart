@@ -38,6 +38,10 @@ class DbEncryptionKeyStore {
     return await _storage.read(key: '$_keyPrefix$targetFileName') == source;
   }
 
+  /// Destroys the key of a database file that is being deleted for good.
+  Future<void> removePassphrase(String databaseFileName) =>
+      _storage.delete(key: '$_keyPrefix$databaseFileName');
+
   String _generatePassphrase() {
     final random = Random.secure();
     final bytes = List<int>.generate(32, (_) => random.nextInt(256));

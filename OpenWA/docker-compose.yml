@@ -78,10 +78,9 @@ services:
       - PLUGINS_DIR=/app/data/plugins
       # Security
       - API_MASTER_KEY=${API_MASTER_KEY:-}
+      - STORE_OUTGOING_MESSAGE_BODY=${STORE_OUTGOING_MESSAGE_BODY:-true}
     volumes:
       - openwa-data:/app/data
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./docker-compose.yml:/app/docker-compose.yml:ro
     logging:
       driver: 'json-file'
       options:

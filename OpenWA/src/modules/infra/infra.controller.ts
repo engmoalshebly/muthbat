@@ -132,8 +132,11 @@ interface MigrationTables {
   messageBatches: MessageBatchRow[];
 }
 
+// Every infrastructure endpoint mutates or exposes server state, so the whole
+// controller is admin-only. `health` stays reachable through @Public().
 @ApiTags('infrastructure')
 @Controller('infra')
+@RequireRole(ApiKeyRole.ADMIN)
 export class InfraController {
   private readonly logger = createLogger('InfraController');
 

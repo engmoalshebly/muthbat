@@ -315,6 +315,69 @@ class AppDatabase {
     _accountId = null;
   }
 
+  /// Irreversibly removes every local trace of [userId] after the server
+  /// confirmed the account deletion: database files, their encryption keys and
+  /// the remembered-account preferences.
+  Future<void> deleteAccountData(
+    String userId,
+  ) => _serializeAccountTransition(() async {
+    if (!RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(userId)) {
+      throw ArgumentError('Invalid account id');
+    }
+    if (_accountId == userId) await _lockAccount();
+    final directory = await _factory.getDatabasesPath();
+    for (final name in [
+      _accountFileName(userId),
+      'muthbat_account_$userId.db',
+    ]) {
+      for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+        final file = File(join(directory, '$name$suffix'));
+        if (await file.exists()) await file.delete();
+      }
+      if (debugDatabaseFactory == null) {
+        await _keyStore.removePassphrase(name);
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    // The pre-account database is copied, not moved, into the account
+    // file. Remove the original too when it is this account's data.
+    const legacyClaimKey = 'muthbat_legacy_database_claim_v1';
+    final legacyPath = join(directory, _dbName);
+    var ownsLegacy =
+        prefs.getString(legacyClaimKey)?.endsWith(':$userId') ?? false;
+    if (!ownsLegacy && await File(legacyPath).exists()) {
+      try {
+        final old = await _factory.openDatabase(
+          legacyPath,
+          options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+        );
+        try {
+          final profiles = await old.query('local_profiles', columns: ['id']);
+          ownsLegacy = profiles.length == 1 && profiles.single['id'] == userId;
+        } finally {
+          await old.close();
+        }
+      } catch (_) {
+        // Unreadable or another format: ownership is unproven, keep it.
+        ownsLegacy = false;
+      }
+    }
+    if (ownsLegacy) {
+      for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+        final file = File('$legacyPath$suffix');
+        if (await file.exists()) await file.delete();
+      }
+      if (debugDatabaseFactory == null) {
+        await _keyStore.removePassphrase(_dbName);
+      }
+      await prefs.remove(legacyClaimKey);
+    }
+    for (final key in [_rememberedOwnerKey, _rememberedCustomerKey]) {
+      if (prefs.getString(key) == userId) await prefs.remove(key);
+    }
+    await prefs.remove('muthbat_legacy_account_claim_v1_$userId');
+  });
+
   /// Reopens this account's database after another Flutter engine closed the
   /// native sqflite connection while this isolate retained a stale handle.
   Future<void> reopenAccount(String userId) =>
@@ -2128,6 +2191,20 @@ class AppDatabase {
         where: 'client_request_id = ?',
         whereArgs: [clientRequestId],
       );
+      // A rejected entry stops counting toward the displayed balance at once,
+      // exactly as the next server pull would compute it.
+      final rejected = await txn.query(
+        'local_ledger_entries',
+        where: 'client_request_id = ?',
+        whereArgs: [clientRequestId],
+        limit: 1,
+      );
+      if (rejected.isNotEmpty &&
+          _countsTowardLocalBalance(
+            rejected.single['sync_status'] as String?,
+          )) {
+        await _applyEntryToLocalBalances(txn, rejected.single, add: false);
+      }
       await txn.update(
         'local_ledger_entries',
         {'sync_status': 'dead_letter'},
@@ -2357,6 +2434,15 @@ class AppDatabase {
         where: 'client_request_id = ?',
         whereArgs: [clientRequestId],
       );
+      final retried = await txn.query(
+        'local_ledger_entries',
+        where: "client_request_id = ? AND sync_status = 'dead_letter'",
+        whereArgs: [clientRequestId],
+        limit: 1,
+      );
+      if (retried.isNotEmpty) {
+        await _applyEntryToLocalBalances(txn, retried.single, add: true);
+      }
       await txn.update(
         'local_ledger_entries',
         {'sync_status': 'pending_insert'},
@@ -2367,19 +2453,230 @@ class AppDatabase {
     });
   }
 
-  /// تجاهل وحذف عنصر dead_letter — بقرار صريح من المستخدم (حذف بيانات مالية).
+  /// تجاهل عنصر dead_letter بقرار صريح من المستخدم.
+  ///
+  /// الأوامر غير المالية يُحذف طلبها فقط. القيد المالي الذي رفضه الخادم نهائيًا
+  /// يُسحب من هذا الجهاز: يُحذف القيد التفاؤلي ويُعكس أثره على الرصيد المحلي
+  /// وتُزال العمليات التابعة له. الخادم يبقى المرجع؛ إن كان قد قبل القيد فعلًا
+  /// فستعيده المزامنة التالية.
   Future<void> discardDeadLetterMutation(String clientRequestId) async {
-    final mutation = await getMutationByClientRequestId(clientRequestId);
-    if (mutation == null) return;
-    final command = mutation['command_type'] as String? ?? '';
-    if (!canDiscardSyncCommand(command)) {
-      throw StateError(
-        isFinancialSyncCommand(command)
-            ? 'لا يمكن حذف أمر مالي مرفوض؛ صحح السبب ثم أعد المحاولة.'
-            : 'نوع العملية غير معروف ولا يمكن حذفه بأمان.',
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'offline_mutations_queue',
+        where: 'client_request_id = ?',
+        whereArgs: [clientRequestId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return;
+      final mutation = rows.single;
+      final command = mutation['command_type'] as String? ?? '';
+      if (canDiscardSyncCommand(command)) {
+        await txn.delete(
+          'offline_mutations_queue',
+          where: 'client_request_id = ?',
+          whereArgs: [clientRequestId],
+        );
+        return;
+      }
+      if (!isFinancialSyncCommand(command)) {
+        throw StateError('نوع العملية غير معروف ولا يمكن حذفه بأمان.');
+      }
+      if (mutation['status'] != 'dead_letter') {
+        throw StateError('لا يمكن تجاهل عملية مالية ما زالت قيد المزامنة.');
+      }
+      if (mutation['last_error_code'] == 'dependency_failed') {
+        throw StateError(
+          'هذه العملية تنتظر عملية سابقة؛ عالج العملية الأصلية أولًا.',
+        );
+      }
+      final requests = [
+        ...await _mutationDescendants(txn, clientRequestId),
+        clientRequestId,
+      ];
+      // Children first, so a withdrawn parent never leaves an orphan behind.
+      for (final request in requests) {
+        await _withdrawOptimisticLedgerEntry(txn, request);
+        await txn.delete(
+          'local_dispute_messages',
+          where: "client_request_id = ? AND sync_status != 'synced'",
+          whereArgs: [request],
+        );
+        await txn.delete(
+          'offline_mutations_queue',
+          where: 'client_request_id = ?',
+          whereArgs: [request],
+        );
+      }
+    });
+  }
+
+  /// Removes an unsynced optimistic entry. A rejected (dead_letter) entry was
+  /// already taken out of the balances when it was rejected; any other
+  /// unsynced entry is still counted and is taken out here.
+  Future<void> _withdrawOptimisticLedgerEntry(
+    Transaction txn,
+    String clientRequestId,
+  ) async {
+    final entries = await txn.query(
+      'local_ledger_entries',
+      where: "client_request_id = ? AND sync_status != 'synced'",
+      whereArgs: [clientRequestId],
+      limit: 1,
+    );
+    if (entries.isEmpty) return;
+    final entry = entries.single;
+    final entryType = entry['entry_type'] as String;
+
+    if (entryType == 'reversal') {
+      final queued = await txn.query(
+        'offline_mutations_queue',
+        columns: ['payload_json', 'last_error'],
+        where: 'client_request_id = ?',
+        whereArgs: [clientRequestId],
+        limit: 1,
+      );
+      String? originalId;
+      // "Entry already reversed" means the original really is reversed.
+      if (queued.isNotEmpty &&
+          !((queued.single['last_error'] as String?) ?? '').contains(
+            'already reversed',
+          )) {
+        try {
+          final payload =
+              jsonDecode(queued.single['payload_json'] as String) as Map;
+          originalId = payload['p_entry_id'] as String?;
+        } catch (_) {
+          originalId = null;
+        }
+      }
+      if (originalId != null) {
+        await txn.update(
+          'local_ledger_entries',
+          {'is_reversed': 0},
+          where: 'id = ?',
+          whereArgs: [originalId],
+        );
+      }
+    }
+
+    if (_countsTowardLocalBalance(entry['sync_status'] as String?)) {
+      await _applyEntryToLocalBalances(txn, entry, add: false);
+    }
+    await txn.delete(
+      'local_ledger_entries',
+      where: 'id = ?',
+      whereArgs: [entry['id']],
+    );
+  }
+
+  /// Mirrors the pull logic: the displayed balance is the server balance plus
+  /// every unsynced entry that may still be accepted. Rejected entries are
+  /// never part of it.
+  static bool _countsTowardLocalBalance(String? syncStatus) =>
+      syncStatus != null &&
+      (syncStatus.startsWith('pending') ||
+          syncStatus == 'failed' ||
+          syncStatus == 'blocked');
+
+  /// Adds or removes one unsynced entry from the cached balance projections.
+  Future<void> _applyEntryToLocalBalances(
+    Transaction txn,
+    Map<String, Object?> entry, {
+    required bool add,
+  }) async {
+    final amountMinor =
+        (entry['amount_minor'] as num?)?.toInt() ??
+        Money.fromNum((entry['amount'] as num).toDouble()).minorUnits;
+    final isDebit = ((entry['direction'] as String?) ?? 'debit') == 'debit';
+    final isCredit = !isDebit;
+    final custId = entry['business_customer_id'] as String;
+    final currency =
+        (entry['currency_code'] as String?)?.toUpperCase() ?? 'YER';
+    final factor = add ? -1 : 1;
+    final signed = factor * (isDebit ? amountMinor : -amountMinor);
+    final amount = factor * amountMinor;
+
+    final balances = await txn.query(
+      'local_customer_currency_balances',
+      where: 'business_customer_id = ? AND currency_code = ?',
+      whereArgs: [custId, currency],
+      limit: 1,
+    );
+    if (balances.isNotEmpty) {
+      final row = balances.single;
+      int minor(String key, String legacy) =>
+          (row[key] as num?)?.toInt() ??
+          Money.fromNum((row[legacy] as num?)?.toDouble() ?? 0).minorUnits;
+      final balance =
+          minor('current_balance_minor', 'current_balance') - signed;
+      final debits =
+          minor('total_debits_minor', 'total_debits') - (isDebit ? amount : 0);
+      final credits =
+          minor('total_credits_minor', 'total_credits') -
+          (isCredit ? amount : 0);
+      final count = ((row['entry_count'] as num?)?.toInt() ?? 0) - factor;
+      await txn.update(
+        'local_customer_currency_balances',
+        {
+          'current_balance': Money.fromMinorUnits(balance).toDouble(),
+          'current_balance_minor': balance,
+          'total_debits': Money.fromMinorUnits(debits).toDouble(),
+          'total_debits_minor': debits,
+          'total_credits': Money.fromMinorUnits(credits).toDouble(),
+          'total_credits_minor': credits,
+          'entry_count': count < 0 ? 0 : count,
+          'updated_at': DateTime.now().toIso8601String(),
+        },
+        where: 'business_customer_id = ? AND currency_code = ?',
+        whereArgs: [custId, currency],
       );
     }
-    await removeMutation(clientRequestId);
+
+    final businessRows = await txn.query(
+      'local_businesses',
+      columns: ['currency_code'],
+      where: 'id = ?',
+      whereArgs: [entry['business_id']],
+      limit: 1,
+    );
+    final baseCurrency =
+        ((businessRows.isNotEmpty ? businessRows.first['currency_code'] : null)
+                    as String? ??
+                'YER')
+            .toUpperCase();
+    final customers = await txn.query(
+      'local_business_customers',
+      where: 'id = ?',
+      whereArgs: [custId],
+      limit: 1,
+    );
+    if (customers.isNotEmpty && currency == baseCurrency) {
+      final current =
+          (customers.single['current_balance_minor'] as num?)?.toInt() ??
+          Money.fromNum(
+            (customers.single['current_balance'] as num?)?.toDouble() ?? 0,
+          ).minorUnits;
+      final balance = current - signed;
+      await txn.update(
+        'local_business_customers',
+        {
+          'current_balance': Money.fromMinorUnits(balance).toDouble(),
+          'current_balance_minor': balance,
+          'amount_customer_owes': balance > 0
+              ? Money.fromMinorUnits(balance).toDouble()
+              : 0.0,
+          'amount_customer_owes_minor': balance > 0 ? balance : 0,
+          'amount_business_owes_customer': balance < 0
+              ? Money.fromMinorUnits(-balance).toDouble()
+              : 0.0,
+          'amount_business_owes_customer_minor': balance < 0 ? -balance : 0,
+          'updated_at': DateTime.now().toIso8601String(),
+        },
+        where: 'id = ?',
+        whereArgs: [custId],
+      );
+    }
   }
 
   Future<bool> hasMutation(String clientRequestId) async {

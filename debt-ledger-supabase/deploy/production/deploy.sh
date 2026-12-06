@@ -10,12 +10,22 @@ if [[ ! "$project_ref" =~ ^[a-z0-9]{20}$ ]]; then
   echo 'SUPABASE_PROJECT_REF must be the 20-character production project reference.' >&2
   exit 2
 fi
+# Production must be its own project. The operator restates the ref they intend
+# to change, and it may never equal the staging project.
+if [[ "${CONFIRM_PRODUCTION_PROJECT_REF:-}" != "$project_ref" ]]; then
+  echo 'Set CONFIRM_PRODUCTION_PROJECT_REF to the same production ref to confirm the target.' >&2
+  exit 2
+fi
+if [[ -z "${STAGING_PROJECT_REF:-}" || "$STAGING_PROJECT_REF" == "$project_ref" ]]; then
+  echo 'Set STAGING_PROJECT_REF to the staging project; it must differ from production.' >&2
+  exit 2
+fi
 if [[ ! -f "$env_file" ]]; then
   echo "Missing production secrets file: $env_file" >&2
   exit 2
 fi
 
-required=(APP_ENV ALLOW_STAGING_DIRECT_AUTH WHATSAPP_OTP_ENABLED PHONE_HMAC_KEY PHONE_ENCRYPTION_KEY PHONE_KEY_VERSION WORKER_SECRET ALLOWED_ORIGIN OPENWA_BASE_URL OPENWA_SESSION_ID OPENWA_API_KEY)
+required=(APP_ENV ALLOW_STAGING_DIRECT_AUTH WHATSAPP_OTP_ENABLED PHONE_HMAC_KEY PHONE_ENCRYPTION_KEY PHONE_KEY_VERSION WORKER_SECRET NOTIFICATION_WORKER_SECRET ALLOWED_ORIGIN OPENWA_BASE_URL OPENWA_SESSION_ID OPENWA_API_KEY)
 for key in "${required[@]}"; do
   value="$(sed -n "s/^${key}=//p" "$env_file" | tail -n 1)"
   if [[ -z "$value" || "$value" == replace-* ]]; then
@@ -46,9 +56,14 @@ supabase link --project-ref "$project_ref"
 supabase db push --include-all
 supabase secrets set --env-file "$env_file"
 
+# Signup without proof of phone ownership is never part of production. Remove
+# any copy left by an earlier deploy; the function also refuses APP_ENV=prod.
+for unverified_signup in phone-password-signup staging-direct-signup; do
+  supabase functions delete "$unverified_signup" --project-ref "$project_ref" --yes 2>/dev/null || true
+done
+
 functions=(
-  phone-password-signup
-  bootstrap-user-contact combine-statements customer-directory customer-contacts local-notebook-import
+  delete-account bootstrap-user-contact combine-statements customer-directory customer-contacts local-notebook-import
   finalize-document-upload generate-statement member-invite
   process-automation-rules process-notification-outbox send-whatsapp-otp
   signed-document-upload verify-statement verify-whatsapp-otp
@@ -58,3 +73,4 @@ for function_name in "${functions[@]}"; do
 done
 
 echo 'Production Supabase database, secrets, and Edge Functions deployed.'
+echo 'Next: run deploy/production/verify-access.sh before any release build points at this project.'

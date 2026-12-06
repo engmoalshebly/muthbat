@@ -1,6 +1,7 @@
 import '../../../notifications/notifications_screen.dart';
 import '../../../auth/presentation/widgets/workspace_switcher.dart';
 import '../../data/merchant_repository.dart';
+import '../../../auth/presentation/delete_account_flow.dart';
 import '../../../auth/presentation/sign_out_flow.dart';
 import '../widgets/customer_sync_notice.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
@@ -2801,6 +2802,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 subtitle: 'الخروج الآمن من الحساب الحالي',
                 destructive: true,
                 onTap: () => confirmAccountSignOut(context, ref),
+              ),
+              _profileSettingsTile(
+                icon: Icons.delete_forever_outlined,
+                title: 'حذف الحساب',
+                subtitle: 'حذف حسابك وبياناتك نهائيًا',
+                destructive: true,
+                onTap: () => confirmAccountDeletion(context, ref),
               ),
             ],
           ),

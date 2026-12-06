@@ -176,8 +176,26 @@ void main() {
         attemptCount: 1,
         error: 'ambiguous financial rejection',
       );
+      // A rejected financial command can be withdrawn; an unknown one cannot.
+      await store.discardDeadLetterMutation(
+        '54444444-4444-4444-8444-444444444444',
+      );
+      expect(
+        await store.hasMutation('54444444-4444-4444-8444-444444444444'),
+        isFalse,
+      );
+      await store.enqueueMutation(
+        commandType: 'some_future_command',
+        clientRequestId: '54444444-4444-4444-8444-444444444445',
+        payload: const {},
+      );
+      await store.markMutationDeadLetter(
+        '54444444-4444-4444-8444-444444444445',
+        attemptCount: 1,
+        error: 'unknown rejection',
+      );
       await expectLater(
-        store.discardDeadLetterMutation('54444444-4444-4444-8444-444444444444'),
+        store.discardDeadLetterMutation('54444444-4444-4444-8444-444444444445'),
         throwsStateError,
       );
 
