@@ -120,6 +120,7 @@ jobs:
           supabase/functions/bootstrap-user-contact/index_test.ts
           supabase/functions/phone-password-signup/index_test.ts
           supabase/functions/delete-account/index_test.ts
+          supabase/functions/generate-statement/format_test.ts
 
   # ---------------------------------------------------------------------------
   # المرحلة 4 — اختبارات تكامل Edge Functions (الخطوة 10 / EF-I01..I07)

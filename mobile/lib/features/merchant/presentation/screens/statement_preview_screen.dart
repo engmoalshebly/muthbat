@@ -23,6 +23,7 @@ import '../../../../core/finance/currency_info.dart';
 import '../../data/models/business_customer_model.dart';
 import '../../data/models/statement_model.dart';
 import '../../data/local_statement_pdf.dart';
+import '../../data/statement_period.dart';
 
 class StatementPreviewScreen extends StatelessWidget {
   final StatementModel statement;
@@ -49,7 +50,19 @@ class StatementPreviewScreen extends StatelessWidget {
 
   Future<Uint8List> _downloadPdfBytes() async {
     if (statement.id.startsWith('statement-local-')) {
-      return localStatementPdf(statement, customer.localDisplayName);
+      String? businessName;
+      try {
+        businessName = await AppDatabase.instance.getBusinessNameForCustomer(
+          customer.id,
+        );
+      } catch (_) {
+        businessName = null;
+      }
+      return localStatementPdf(
+        statement,
+        customer.localDisplayName,
+        businessName: businessName,
+      );
     }
     requireCloudSession(
       Supabase.instance.client,
@@ -205,8 +218,10 @@ class StatementPreviewScreen extends StatelessWidget {
       statement.currencyCode,
     ).symbol;
     final dateFormat = DateFormat('yyyy/MM/dd');
-    final from = dateFormat.format(DateTime.parse(statement.periodFrom));
-    final to = dateFormat.format(DateTime.parse(statement.periodTo));
+    final from = dateFormat.format(
+      StatementPeriod.firstDayOf(statement.periodFrom),
+    );
+    final to = dateFormat.format(StatementPeriod.lastDayOf(statement.periodTo));
 
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
@@ -626,7 +641,7 @@ ${isLocalPending ? 'الحالة: نسخة من بيانات الجهاز' : 'ر
           ),
           const SizedBox(height: 4),
           Text(
-            'من ${dateFormat.format(DateTime.parse(statement.periodFrom))} إلى ${dateFormat.format(DateTime.parse(statement.periodTo))}',
+            'من ${dateFormat.format(StatementPeriod.firstDayOf(statement.periodFrom))} إلى ${dateFormat.format(StatementPeriod.lastDayOf(statement.periodTo))}',
           ),
           const SizedBox(height: 8),
           const Text(

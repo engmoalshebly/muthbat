@@ -16,6 +16,8 @@ import '../../../../app/theme/app_icons.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/sync/sync_engine.dart';
 import '../../../../core/finance/currency_info.dart';
+import '../../../../core/finance/money.dart';
+import '../../data/local_statement_totals.dart';
 import '../../../../shared/widgets/muthbat_bottom_nav.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../data/models/business_customer_model.dart';
@@ -2207,17 +2209,27 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     final cutoff = now.subtract(Duration(days: _analyticsDays));
     final entries = state.ledgerEntries.where((entry) {
       final date = DateTime.tryParse(entry.occurredAt)?.toLocal();
+      // A rejected entry is not part of the ledger, as in every balance.
       return entry.currencyCode == currency &&
+          LocalStatementTotals.countsInStatement(entry.syncStatus) &&
           date != null &&
           !date.isBefore(cutoff) &&
           !date.isAfter(now);
     }).toList();
     final debits = entries
         .where((entry) => entry.direction != 'credit')
-        .fold<double>(0, (sum, entry) => sum + entry.amount);
+        .fold<Money>(
+          const Money.fromMinorUnits(0),
+          (sum, entry) => sum + Money.fromNum(entry.amount),
+        )
+        .toDouble();
     final credits = entries
         .where((entry) => entry.direction == 'credit')
-        .fold<double>(0, (sum, entry) => sum + entry.amount);
+        .fold<Money>(
+          const Money.fromMinorUnits(0),
+          (sum, entry) => sum + Money.fromNum(entry.amount),
+        )
+        .toDouble();
     final net = debits - credits;
     final reversedIds = state.ledgerEntries
         .where((entry) => entry.isReversed)
@@ -2228,13 +2240,21 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           (entry) =>
               entry.entryType == 'payment' && !reversedIds.contains(entry.id),
         )
-        .fold<double>(0, (sum, entry) => sum + entry.amount);
+        .fold<Money>(
+          const Money.fromMinorUnits(0),
+          (sum, entry) => sum + Money.fromNum(entry.amount),
+        )
+        .toDouble();
     final issuedDebt = entries
         .where(
           (entry) =>
               entry.entryType == 'debt' && !reversedIds.contains(entry.id),
         )
-        .fold<double>(0, (sum, entry) => sum + entry.amount);
+        .fold<Money>(
+          const Money.fromMinorUnits(0),
+          (sum, entry) => sum + Money.fromNum(entry.amount),
+        )
+        .toDouble();
     final collectionRate = issuedDebt == 0
         ? 0.0
         : (collected / issuedDebt) * 100;

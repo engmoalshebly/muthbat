@@ -1,0 +1,42 @@
+import {
+  closingSummary,
+  formatDateInZone,
+  formatDateTimeInZone,
+  formatPeriodEnd,
+} from "./format.ts";
+
+function assertEquals<T>(actual: T, expected: T) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    throw new Error(`expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  }
+}
+
+Deno.test("dates are printed in the business time zone, not UTC", () => {
+  // 22:30 UTC is already the next day in Aden (UTC+3).
+  assertEquals(formatDateInZone("2026-12-05T22:30:00Z", "Asia/Aden"), "2026-12-06");
+  assertEquals(formatDateInZone("2026-12-05T22:30:00Z", "UTC"), "2026-12-05");
+  assertEquals(formatDateTimeInZone("2026-12-05T22:30:00Z", "Asia/Aden"), "2026-12-06 01:30");
+  // An unknown zone falls back to the default instead of failing the PDF.
+  assertEquals(formatDateInZone("2026-12-05T22:30:00Z", "Not/AZone"), "2026-12-06");
+  assertEquals(formatDateInZone("2026-12-05T22:30:00Z", null), "2026-12-06");
+});
+
+Deno.test("the exclusive period end is shown as the last included day", () => {
+  // A period through 6 December (Aden) ends at local midnight of the 7th.
+  assertEquals(formatPeriodEnd("2026-12-06T21:00:00Z", "Asia/Aden"), "2026-12-06");
+  assertEquals(formatPeriodEnd("2026-12-07T00:00:00+03:00", "Asia/Aden"), "2026-12-06");
+});
+
+Deno.test("a customer credit is never printed as an amount due", () => {
+  assertEquals(closingSummary(-250.5), {
+    label: "رصيد دائن للعميل",
+    value: 250.5,
+    owedByCustomer: false,
+  });
+  assertEquals(closingSummary(1200), {
+    label: "الرصيد المستحق",
+    value: 1200,
+    owedByCustomer: true,
+  });
+  assertEquals(closingSummary(0).owedByCustomer, true);
+});
