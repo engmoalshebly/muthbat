@@ -81,6 +81,20 @@ describe('MessageService', () => {
       expect(mockEngine.sendTextMessage).toHaveBeenCalledWith('628123456789@c.us', 'Hello');
     });
 
+    it('should not retain the outgoing body when STORE_OUTGOING_MESSAGE_BODY=false', async () => {
+      process.env.STORE_OUTGOING_MESSAGE_BODY = 'false';
+      try {
+        await service.sendText('sess-1', { chatId: '628123456789@c.us', text: 'Hello' });
+      } finally {
+        delete process.env.STORE_OUTGOING_MESSAGE_BODY;
+      }
+
+      // The recipient still receives the text; only the stored copy is empty.
+      expect(mockEngine.sendTextMessage).toHaveBeenCalledWith('628123456789@c.us', 'Hello');
+      expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ body: undefined }));
+      expect(JSON.stringify((repository.create as jest.Mock).mock.calls)).not.toContain('Hello');
+    });
+
     it('should save outgoing message as pending before sending, then update to sent', async () => {
       await service.sendText('sess-1', {
         chatId: '628123456789@c.us',

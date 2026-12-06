@@ -1,3 +1,4 @@
+import '../../../auth/presentation/delete_account_flow.dart';
 import '../../../auth/presentation/sign_out_flow.dart';
 import 'dart:ui' as ui;
 import '../../../notifications/notifications_screen.dart';
@@ -1252,6 +1253,13 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             subtitle: 'الخروج من الحساب الحالي',
             destructive: true,
             onTap: () => confirmAccountSignOut(context, ref),
+          ),
+          _accountAction(
+            icon: Icons.delete_forever_outlined,
+            title: 'حذف الحساب',
+            subtitle: 'حذف حسابك وبياناتك نهائيًا',
+            destructive: true,
+            onTap: () => confirmAccountDeletion(context, ref),
           ),
         ],
       ),

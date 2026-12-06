@@ -37,6 +37,9 @@ class SyncProgress {
   final DateTime? lastSyncAt;
   final bool dataChanged;
 
+  /// Creation time of the oldest command still waiting to reach the server.
+  final DateTime? oldestUnsyncedAt;
+
   const SyncProgress({
     this.state = SyncState.idle,
     this.pendingCount = 0,
@@ -45,8 +48,22 @@ class SyncProgress {
     this.lastMessage,
     this.lastSyncAt,
     this.dataChanged = false,
+    this.oldestUnsyncedAt,
   });
+
+  /// Unsynced work this old exists only on this device and is at risk if the
+  /// device is lost, so the merchant is warned prominently.
+  static const Duration staleAfter = Duration(hours: 24);
+
+  bool isStale(DateTime now) =>
+      pendingCount > 0 &&
+      oldestUnsyncedAt != null &&
+      now.difference(oldestUnsyncedAt!) >= staleAfter;
 }
+
+/// Local cache key of a business's `allow_customer_credit_balance` setting.
+String overpaymentPolicyKey(String businessId) =>
+    'allow_credit_balance:$businessId';
 
 /// الحد الأقصى لمحاولات الإرسال قبل التحويل إلى dead_letter.
 const int kMaxSyncAttempts = 8;
@@ -264,8 +281,11 @@ class SyncEngine with WidgetsBindingObserver {
     final accountId = AppDatabase.instance.accountId;
     if (accountId == null || _progressController.isClosed) return;
     Map<String, int> counts;
+    DateTime? oldestUnsyncedAt;
     try {
       counts = await AppDatabase.instance.getMutationStatusCounts();
+      oldestUnsyncedAt = await AppDatabase.instance
+          .getOldestUnsyncedMutationAt();
     } catch (error) {
       // Reporting a sync failure must never throw a second unhandled error
       // when sign-out or account switching closes the cache concurrently.
@@ -287,6 +307,7 @@ class SyncEngine with WidgetsBindingObserver {
       lastMessage: message,
       lastSyncAt: _lastSyncAt,
       dataChanged: dataChanged,
+      oldestUnsyncedAt: oldestUnsyncedAt,
     );
     _latestProgress = progress;
     _progressController.add(progress);
@@ -494,7 +515,8 @@ class SyncEngine with WidgetsBindingObserver {
       // يعني أن الاعتمادية لم تُزامن بعد — يُؤجَّل الإرسال لهذه الجولة
       if (await _hasUnresolvedLocalIds(payload)) continue;
 
-      await db.markMutationSyncing(clientRequestId);
+      // The merchant may have cancelled this command since it was read.
+      if (!await db.markMutationSyncing(clientRequestId)) continue;
 
       try {
         if (commandType == 'customer_directory' ||
@@ -987,6 +1009,8 @@ class SyncEngine with WidgetsBindingObserver {
           'created_at': b['created_at'],
         });
 
+        await _pullOverpaymentPolicy(client, businessId);
+
         // Apply one financial snapshot atomically, then hydrate private contacts and disputes.
         await _pullMerchantSnapshot(client, businessId, syncAccountId);
         if (_paused) return;
@@ -994,9 +1018,37 @@ class SyncEngine with WidgetsBindingObserver {
         if (_paused) return;
         await _pullCustomerContacts(client, businessId, syncAccountId);
       }
+      try {
+        await AppDatabase.instance.pruneOrphanAttachments();
+      } catch (e) {
+        debugPrint('[SyncEngine] Attachment cleanup skipped: $e');
+      }
     } catch (e) {
       debugPrint('[SyncEngine] Pull update error: $e');
       rethrow;
+    }
+  }
+
+  /// Caches whether the business lets a payment exceed the balance, so the
+  /// same rule can be applied before saving while offline. Advisory only: the
+  /// server stays the authority, so a failed read never fails the sync.
+  Future<void> _pullOverpaymentPolicy(
+    SupabaseClient client,
+    String businessId,
+  ) async {
+    try {
+      final row = await client
+          .from('business_accounting_settings')
+          .select('allow_customer_credit_balance')
+          .eq('business_id', businessId)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 15));
+      await AppDatabase.instance.setSyncStateValue(
+        overpaymentPolicyKey(businessId),
+        (row?['allow_customer_credit_balance'] as bool? ?? true) ? '1' : '0',
+      );
+    } catch (e) {
+      debugPrint('[SyncEngine] Overpayment policy pull failed: $e');
     }
   }
 

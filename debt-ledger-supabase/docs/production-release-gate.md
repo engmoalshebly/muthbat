@@ -10,7 +10,36 @@ project, staging secrets, test OTPs, or direct-signup bypass.
 2. Record only the project ref in CI; keep the database password in the secret
    manager.
 3. Configure a dedicated OpenWA production host and WhatsApp session over HTTPS.
-4. Run `deploy/production/deploy.sh` from a controlled runner.
+4. Run `deploy/production/deploy.sh` from a controlled runner with
+   `SUPABASE_PROJECT_REF`, `CONFIRM_PRODUCTION_PROJECT_REF` (the same value,
+   restated) and `STAGING_PROJECT_REF` (must differ). The script refuses to run
+   otherwise, removes any deployed `phone-password-signup` /
+   `staging-direct-signup`, and requires `NOTIFICATION_WORKER_SECRET`.
+5. Configure hosted Auth in the dashboard (the script does not push it): email
+   provider off, anonymous sign-ins off, direct signup off, phone provider on.
+6. Run `deploy/production/verify-access.sh`; it is read-only and must pass
+   before any release build points at the project.
+
+## Release build inputs
+
+- GitHub `production` environment secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+  `SENTRY_DSN`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`,
+  `ANDROID_KEY_PASSWORD`, `ANDROID_STORE_PASSWORD`. The build fails if
+  `SUPABASE_URL` equals the staging project in `mobile/config/supabase.cloud.json`.
+- Support chat is hidden outside dev builds unless `DARAI_BASE_URL`,
+  `DARAI_CID` and `DARAI_APP_ID` are passed as `--dart-define`; production
+  never accepts the development chat server.
+- The OpenWA host runs with `STORE_OUTGOING_MESSAGE_BODY=false` (set by
+  `docker-compose.staging.yml`) so OTP texts are not kept at rest.
+
+## Account deletion
+
+`delete-account` (JWT + password re-entry) calls
+`service_close_user_account`, then soft-deletes the auth user. Ledger and
+journal rows are immutable and stay; the profile is anonymised, owned stores
+are closed, the customer identity is unlinked, and devices, tokens,
+notifications and sync state are deleted. Audit-log copies of earlier store
+details are retained.
 
 ## Required evidence before go-live
 

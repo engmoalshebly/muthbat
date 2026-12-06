@@ -749,6 +749,26 @@ class MerchantRepository {
     );
     amount = double.parse(canonicalAmount);
     currencyCode = currencyCode.trim().toUpperCase();
+    await _assertWithinLocalLimits(
+      businessId: businessId,
+      businessCustomerId: businessCustomerId,
+      entryType: entryType,
+      amountMinor: Money.fromText(canonicalAmount).minorUnits,
+      currencyCode: currencyCode,
+    );
+    if (attachmentPath != null) {
+      try {
+        attachmentPath = await AppDatabase.instance.persistAttachment(
+          attachmentPath,
+        );
+      } catch (e) {
+        throw MerchantApiException(
+          code: 'attachment_unavailable',
+          message: 'تعذر حفظ المرفق على الجهاز. اختر الصورة مرة أخرى.',
+          cause: e,
+        );
+      }
+    }
     final clientRequestId = _uuid.v4();
     final entryId = 'entry-$clientRequestId';
     final now = DateTime.now().toIso8601String();
@@ -798,30 +818,113 @@ class MerchantRepository {
     );
 
     // حفظ أوفلاين فوري في الكاش المحلي وتحديث أرصدة العملات
-    await AppDatabase.instance.saveLedgerEntryOptimistic(
-      entry: entry.toMap(),
-      commandType: RpcContract.cmdCreateLedgerEntry,
-      payload: payload,
-      dependentMutation: attachmentPath == null
-          ? null
-          : {
-              'client_request_id': _uuid.v4(),
-              'command_type': 'upload_attachment',
-              'local_ref_id': entryId,
-              'payload': {
-                'localPath': attachmentPath,
-                'entityId': entryId,
-                'filename': p.basename(attachmentPath),
-                'mimeType': _attachmentMimeType(attachmentPath),
+    var saved = false;
+    try {
+      await AppDatabase.instance.saveLedgerEntryOptimistic(
+        entry: entry.toMap(),
+        commandType: RpcContract.cmdCreateLedgerEntry,
+        payload: payload,
+        dependentMutation: attachmentPath == null
+            ? null
+            : {
+                'client_request_id': _uuid.v4(),
+                'command_type': 'upload_attachment',
+                'local_ref_id': entryId,
+                'payload': {
+                  'localPath': attachmentPath,
+                  'entityId': entryId,
+                  'filename': p.basename(attachmentPath),
+                  'mimeType': _attachmentMimeType(attachmentPath),
+                },
               },
-            },
-    );
+      );
+      saved = true;
+    } finally {
+      if (attachmentPath != null) {
+        await AppDatabase.instance.finishAttachmentSave(
+          attachmentPath,
+          saved: saved,
+        );
+      }
+    }
 
     // إطلاق محرك المزامنة في الخلفية
     _requestSync();
 
     return entry;
   }
+
+  /// Applies the server's two balance rules before saving, so the merchant
+  /// hears about a refusal while the customer is still at the counter instead
+  /// of after the next sync. Uses the locally projected balance (server
+  /// balance plus unsynced entries), which is what the server will see once
+  /// the queue is sent in order.
+  Future<void> _assertWithinLocalLimits({
+    required String businessId,
+    required String businessCustomerId,
+    required String entryType,
+    required int amountMinor,
+    required String currencyCode,
+  }) async {
+    final db = AppDatabase.instance;
+    final snapshot = await db.getEntryLimitSnapshot(
+      businessCustomerId,
+      currencyCode,
+    );
+    String show(int minor) =>
+        '${Money.fromMinorUnits(minor).toDouble().toStringAsFixed(2)} $currencyCode';
+    final limit = snapshot.creditLimitMinor;
+    if ((entryType == 'debt' || entryType == 'opening_balance') &&
+        limit != null &&
+        snapshot.balanceMinor + amountMinor > limit) {
+      final room = limit - snapshot.balanceMinor;
+      throw MerchantApiException(
+        code: 'credit_limit_exceeded',
+        message:
+            'هذا الدين يتجاوز الحد الائتماني للعميل (${show(limit)}). '
+            '${room > 0 ? 'المتاح الآن ${show(room)}.' : 'لا يوجد رصيد ائتماني متاح.'} '
+            'ارفع الحد من ملف العميل أو سجّل مبلغًا أقل.',
+      );
+    }
+    if (entryType == 'payment' &&
+        amountMinor > snapshot.balanceMinor &&
+        await db.getSyncStateValue(overpaymentPolicyKey(businessId)) == '0') {
+      throw MerchantApiException(
+        code: 'payment_exceeds_balance',
+        message:
+            'مبلغ السداد أكبر من رصيد العميل الحالي '
+            '(${show(snapshot.balanceMinor < 0 ? 0 : snapshot.balanceMinor)}) '
+            'وإعدادات المنشأة لا تسمح برصيد دائن للعميل.',
+      );
+    }
+  }
+
+  /// Cancels an entry that has not been sent to the server yet. Nothing is
+  /// recorded on the server, so no reversal entry is needed.
+  Future<void> cancelUnsentLedgerEntry(String clientRequestId) async {
+    final db = AppDatabase.instance;
+    final List<String> attachments;
+    try {
+      attachments = await db.cancelUnsentLedgerEntry(clientRequestId);
+    } on StateError catch (e) {
+      throw MerchantApiException(
+        code: 'entry_not_cancellable',
+        message: e.message,
+        cause: e,
+      );
+    }
+    for (final path in attachments) {
+      try {
+        await db.deleteStoredAttachment(path);
+      } catch (_) {
+        // The orphan sweep after the next sync removes it.
+      }
+    }
+  }
+
+  Future<Set<String>> getCancellableEntryRequestIds(
+    String businessCustomerId,
+  ) => AppDatabase.instance.getCancellableEntryRequestIds(businessCustomerId);
 
   static String _attachmentMimeType(String path) {
     final extension = p.extension(path).toLowerCase();

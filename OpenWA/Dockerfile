@@ -44,6 +44,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     fonts-liberation \
     xdg-utils \
     dumb-init \
+    gosu \
     && rm -rf /var/lib/apt/lists/*
 
 # Set Chrome executable path for Puppeteer
@@ -53,7 +54,7 @@ ENV NODE_ENV=production
 ENV PORT=2785
 
 # Create app user for security
-RUN groupadd -r openwa && useradd -r -g openwa openwa
+RUN groupadd -r openwa && useradd -r -m -g openwa openwa
 
 WORKDIR /app
 
@@ -69,6 +70,10 @@ COPY --from=builder /app/dashboard/dist ./dashboard/dist
 RUN mkdir -p ./data/sessions ./data/media ./data/logs ./data/plugins && \
     chown -R openwa:openwa /app
 
+# Drops root before starting the app (see docker-entrypoint.sh).
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh
+
 # Expose port
 EXPOSE 2785
 
@@ -77,5 +82,5 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD node -e "require('http').get('http://localhost:2785/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"
 
 # Start with dumb-init to handle signals properly
-ENTRYPOINT ["dumb-init", "--"]
+ENTRYPOINT ["dumb-init", "--", "docker-entrypoint.sh"]
 CMD ["node", "dist/main"]

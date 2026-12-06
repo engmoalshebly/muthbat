@@ -11,7 +11,7 @@ import '../data/darai_chat_client.dart';
 class DaraiChatScreen extends StatefulWidget {
   const DaraiChatScreen({
     super.key,
-    this.config = DaraiChatClient.developmentConfig,
+    required this.config,
     this.title = 'دردشة الدعم',
     this.welcomeTitle = 'أهلًا بك في داري',
     this.welcomeMessage = 'اكتب رسالتك وسنساعدك بكل سرور.',

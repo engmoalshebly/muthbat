@@ -15,7 +15,7 @@ if [[ ! -f "$env_file" ]]; then
   exit 2
 fi
 
-required=(APP_ENV ALLOW_STAGING_DIRECT_AUTH WHATSAPP_OTP_ENABLED PHONE_HMAC_KEY PHONE_ENCRYPTION_KEY WORKER_SECRET OPENWA_BASE_URL OPENWA_SESSION_ID OPENWA_API_KEY)
+required=(APP_ENV ALLOW_STAGING_DIRECT_AUTH WHATSAPP_OTP_ENABLED PHONE_HMAC_KEY PHONE_ENCRYPTION_KEY WORKER_SECRET NOTIFICATION_WORKER_SECRET OPENWA_BASE_URL OPENWA_SESSION_ID OPENWA_API_KEY)
 for key in "${required[@]}"; do
   value="$(sed -n "s/^${key}=//p" "$env_file" | tail -n 1)"
   if [[ -z "$value" || "$value" == replace-* ]]; then
@@ -50,7 +50,7 @@ supabase secrets set --env-file "$env_file"
 # a short-lived, explicitly approved test and disable it immediately afterwards.
 functions=(
   phone-password-signup
-  bootstrap-user-contact combine-statements customer-directory customer-contacts local-notebook-import
+  delete-account bootstrap-user-contact combine-statements customer-directory customer-contacts local-notebook-import
   finalize-document-upload generate-statement member-invite
   process-automation-rules process-notification-outbox send-whatsapp-otp
   signed-document-upload verify-statement verify-whatsapp-otp
