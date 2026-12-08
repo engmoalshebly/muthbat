@@ -165,12 +165,14 @@ jobs:
           supabase functions serve --no-verify-jwt --env-file supabase/.env.ci > functions.log 2>&1 &
       - name: Wait for Edge runtime
         run: |
-          for attempt in $(seq 1 30); do
+          # 502/503 come from the gateway while the runtime is still booting,
+          # so only an answer from the function itself counts as ready.
+          for attempt in $(seq 1 90); do
             status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
               -X POST http://127.0.0.1:55321/functions/v1/verify-statement \
               -H 'content-type: application/json' \
               -d '{"code":"bad"}' || true)
-            if [[ "$status" =~ ^[1-5][0-9][0-9]$ ]]; then exit 0; fi
+            if [[ "$status" =~ ^[1-4][0-9][0-9]$ ]]; then exit 0; fi
             sleep 1
           done
           cat functions.log
