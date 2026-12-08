@@ -558,15 +558,26 @@ class LocalLedgerStore {
       'created_at': DateTime.now().toUtc().toIso8601String(),
       'notebooks': notebooks,
     });
-    return (
-      text: password == null || password.isEmpty
-          ? envelope
-          : await EncryptedBackupCodec.encrypt(envelope, password),
-      fingerprint: _contentFingerprint(docs),
-    );
+    final text = password == null || password.isEmpty
+        ? envelope
+        : await EncryptedBackupCodec.encrypt(envelope, password);
+    // A backup the app could not read back is worse than none: refuse to
+    // hand it out, so it is never recorded as protecting the data.
+    try {
+      decodeBackupBundle(envelope);
+      if (utf8.encode(text).length > maxBackupBytes) {
+        throw const FormatException('too large');
+      }
+    } on FormatException {
+      throw StateError(
+        'حجم الدفاتر أكبر من أن يُحفظ في نسخة واحدة. انسخ كل دفتر على حدة.',
+      );
+    }
+    return (text: text, fingerprint: _contentFingerprint(docs));
   }
 
   static const bundleFormat = 'muthbat-notebooks';
+  static const maxBackupBytes = 20 * 1024 * 1024;
 
   /// Unbacked local work exists once a notebook still kept on this device
   /// differs from what the last confirmed backup contained.
@@ -674,7 +685,7 @@ class LocalLedgerStore {
 
   /// Returns how many notebooks the file contained.
   Future<int> restore(String text, {String? password}) async {
-    if (utf8.encode(text).length > 20 * 1024 * 1024) {
+    if (utf8.encode(text).length > maxBackupBytes) {
       throw const FormatException('النسخة أكبر من الحجم المدعوم');
     }
     final decoded = jsonDecode(text);
@@ -746,16 +757,13 @@ class LocalLedgerStore {
   /// Every notebook in a backup file: a full-device bundle, or a single
   /// notebook from an older backup. Each one is verified before any is used.
   static List<JsonMap> decodeBackupBundle(String text) {
-    if (utf8.encode(text).length > 20 * 1024 * 1024) {
+    if (utf8.encode(text).length > maxBackupBytes) {
       throw const FormatException('النسخة أكبر من الحجم المدعوم');
     }
     final envelope = jsonDecode(text);
     if (envelope is Map && envelope['format'] == bundleFormat) {
       final notebooks = envelope['notebooks'];
-      if (envelope['version'] != 1 ||
-          notebooks is! List ||
-          notebooks.isEmpty ||
-          notebooks.length > 50) {
+      if (envelope['version'] != 1 || notebooks is! List || notebooks.isEmpty) {
         throw const FormatException('صيغة النسخة غير مدعومة');
       }
       final docs = <JsonMap>[];
@@ -782,7 +790,7 @@ class LocalLedgerStore {
   }
 
   static JsonMap decodeBackup(String text) {
-    if (utf8.encode(text).length > 20 * 1024 * 1024) {
+    if (utf8.encode(text).length > maxBackupBytes) {
       throw const FormatException('النسخة أكبر من الحجم المدعوم');
     }
     final envelope = jsonDecode(text);

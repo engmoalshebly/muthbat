@@ -69,6 +69,20 @@ void main() {
     expect(await phone.notebooks(), hasLength(2));
   });
 
+  test('a device with many notebooks still gets a restorable file', () async {
+    // Only restoring older files can put this many notebooks on one device.
+    final device = await newStore();
+    for (var i = 0; i < 60; i++) {
+      final old = await newStore(name: 'دفتر رقم $i');
+      await device.restore(await old.backup());
+    }
+    final backup = await device.backupAll();
+
+    final phone = await newStore();
+    expect(await phone.restore(backup.text), 60);
+    expect(await phone.notebooks(), hasLength(60));
+  });
+
   test('a bad file or password leaves existing notebooks untouched', () async {
     final device = await deviceWithTwoNotebooks();
     final before = await device.notebooks();
