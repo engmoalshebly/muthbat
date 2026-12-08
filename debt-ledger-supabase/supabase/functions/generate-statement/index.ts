@@ -5,6 +5,12 @@ import { requireUser } from "../_shared/auth.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
 import { errorResponse, json, readJson, requirePost } from "../_shared/http.ts";
 import { serviceClient } from "../_shared/supabase.ts";
+import {
+  closingSummary,
+  formatDateInZone,
+  formatDateTimeInZone,
+  formatPeriodEnd,
+} from "./format.ts";
 
 type GenerateStatementRequest = {
   statementId?: string;
@@ -49,6 +55,7 @@ type BusinessInfo = {
   city?: string | null;
   address?: string | null;
   contactPhone?: string | null;
+  timezone?: string | null;
 };
 
 type CustomerInfo = {
@@ -58,15 +65,30 @@ type CustomerInfo = {
   note?: string | null;
 };
 
-const tajawalRegularUrl =
-  "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-Regular.ttf";
-const tajawalBoldUrl =
-  "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-Bold.ttf";
+// The fonts ship with the function (static_files in config.toml), so a
+// statement never depends on a third-party host being reachable. The network
+// copy is only a fallback for a deployment made without the static files.
+const tajawalSourceBase =
+  "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/";
+const fontCache = new Map<string, Uint8Array>();
 
-async function fetchFont(url: string): Promise<Uint8Array> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("statement_font_unavailable");
-  return new Uint8Array(await response.arrayBuffer());
+async function loadFont(fileName: string): Promise<Uint8Array> {
+  const cached = fontCache.get(fileName);
+  if (cached) return cached;
+  let bytes: Uint8Array;
+  try {
+    bytes = await Deno.readFile(new URL(`./fonts/${fileName}`, import.meta.url));
+  } catch (bundledError) {
+    console.warn("Bundled statement font unavailable, using network copy", {
+      fileName,
+      error: String(bundledError),
+    });
+    const response = await fetch(`${tajawalSourceBase}${fileName}`);
+    if (!response.ok) throw new Error("statement_font_unavailable");
+    bytes = new Uint8Array(await response.arrayBuffer());
+  }
+  fontCache.set(fileName, bytes);
+  return bytes;
 }
 
 function formatAmount(amount: number, currency: string): string {
@@ -84,10 +106,6 @@ function formatSignedAmount(amount: number, currency: string): string {
   return sign + formatAmount(amount, currency);
 }
 
-function formatDate(isoString: string): string {
-  const d = new Date(isoString);
-  return d.toISOString().split("T")[0];
-}
 
 function confirmationLabel(status: string): string {
   const labels: Record<string, string> = {
@@ -111,8 +129,8 @@ async function buildStatementPdf(
   const pdfDoc = await PDFDocument.create();
   pdfDoc.registerFontkit(fontkit);
   const [regularBytes, boldBytes] = await Promise.all([
-    fetchFont(tajawalRegularUrl),
-    fetchFont(tajawalBoldUrl),
+    loadFont("Tajawal-Regular.ttf"),
+    loadFont("Tajawal-Bold.ttf"),
   ]);
   const fontRegular = await pdfDoc.embedFont(regularBytes, { subset: false });
   const fontBold = await pdfDoc.embedFont(boldBytes, { subset: false });
@@ -216,14 +234,20 @@ async function buildStatementPdf(
 
   page.drawRectangle({ x: margin, y: y - 92, width: contentWidth, height: 18, borderColor: rgb(0.35, 0.38, 0.42), borderWidth: 0.6 });
   drawRight(page, "من", pageWidth / 2 + 142, y - 86, 7.5, fontBold, rgb(0.08, 0.25, 0.55));
-  page.drawText(formatDate(header.period_from), { x: pageWidth / 2 + 35, y: y - 86, size: 7.5, font: fontBold, color: rgb(0.08, 0.25, 0.55) });
+  const zone = business.timezone;
+  page.drawText(formatDateInZone(header.period_from, zone), { x: pageWidth / 2 + 35, y: y - 86, size: 7.5, font: fontBold, color: rgb(0.08, 0.25, 0.55) });
   drawRight(page, "إلى", pageWidth / 2 - 18, y - 86, 7.5, fontBold, rgb(0.08, 0.25, 0.55));
-  page.drawText(formatDate(header.period_to), { x: pageWidth / 2 - 128, y: y - 86, size: 7.5, font: fontBold, color: rgb(0.08, 0.25, 0.55) });
+  page.drawText(formatPeriodEnd(header.period_to, zone), { x: pageWidth / 2 - 128, y: y - 86, size: 7.5, font: fontBold, color: rgb(0.08, 0.25, 0.55) });
 
   page.drawRectangle({ x: margin, y: y - 116, width: contentWidth, height: 20, color: rgb(0.97, 0.97, 0.97), borderColor: rgb(0.5, 0.52, 0.54), borderWidth: 0.5 });
   const summaryWidth = contentWidth / 4;
+  const closing = closingSummary(header.closing_balance);
   const simpleSummary = [
-    { label: "الرصيد المستحق", value: Math.abs(header.closing_balance), color: rgb(0.75, 0.12, 0.1) },
+    {
+      label: closing.label,
+      value: closing.value,
+      color: closing.owedByCustomer ? rgb(0.75, 0.12, 0.1) : rgb(0.08, 0.45, 0.2),
+    },
     { label: "إجمالي له", value: header.total_credits, color: rgb(0.08, 0.45, 0.2) },
     { label: "إجمالي عليه", value: header.total_debits, color: rgb(0.75, 0.12, 0.1) },
     { label: "الرصيد الافتتاحي", value: header.opening_balance, color: rgb(0.2, 0.23, 0.27) },
@@ -326,7 +350,7 @@ async function buildStatementPdf(
 
     tableBoundaries.forEach((boundary) => page.drawLine({ start: { x: boundary, y: y + 4 }, end: { x: boundary, y: y - rowHeight + 4 }, thickness: 0.35, color: rgb(0.72, 0.74, 0.77) }));
 
-    drawRight(page, formatDate(item.occurred_at), colRight.date, y - 8, 7.5, fontRegular, rgb(0.2, 0.2, 0.2));
+    drawRight(page, formatDateInZone(item.occurred_at, zone), colRight.date, y - 8, 7.5, fontRegular, rgb(0.2, 0.2, 0.2));
 
     drawRight(page, descriptionLines[0], colRight.desc, y - 8, 7.5, fontRegular, rgb(0.1, 0.1, 0.1));
     if (descriptionLines[1]) {
@@ -351,6 +375,7 @@ async function buildStatementPdf(
     drawRight(pdfPage, "مُثبَت — كشف حساب", pageWidth - margin, 14, 7, fontBold, rgb(0.42, 0.45, 0.5));
     pdfPage.drawText(`${index + 1} / ${pageCount}`, { x: pageWidth / 2 - 10, y: 14, size: 7, font: fontRegular, color: rgb(0.42, 0.45, 0.5) });
     pdfPage.drawText(header.verification_code, { x: margin, y: 14, size: 6.5, font: fontRegular, color: rgb(0.42, 0.45, 0.5) });
+    pdfPage.drawText(formatDateTimeInZone(header.created_at, zone), { x: margin + 80, y: 14, size: 6.5, font: fontRegular, color: rgb(0.42, 0.45, 0.5) });
   });
 
   return await pdfDoc.save();
@@ -421,14 +446,22 @@ Deno.serve(async (request) => {
       return errorResponse(request, 404, "statement_not_found", "Statement snapshot not found.");
     }
 
-    // Step 3: Fetch Statement Items
-    const { data: items, error: itemsError } = await admin
-      .from("statement_items")
-      .select("*")
-      .eq("statement_id", statementId)
-      .order("item_order", { ascending: true });
-
-    if (itemsError) throw itemsError;
+    // Step 3: Fetch Statement Items. PostgREST caps each response (max_rows),
+    // so read every page: a long statement must never lose its last rows
+    // while its header totals still cover them.
+    const pageSize = 1000;
+    const items: StatementItem[] = [];
+    for (let from = 0; ; from += pageSize) {
+      const { data: page, error: itemsError } = await admin
+        .from("statement_items")
+        .select("*")
+        .eq("statement_id", statementId)
+        .order("item_order", { ascending: true })
+        .range(from, from + pageSize - 1);
+      if (itemsError) throw itemsError;
+      items.push(...((page ?? []) as StatementItem[]));
+      if (!page || page.length < pageSize) break;
+    }
 
     // Step 4: Resolve Entity Names for Display
     let business: BusinessInfo = { name: "Consolidated Accounts" };
@@ -446,7 +479,7 @@ Deno.serve(async (request) => {
     if (header.business_id) {
       const { data: businessRow } = await admin
         .from("businesses")
-        .select("name,business_type,city,address,contact_phone_display,logo_path")
+        .select("name,business_type,city,address,contact_phone_display,logo_path,timezone")
         .eq("id", header.business_id)
         .maybeSingle();
       if (businessRow) {
@@ -456,6 +489,7 @@ Deno.serve(async (request) => {
           city: businessRow.city,
           address: businessRow.address,
           contactPhone: businessRow.contact_phone_display,
+          timezone: businessRow.timezone,
         };
       }
       if (businessRow?.logo_path) {
@@ -501,7 +535,7 @@ Deno.serve(async (request) => {
     // Step 5: Render PDF Document
     const pdfBytes = await buildStatementPdf(
       header as StatementHeader,
-      (items ?? []) as StatementItem[],
+      items,
       business,
       customer,
       businessLogo,
