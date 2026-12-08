@@ -19,8 +19,11 @@ class EncryptedBackupCodec {
 
   static final _cipher = AesGcm.with256bits();
 
-  static Pbkdf2 _kdf() =>
-      Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: _pbkdf2Iterations, bits: _keyBits);
+  static Pbkdf2 _kdf() => Pbkdf2(
+    macAlgorithm: Hmac.sha256(),
+    iterations: _pbkdf2Iterations,
+    bits: _keyBits,
+  );
 
   /// Returns a JSON envelope; [plaintext] is typically an existing backup
   /// envelope string (kept opaque here — this codec only adds a layer).
@@ -51,6 +54,9 @@ class EncryptedBackupCodec {
 
   /// Throws [FormatException] for a malformed envelope and [StateError] when
   /// [password] is wrong or the file was tampered with (AEAD tag mismatch).
+  static const minIterations = 100000;
+  static const maxIterations = 5000000;
+
   static Future<String> decrypt(
     Map<String, dynamic> envelope,
     String password,
@@ -70,12 +76,21 @@ class EncryptedBackupCodec {
         mac is! String) {
       throw const FormatException('النسخة المشفَّرة تالفة');
     }
+    // The count comes from the file. Too few would accept a deliberately
+    // weakened backup; too many would hang the restore on a crafted file.
+    if (iterations < minIterations || iterations > maxIterations) {
+      throw const FormatException('إعدادات تشفير النسخة غير مقبولة');
+    }
 
-    final secretKey = await Pbkdf2(
-      macAlgorithm: Hmac.sha256(),
-      iterations: iterations,
-      bits: _keyBits,
-    ).deriveKey(secretKey: SecretKey(utf8.encode(password)), nonce: base64Decode(salt));
+    final secretKey =
+        await Pbkdf2(
+          macAlgorithm: Hmac.sha256(),
+          iterations: iterations,
+          bits: _keyBits,
+        ).deriveKey(
+          secretKey: SecretKey(utf8.encode(password)),
+          nonce: base64Decode(salt),
+        );
 
     try {
       final clear = await _cipher.decrypt(
