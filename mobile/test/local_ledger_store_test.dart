@@ -289,12 +289,26 @@ void main() {
   });
   test('restore never overwrites an existing notebook', () async {
     final text = await store.backup();
+    await store.record(
+      description: 'بعد النسخة',
+      customerName: 'عميل',
+      type: 'debt',
+      amount: '10',
+    );
     final original = await store.current();
     await store.restore(text);
     final restored = await store.current();
     expect(restored!['id'], isNot(original!['id']));
     expect((await store.notebooks()).length, 2);
     await store.selectNotebook(original['id'] as String);
+    expect(await store.current(), original);
+  });
+  test('restoring an identical backup again creates no copy', () async {
+    final text = await store.backup();
+    final original = await store.current();
+    await store.restore(text);
+    await store.restore(text);
+    expect(await store.notebooks(), [original]);
     expect(await store.current(), original);
   });
   test(

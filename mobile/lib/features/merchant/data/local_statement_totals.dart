@@ -3,6 +3,9 @@ import 'models/ledger_entry_model.dart';
 
 /// Mirrors create_statement: immutable originals and their counter-entries
 /// both contribute, with an inclusive start and exclusive end.
+///
+/// An entry the server rejected (`dead_letter`) is not part of the ledger and
+/// is left out, exactly as it is left out of the displayed balance.
 class LocalStatementTotals {
   final Money opening;
   final Money debits;
@@ -15,6 +18,12 @@ class LocalStatementTotals {
   });
 
   Money get closing => opening + debits - credits;
+
+  /// Rejected entries never reach the server ledger, so no statement may
+  /// include them. Unsynced entries are included: they are part of the
+  /// balance this device shows and are marked as such in the document.
+  static bool countsInStatement(String? syncStatus) =>
+      syncStatus != 'dead_letter';
 
   static LocalStatementTotals calculate({
     required Iterable<LedgerEntryModel> entries,
@@ -31,6 +40,7 @@ class LocalStatementTotals {
     final currency = currencyCode.toUpperCase();
     for (final entry in entries) {
       if (entry.currencyCode.toUpperCase() != currency) continue;
+      if (!countsInStatement(entry.syncStatus)) continue;
       final occurredAt = DateTime.tryParse(entry.occurredAt);
       if (occurredAt == null || !occurredAt.isBefore(to)) continue;
       final amount = Money.fromNum(entry.amount);

@@ -102,6 +102,7 @@ verify_jwt = true
 
 [functions.generate-statement]
 verify_jwt = true
+static_files = ["./functions/generate-statement/fonts/*.ttf"]
 
 [functions.verify-statement]
 verify_jwt = false

@@ -1,0 +1,93 @@
+:root {
+  --green: #106344;
+  --ink: #1e293b;
+  --muted: #475569;
+  --line: #e2e8f0;
+  --page: #f8fafc;
+  --danger: #b3261e;
+  --danger-soft: #fbecec;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.75 "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", Arial, sans-serif;
+}
+
+header {
+  background: var(--green);
+  color: #fff;
+  padding: 28px 20px;
+  text-align: center;
+}
+
+header p { margin: 0; opacity: .9; }
+h1 { margin: 0 0 4px; font-size: 1.5rem; line-height: 1.4; }
+h2 { margin: 0 0 8px; font-size: 1.1rem; }
+
+main { max-width: 640px; margin: 0 auto; padding: 20px 16px 48px; }
+
+section {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+
+ul, ol { margin: 0 0 8px; padding-inline-start: 22px; }
+p { margin: 0 0 8px; }
+.muted { color: var(--muted); font-size: .93rem; }
+
+label { display: block; font-weight: 600; margin: 14px 0 6px; }
+
+.phone-row { display: flex; gap: 8px; direction: ltr; }
+.phone-row select { flex: 0 0 44%; direction: rtl; }
+.phone-row input { flex: 1; min-width: 0; text-align: left; }
+
+input[type="tel"], input[type="password"], select {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
+  outline: 3px solid #0ea5e9;
+  outline-offset: 2px;
+}
+
+.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin-top: 18px; }
+.check input { width: 22px; height: 22px; margin-top: 4px; flex: none; }
+
+button {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--danger);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:disabled { opacity: .6; cursor: progress; }
+
+.status { margin-top: 14px; padding: 12px 14px; border-radius: 10px; font-weight: 600; }
+.status.error { background: var(--danger-soft); color: var(--danger); }
+
+.done { border-color: var(--green); }
+.done h2 { color: var(--green); }
+
+[lang="en"] { direction: ltr; text-align: left; }
+[hidden] { display: none !important; }
+a { color: var(--green); }
