@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://voiquyauuitfqwgssmek.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="حذف حساب تطبيق مُثبَت (MUTHBAT) وبياناته نهائيًا.">
+<title>حذف الحساب | مُثبَت MUTHBAT</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>حذف حساب مُثبَت</h1>
+  <p>MUTHBAT — Delete your account</p>
+</header>
+<main>
+  <section>
+    <h2>ما الذي يحدث عند الحذف؟</h2>
+    <p>الحذف نهائي ولا يمكن التراجع عنه، ويُنفَّذ فور التأكيد:</p>
+    <ul>
+      <li>يُحذف اسمك ورقم هاتفك وكلمة مرورك وأجهزتك وإشعاراتك، وتُنهى كل جلساتك.</li>
+      <li>يُغلق متجرك إن كنت مالكه، ولن يراه عملاؤك بعد ذلك.</li>
+      <li>يُلغى ربطك بالمتاجر التي تتعامل معها.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>ما الذي يبقى؟</h2>
+    <ul>
+      <li>القيود المالية التي سجّلها متجر تتعامل معه تبقى في دفاتر ذلك المتجر مع الاسم والرقم اللذين حفظهما هو لك، لأنها سجلاته المحاسبية. يُلغى ربطها بحسابك ولا يستطيع المتجر الوصول إليك عبر التطبيق.</li>
+      <li>القيود المالية لمتجرك المغلق تُحفظ كسجلات محاسبية غير قابلة للتعديل، بعد إزالة هاتف المتجر وعنوانه وشعاره.</li>
+    </ul>
+    <p class="muted">البيانات المحفوظة على هاتفك تُمحى عند حذف الحساب من داخل التطبيق، أو بحذف التطبيق من الهاتف.</p>
+  </section>
+
+  <form id="delete-form" novalidate>
+    <section>
+      <h2>أكّد أنك صاحب الحساب</h2>
+      <p class="muted">أدخل رقم الهاتف وكلمة المرور اللذين تستخدمهما في التطبيق. يمكنك أيضًا الحذف من داخل التطبيق: الإعدادات ← حذف الحساب.</p>
+
+      <label for="phone">رقم الهاتف</label>
+      <div class="phone-row">
+        <select id="dial" aria-label="رمز الدولة" autocomplete="tel-country-code"></select>
+        <input id="phone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="24" required>
+      </div>
+
+      <label for="password">كلمة المرور</label>
+      <input id="password" type="password" autocomplete="current-password" maxlength="128" required>
+
+      <label class="check">
+        <input id="understood" type="checkbox">
+        <span>أفهم أن حذف الحساب نهائي ولا يمكن استرجاعه.</span>
+      </label>
+
+      <button id="submit" type="submit">حذف حسابي نهائيًا</button>
+      <p id="status" class="status" role="alert" hidden></p>
+    </section>
+  </form>
+
+  <section id="done" class="done" tabindex="-1" hidden>
+    <h2>تم حذف حسابك</h2>
+    <p>حُذف حسابك وبياناته من خوادم مُثبَت وأُنهيت كل جلساتك. إن كان التطبيق ما زال على هاتفك فاحذفه لإزالة النسخة المحفوظة عليه.</p>
+  </section>
+
+  <section id="support" hidden>
+    <h2>لا تستطيع تسجيل الدخول؟</h2>
+    <p>إن نسيت كلمة المرور أو فقدت رقمك، راسلنا من أجل حذف الحساب: <a id="support-link" dir="ltr"></a></p>
+  </section>
+
+  <section lang="en">
+    <h2>English summary</h2>
+    <p>This page permanently deletes your MUTHBAT account. Sign in above with your phone number and password, tick the confirmation box and press the red button.</p>
+    <p><strong>Deleted immediately:</strong> your name, phone number, password, devices, notifications and sessions; a shop you own is closed; your links to other shops are removed.</p>
+    <p><strong>Kept:</strong> ledger entries recorded by a shop you dealt with stay in that shop's books, with the name and number the shop itself saved for you, as its accounting records; they are unlinked from your account. Ledger entries of a shop you owned are retained as immutable accounting records after its phone, address and logo are removed.</p>
+  </section>
+
+  <noscript><section><p>تحتاج هذه الصفحة إلى JavaScript. يمكنك الحذف من داخل التطبيق: الإعدادات ← حذف الحساب.</p></section></noscript>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

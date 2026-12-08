@@ -112,7 +112,7 @@ jobs:
       - uses: denoland/setup-deno@v2
       - name: Run pure-logic unit tests
         run: >-
-          deno test --node-modules-dir=none --allow-env
+          deno test --node-modules-dir=none --allow-env --allow-read=../web
           supabase/functions/tests/unit/
           supabase/functions/_shared/openwa_test.ts
           supabase/functions/send-whatsapp-otp/index_test.ts
@@ -121,6 +121,7 @@ jobs:
           supabase/functions/phone-password-signup/index_test.ts
           supabase/functions/delete-account/index_test.ts
           supabase/functions/generate-statement/format_test.ts
+          ../web/account-deletion/logic_test.js
 
   # ---------------------------------------------------------------------------
   # المرحلة 4 — اختبارات تكامل Edge Functions (الخطوة 10 / EF-I01..I07)
