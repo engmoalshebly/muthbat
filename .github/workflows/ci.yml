@@ -390,7 +390,19 @@ jobs:
       - openwa
       - insurance-demo
       - android-release-smoke
+    # Always runs: a skipped required check counts as passed on GitHub, so a
+    # gate skipped because a stage failed would let the PR merge anyway.
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - name: All required stages passed
-        run: echo "merge-gate green — merge allowed"
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"' <<<"$RESULTS")
+          if [ -n "$failed" ]; then
+            echo "::error::merge blocked — these stages did not pass:"
+            echo "$failed"
+            exit 1
+          fi
+          echo "merge-gate green — merge allowed"
