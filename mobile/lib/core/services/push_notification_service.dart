@@ -32,6 +32,60 @@ class PushNotificationService with WidgetsBindingObserver {
   final opened = ValueNotifier<Map<String, dynamic>?>(null);
   final changes = ValueNotifier<int>(0);
   bool _initialized = false;
+  bool _localReady = false;
+
+  static const backupReminderId = 0x4d42;
+  static const _backupChannel = AndroidNotificationChannel(
+    'muthbat_backup',
+    'تذكير النسخ الاحتياطي',
+    description: 'تذكير أسبوعي عند وجود عمليات محلية بلا نسخة احتياطية',
+    importance: Importance.defaultImportance,
+  );
+
+  /// Keeps one weekly reminder armed while the local notebooks hold work
+  /// that no backup contains, and removes it once a backup covers them. The
+  /// reminder is scheduled on the device, so it works without any account or
+  /// connection. Never throws: a reminder must not break saving or backup.
+  Future<void> syncBackupReminder({required bool needed}) async {
+    if (!supported || !_localReady) return;
+    try {
+      if (!needed) {
+        await _local.cancel(id: backupReminderId);
+        return;
+      }
+      final pending = await _local.pendingNotificationRequests();
+      if (pending.any((request) => request.id == backupReminderId)) return;
+      final android = _local
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      await android?.createNotificationChannel(_backupChannel);
+      // A local-only user was never asked; without this Android 13+ would
+      // silently drop the reminder. The system asks at most once.
+      await android?.requestNotificationsPermission();
+      await _local.periodicallyShow(
+        id: backupReminderId,
+        repeatInterval: RepeatInterval.weekly,
+        title: 'احفظ نسخة احتياطية من دفترك',
+        body:
+            'لديك عمليات محفوظة على هذا الهاتف فقط. احفظ نسخة احتياطية حتى لا تفقدها إن تعطل الهاتف أو ضاع.',
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'muthbat_backup',
+            'تذكير النسخ الاحتياطي',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+            icon: 'ic_stat_notification',
+          ),
+        ),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        payload: jsonEncode({'type': 'backup_reminder'}),
+      );
+    } catch (error) {
+      debugPrint('[Backup] reminder not updated: $error');
+    }
+  }
+
   bool _signingOut = false;
   String? _token;
   Future<void> _syncQueue = Future.value();
@@ -53,6 +107,7 @@ class PushNotificationService with WidgetsBindingObserver {
           } catch (_) {}
         },
       );
+      _localReady = true;
       await _local
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin

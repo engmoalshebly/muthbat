@@ -1,5 +1,7 @@
 # جاهزية إصدار 2026-10-20
 
+> **تحديث 2026-12-06:** استُبدل هذا القرار. مشروع الإنتاج صار `voiquyauuitfqwgssmek` المنفصل، و`sgnbtrcbllnffcyzsjei` يبقى للتجربة (staging) فقط.
+
 اختار المستخدم اعتماد المشروع الحالي `sgnbtrcbllnffcyzsjei` للإنتاج. ملف التطبيق المرشح هو `mobile/config/supabase.production.json`؛ الإعداد القديم `supabase.cloud.json` يبقى خاصًا باختبار staging. لا يغير ملف التطبيق وحده بيئة الخادم.
 
 ## ما تم التحقق منه

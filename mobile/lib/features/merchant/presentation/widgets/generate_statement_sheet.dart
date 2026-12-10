@@ -9,6 +9,7 @@ import '../../../../shared/widgets/custom_button.dart';
 import '../../data/models/business_customer_model.dart';
 import '../../data/models/statement_model.dart';
 import '../../data/merchant_api_exception.dart';
+import '../../data/statement_period.dart';
 import '../controllers/merchant_controller.dart';
 
 /// نافذة إنشاء كشف حساب PDF موثق (Generate Statement Sheet)
@@ -24,8 +25,10 @@ class GenerateStatementSheet extends ConsumerStatefulWidget {
 
 class _GenerateStatementSheetState
     extends ConsumerState<GenerateStatementSheet> {
-  DateTime _fromDate = DateTime.now().subtract(const Duration(days: 30));
-  DateTime _toDate = DateTime.now();
+  // Whole calendar days; the last chosen day is included in full.
+  StatementPeriod _period = StatementPeriod.lastDays(30);
+  DateTime get _fromDate => _period.firstDay;
+  DateTime get _toDate => _period.lastDay;
   bool _isGenerating = false;
   bool _allCurrencies = true;
   late String _selectedCurrency;
@@ -47,17 +50,14 @@ class _GenerateStatementSheetState
   }
 
   void _setDatePreset(int days) {
-    setState(() {
-      _toDate = DateTime.now();
-      _fromDate = DateTime.now().subtract(Duration(days: days));
-    });
+    setState(() => _period = StatementPeriod.lastDays(days));
   }
 
   void _handleGenerate() async {
     setState(() => _isGenerating = true);
 
-    final fromIso = _fromDate.toIso8601String();
-    final toIso = _toDate.toIso8601String();
+    final fromIso = _period.fromIso;
+    final toIso = _period.toIso;
 
     StatementModel? stmt;
     String? errorMessage;
@@ -260,7 +260,11 @@ class _GenerateStatementSheetState
                       firstDate: DateTime(2020),
                       lastDate: _toDate,
                     );
-                    if (picked != null) setState(() => _fromDate = picked);
+                    if (picked != null) {
+                      setState(
+                        () => _period = StatementPeriod(picked, _toDate),
+                      );
+                    }
                   },
                   child: Container(
                     padding: const EdgeInsets.all(14),
@@ -311,7 +315,11 @@ class _GenerateStatementSheetState
                       firstDate: _fromDate,
                       lastDate: DateTime.now(),
                     );
-                    if (picked != null) setState(() => _toDate = picked);
+                    if (picked != null) {
+                      setState(
+                        () => _period = StatementPeriod(_fromDate, picked),
+                      );
+                    }
                   },
                   child: Container(
                     padding: const EdgeInsets.all(14),
@@ -370,7 +378,10 @@ class _GenerateStatementSheetState
   }
 
   Widget _buildPresetChip(String label, int days) {
-    final isSelected = _toDate.difference(_fromDate).inDays == days;
+    final today = DateTime.now();
+    final isSelected =
+        _period.dayCount == days &&
+        _toDate == DateTime(today.year, today.month, today.day);
 
     return Expanded(
       child: GestureDetector(

@@ -530,6 +530,10 @@ class SyncEngine with WidgetsBindingObserver {
         if (commandType == 'create_business') {
           payload['p_request_id'] = clientRequestId;
         }
+        if (commandType == 'generate_statement') {
+          // A retry after a lost response must return the same statement.
+          payload['clientRequestId'] = clientRequestId;
+        }
         if (commandType == 'upload_business_logo') {
           payload['requestId'] = clientRequestId;
         }
@@ -781,6 +785,8 @@ class SyncEngine with WidgetsBindingObserver {
             'p_period_from': payload['periodFrom'],
             'p_period_to': payload['periodTo'],
             'p_currency_code': payload['currencyCode'],
+            if (payload['clientRequestId'] != null)
+              'p_client_request_id': payload['clientRequestId'],
           },
         );
         final response = await client.functions.invoke(

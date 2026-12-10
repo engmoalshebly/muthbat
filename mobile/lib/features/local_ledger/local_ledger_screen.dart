@@ -4,6 +4,7 @@ import 'local_pdf_preview.dart';
 import '../../shared/widgets/brand_logo.dart';
 import '../../core/security/cloud_session.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:file_saver/file_saver.dart';
@@ -22,6 +23,7 @@ import '../../core/database/app_database.dart';
 import '../auth/presentation/controllers/auth_controller.dart';
 import '../auth/presentation/validators/auth_validators.dart';
 import 'local_ledger_store.dart';
+import '../../core/services/push_notification_service.dart';
 import '../auth/presentation/workspace_preference.dart';
 import '../auth/presentation/widgets/workspace_switcher.dart';
 import 'local_transfer_backup.dart';
@@ -54,6 +56,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   );
   LocalLedgerStore get store => widget.store ?? LocalLedgerStore.instance;
   JsonMap? doc;
+  LocalBackupStatus? backupStatus;
   String? error;
   bool loading = true;
   bool busy = false;
@@ -156,29 +159,49 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   Future<void> backup() async {
     final password = await _promptBackupPassword();
     if (password == null) return; // dialog dismissed/cancelled
-    await shareBytes(
-      utf8.encode(
-        await store.backup(password: password.isEmpty ? null : password),
-      ),
+    final copy = await store.backupAll(
+      password: password.isEmpty ? null : password,
+    );
+    final status = await shareBytes(
+      utf8.encode(copy.text),
       'muthbat-backup-${DateTime.now().millisecondsSinceEpoch}.json',
       'application/json',
     );
+    // Only a confirmed hand-over counts: a dismissed sheet saved nothing.
+    if (status == ShareResultStatus.success) {
+      await store.markBackedUp(copy.fingerprint);
+      if (mounted) {
+        TopNotice.of(context).showSnackBar(
+          const SnackBar(content: Text('تمت مشاركة النسخة الاحتياطية.')),
+        );
+      }
+    } else if (status == ShareResultStatus.unavailable && mounted) {
+      TopNotice.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'تعذر التأكد من حفظ النسخة. استخدم «حفظ نسخة على الجهاز» لتسجيلها كنسخة مؤكدة.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> saveLocalBackup() async {
     final password = await _promptBackupPassword();
     if (password == null || !mounted) return;
-    final contents = await store.backup(
+    final copy = await store.backupAll(
       password: password.isEmpty ? null : password,
     );
     final path = await FileSaver.instance.saveAs(
       name: 'muthbat-backup-${DateTime.now().millisecondsSinceEpoch}',
-      bytes: Uint8List.fromList(utf8.encode(contents)),
+      bytes: Uint8List.fromList(utf8.encode(copy.text)),
       fileExtension: 'json',
       mimeType: MimeType.custom,
       customMimeType: 'application/json',
     );
-    if (!mounted || path == null || path.isEmpty) return;
+    if (path == null || path.isEmpty) return;
+    await store.markBackedUp(copy.fingerprint);
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -189,7 +212,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         ),
         title: const Text('تم حفظ النسخة بنجاح', textAlign: TextAlign.center),
         content: const Text(
-          'يمكنك الوصول إلى نسختك الاحتياطية من تطبيق الملفات واستعادتها عند الحاجة.',
+          'تشمل النسخة كل دفاتر هذا الجهاز. يمكنك الوصول إليها من تطبيق الملفات واستعادتها عند الحاجة. انسخها إلى مكان خارج الهاتف حتى تبقى إن ضاع.',
           textAlign: TextAlign.center,
           style: TextStyle(color: AppColors.textSecondary, height: 1.6),
         ),
@@ -665,6 +688,13 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
           ),
         ),
         const SizedBox(height: 20),
+        if (backupStatus != null && backupStatus!.hasData) ...[
+          BackupStatusCard(
+            status: backupStatus!,
+            onBackup: busy ? null : () => run(saveLocalBackup),
+          ),
+          const SizedBox(height: 12),
+        ],
         OutlinedButton.icon(
           onPressed: busy ? null : openSettings,
           icon: const Icon(Icons.settings_outlined, size: 19),
@@ -687,8 +717,20 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   Future<void> reload() async {
     try {
       final value = await store.current();
+      LocalBackupStatus? status;
+      try {
+        status = await store.backupStatus();
+        unawaited(
+          PushNotificationService.instance.syncBackupReminder(
+            needed: status.hasUnbackedChanges,
+          ),
+        );
+      } catch (_) {
+        status = null;
+      }
       if (mounted) {
         setState(() {
+          backupStatus = status;
           doc = value;
           loading = false;
           error = null;
@@ -853,20 +895,33 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     if (ok == true) await run(() => store.reverse(e['id'], reason.text));
   }
 
-  Future<void> shareBytes(List<int> bytes, String filename, String mime) async {
+  Future<ShareResultStatus?> shareBytes(
+    List<int> bytes,
+    String filename,
+    String mime,
+  ) async {
     final directory = await getTemporaryDirectory();
     final file = File('${directory.path}/$filename');
     await file.writeAsBytes(bytes, flush: true);
-    if (!mounted) return;
-    final box = context.findRenderObject() as RenderBox?;
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(file.path, mimeType: mime)],
-        sharePositionOrigin: box == null
-            ? null
-            : box.localToGlobal(Offset.zero) & box.size,
-      ),
-    );
+    try {
+      if (!mounted) return null;
+      final box = context.findRenderObject() as RenderBox?;
+      final result = await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: mime)],
+          sharePositionOrigin: box == null
+              ? null
+              : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+      return result.status;
+    } finally {
+      // The receiving app has its own copy; never leave the ledger, possibly
+      // unencrypted, behind in the cache.
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
   }
 
   Future<void> restore() async {
@@ -884,7 +939,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
       password = await _promptRestorePassword();
       if (password == null) return; // cancelled
     }
-    await store.restore(text, password: password);
+    final restored = await store.restore(text, password: password);
     if (!mounted) return;
     setState(() {
       selected = null;
@@ -893,7 +948,13 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     await reload();
     if (mounted) {
       TopNotice.of(context).showSnackBar(
-        const SnackBar(content: Text('تم استعادة النسخة وفتحها كدفتر منفصل.')),
+        SnackBar(
+          content: Text(
+            restored > 1
+                ? 'تمت استعادة $restored دفاتر من النسخة.'
+                : 'تم استعادة النسخة وفتحها كدفتر منفصل.',
+          ),
+        ),
       );
     }
   }
@@ -1876,4 +1937,81 @@ class _LocalAccountScreenState extends ConsumerState<LocalAccountScreen> {
       ),
     ),
   );
+}
+
+/// Tells the user plainly whether the work on this phone is covered by a
+/// backup, and turns into a warning when it has not been for a week.
+class BackupStatusCard extends StatelessWidget {
+  final LocalBackupStatus status;
+  final VoidCallback? onBackup;
+  final DateTime? now;
+
+  const BackupStatusCard({
+    super.key,
+    required this.status,
+    required this.onBackup,
+    this.now,
+  });
+
+  static String age(Duration elapsed) {
+    if (elapsed.inDays >= 2) return 'منذ ${elapsed.inDays} أيام';
+    if (elapsed.inDays == 1) return 'أمس';
+    if (elapsed.inHours >= 1) return 'منذ ${elapsed.inHours} ساعة';
+    return 'قبل قليل';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = now ?? DateTime.now();
+    final last = status.lastBackupAt;
+    final urgent = status.needsReminder(current);
+    final covered = !status.hasUnbackedChanges;
+    final color = covered
+        ? AppColors.success
+        : urgent
+        ? AppColors.error
+        : AppColors.warning;
+    final title = covered
+        ? 'كل عملياتك في نسخة احتياطية'
+        : last == null
+        ? 'لا توجد نسخة احتياطية بعد'
+        : 'توجد عمليات جديدة بلا نسخة احتياطية';
+    final detail = last == null
+        ? 'بيانات الدفتر محفوظة على هذا الهاتف فقط، وتضيع إن تعطل أو ضاع.'
+        : 'آخر نسخة: ${age(current.difference(last))}'
+              '${covered ? '' : ' — ما سُجّل بعدها غير محمي.'}';
+    return Container(
+      key: const Key('backup-status-card'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            covered ? Icons.verified_user_outlined : Icons.backup_outlined,
+            color: color,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(fontWeight: FontWeight.bold, color: color),
+                ),
+                const SizedBox(height: 2),
+                Text(detail, style: const TextStyle(fontSize: 12, height: 1.5)),
+              ],
+            ),
+          ),
+          if (!covered)
+            TextButton(onPressed: onBackup, child: const Text('انسخ الآن')),
+        ],
+      ),
+    );
+  }
 }

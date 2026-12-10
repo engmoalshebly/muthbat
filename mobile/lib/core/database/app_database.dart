@@ -1653,6 +1653,19 @@ class AppDatabase {
 
   // ==================== عمليات القيود المالية (Ledger Entries) ====================
 
+  /// Name of the business that owns [businessCustomerId], for documents.
+  Future<String?> getBusinessNameForCustomer(String businessCustomerId) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      '''SELECT b.name FROM local_business_customers c
+      JOIN local_businesses b ON b.id = c.business_id
+      WHERE c.id = ? LIMIT 1''',
+      [businessCustomerId],
+    );
+    final name = rows.isEmpty ? null : rows.single['name'] as String?;
+    return name == null || name.trim().isEmpty ? null : name.trim();
+  }
+
   Future<List<Map<String, dynamic>>> getLedgerEntries(
     String businessCustomerId, {
     String? currencyCode,

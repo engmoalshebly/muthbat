@@ -533,6 +533,115 @@ class LocalLedgerStore {
     return encodeBackup(doc, password: password);
   }
 
+  /// Every notebook on this device in one file, so a restore after losing the
+  /// phone brings back all of them, not only the one that happened to be
+  /// open. Returns the text and the content fingerprint to pass to
+  /// [markBackedUp] once the file is confirmed saved.
+  Future<({String text, String fingerprint})> backupAll({
+    String? password,
+  }) async {
+    final db = await database;
+    final docs = await _allDocuments(db);
+    if (docs.isEmpty) throw StateError('لا يوجد دفتر');
+    final notebooks = <JsonMap>[];
+    for (final doc in docs) {
+      validate(doc);
+      final payload = jsonEncode(doc);
+      notebooks.add({
+        'payload': payload,
+        'sha256': sha256.convert(utf8.encode(payload)).toString(),
+      });
+    }
+    final envelope = jsonEncode({
+      'format': bundleFormat,
+      'version': 1,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'notebooks': notebooks,
+    });
+    final text = password == null || password.isEmpty
+        ? envelope
+        : await EncryptedBackupCodec.encrypt(envelope, password);
+    // A backup the app could not read back is worse than none: refuse to
+    // hand it out, so it is never recorded as protecting the data.
+    try {
+      decodeBackupBundle(envelope);
+      if (utf8.encode(text).length > maxBackupBytes) {
+        throw const FormatException('too large');
+      }
+    } on FormatException {
+      throw StateError(
+        'حجم الدفاتر أكبر من أن يُحفظ في نسخة واحدة. انسخ كل دفتر على حدة.',
+      );
+    }
+    return (text: text, fingerprint: _contentFingerprint(docs));
+  }
+
+  static const bundleFormat = 'muthbat-notebooks';
+  static const maxBackupBytes = 20 * 1024 * 1024;
+
+  /// Unbacked local work exists once a notebook still kept on this device
+  /// differs from what the last confirmed backup contained.
+  Future<LocalBackupStatus> backupStatus() async {
+    final db = await database;
+    await _ensureBackupState(db);
+    final docs = await _allDocuments(db);
+    final rows = await db.query('backup_state', where: 'id = 1');
+    final row = rows.isEmpty ? null : rows.single;
+    final last = row == null
+        ? null
+        : DateTime.tryParse(row['last_backup_at'] as String? ?? '');
+    final hasData = docs.any(
+      (doc) =>
+          doc['transfer_state'] != 'complete' &&
+          ((doc['entries'] as List).isNotEmpty ||
+              (doc['customers'] as List).isNotEmpty),
+    );
+    return LocalBackupStatus(
+      lastBackupAt: last,
+      hasData: hasData,
+      hasUnbackedChanges:
+          hasData && row?['fingerprint'] != _contentFingerprint(docs),
+    );
+  }
+
+  /// Records a backup only after the file was saved or handed to another app.
+  Future<void> markBackedUp(String fingerprint, {DateTime? at}) async {
+    final db = await database;
+    await _ensureBackupState(db);
+    await db.insert('backup_state', {
+      'id': 1,
+      'last_backup_at': (at ?? DateTime.now()).toUtc().toIso8601String(),
+      'fingerprint': fingerprint,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  // Added after schema version 1 shipped; created on first use so existing
+  // notebook files never need a migration that could touch their contents.
+  static Future<void> _ensureBackupState(DatabaseExecutor db) => db.execute(
+    'CREATE TABLE IF NOT EXISTS backup_state ('
+    'id INTEGER PRIMARY KEY CHECK(id=1), last_backup_at TEXT, fingerprint TEXT)',
+  );
+
+  static Future<List<JsonMap>> _allDocuments(DatabaseExecutor db) async {
+    final rows = await db.query('notebooks', orderBy: 'id');
+    return rows
+        .map((row) => jsonDecode(row['document'] as String) as JsonMap)
+        .toList();
+  }
+
+  /// Financial content of the notebooks still kept only on this device.
+  /// Transferred notebooks live on the server and do not need a backup.
+  static String _contentFingerprint(List<JsonMap> docs) => sha256
+      .convert(
+        utf8.encode(
+          docs
+              .where((doc) => doc['transfer_state'] != 'complete')
+              .map(transferFingerprint)
+              .join(','),
+        ),
+      )
+      .toString();
+
   /// Excludes transfer progress so a retry can validate the same financial snapshot.
   static String transferFingerprint(JsonMap doc) => sha256
       .convert(
@@ -574,8 +683,9 @@ class LocalLedgerStore {
     }
   }
 
-  Future<void> restore(String text, {String? password}) async {
-    if (utf8.encode(text).length > 20 * 1024 * 1024) {
+  /// Returns how many notebooks the file contained.
+  Future<int> restore(String text, {String? password}) async {
+    if (utf8.encode(text).length > maxBackupBytes) {
       throw const FormatException('النسخة أكبر من الحجم المدعوم');
     }
     final decoded = jsonDecode(text);
@@ -588,52 +698,99 @@ class LocalLedgerStore {
         password,
       );
     }
-    final doc = decodeBackup(text);
+    final docs = decodeBackupBundle(text);
     final db = await database;
-    await db.transaction((txn) async {
-      final existing = await txn.query(
-        'notebooks',
-        where: 'id = ?',
-        whereArgs: [doc['id']],
-      );
-      if (existing.isNotEmpty) {
-        final stored =
-            jsonDecode(existing.first['document'] as String) as JsonMap;
-        if (stored['transfer_state'] != 'local' ||
-            doc['transfer_state'] != 'local') {
-          if (transferFingerprint(stored) != transferFingerprint(doc)) {
-            throw StateError(
-              'توجد نسخة مرتبطة بالحساب لهذا الدفتر ببيانات مختلفة. لم تُستبدل أي بيانات.',
-            );
-          }
-          // Keep the original notebook identity and the furthest durable
-          // transfer progress. Cloning a reserved notebook creates a new
-          // import key and could duplicate its financial history.
-          await txn.insert('settings', {
-            'id': 1,
-            'active_id': stored['id'],
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
-          return;
-        }
-        doc['id'] = _uuid.v4();
-        final name = doc['name'].toString();
-        doc['name'] =
-            '${name.length > 108 ? name.substring(0, 108) : name} • مستعاد';
-        // Keep transfer/owner metadata: importing never grants cloud authority.
+    return db.transaction((txn) async {
+      String? firstId;
+      for (final doc in docs) {
+        final id = await _restoreOne(txn, doc);
+        firstId ??= id;
       }
-      await txn.insert('notebooks', {
-        'id': doc['id'],
-        'document': jsonEncode(doc),
-      });
       await txn.insert('settings', {
         'id': 1,
-        'active_id': doc['id'],
+        'active_id': firstId,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return docs.length;
     });
   }
 
+  /// Restores one notebook inside [txn] and returns the id it is kept under.
+  Future<String> _restoreOne(Transaction txn, JsonMap doc) async {
+    final existing = await txn.query(
+      'notebooks',
+      where: 'id = ?',
+      whereArgs: [doc['id']],
+    );
+    if (existing.isNotEmpty) {
+      final stored =
+          jsonDecode(existing.first['document'] as String) as JsonMap;
+      if (stored['transfer_state'] != 'local' ||
+          doc['transfer_state'] != 'local') {
+        if (transferFingerprint(stored) != transferFingerprint(doc)) {
+          throw StateError(
+            'توجد نسخة مرتبطة بالحساب لهذا الدفتر ببيانات مختلفة. لم تُستبدل أي بيانات.',
+          );
+        }
+        // Keep the original notebook identity and the furthest durable
+        // transfer progress. Cloning a reserved notebook creates a new
+        // import key and could duplicate its financial history.
+        return stored['id'] as String;
+      }
+      if (transferFingerprint(stored) == transferFingerprint(doc)) {
+        // Already on this device with the same content: restoring the same
+        // backup twice must not create copies.
+        return stored['id'] as String;
+      }
+      doc['id'] = _uuid.v4();
+      final name = doc['name'].toString();
+      doc['name'] =
+          '${name.length > 108 ? name.substring(0, 108) : name} • مستعاد';
+      // Keep transfer/owner metadata: importing never grants cloud authority.
+    }
+    await txn.insert('notebooks', {
+      'id': doc['id'],
+      'document': jsonEncode(doc),
+    });
+    return doc['id'] as String;
+  }
+
+  /// Every notebook in a backup file: a full-device bundle, or a single
+  /// notebook from an older backup. Each one is verified before any is used.
+  static List<JsonMap> decodeBackupBundle(String text) {
+    if (utf8.encode(text).length > maxBackupBytes) {
+      throw const FormatException('النسخة أكبر من الحجم المدعوم');
+    }
+    final envelope = jsonDecode(text);
+    if (envelope is Map && envelope['format'] == bundleFormat) {
+      final notebooks = envelope['notebooks'];
+      if (envelope['version'] != 1 || notebooks is! List || notebooks.isEmpty) {
+        throw const FormatException('صيغة النسخة غير مدعومة');
+      }
+      final docs = <JsonMap>[];
+      final ids = <Object?>{};
+      for (final item in notebooks) {
+        if (item is! Map || item['payload'] is! String) {
+          throw const FormatException('النسخة غير صالحة');
+        }
+        final payload = item['payload'] as String;
+        if (sha256.convert(utf8.encode(payload)).toString() != item['sha256']) {
+          throw const FormatException('النسخة تالفة أو تغير محتواها');
+        }
+        final doc = jsonDecode(payload);
+        if (doc is! JsonMap) throw const FormatException('النسخة غير صالحة');
+        validate(doc);
+        if (!ids.add(doc['id'])) {
+          throw const FormatException('النسخة تحتوي دفترًا مكررًا');
+        }
+        docs.add(doc);
+      }
+      return docs;
+    }
+    return [decodeBackup(text)];
+  }
+
   static JsonMap decodeBackup(String text) {
-    if (utf8.encode(text).length > 20 * 1024 * 1024) {
+    if (utf8.encode(text).length > maxBackupBytes) {
       throw const FormatException('النسخة أكبر من الحجم المدعوم');
     }
     final envelope = jsonDecode(text);
@@ -841,4 +998,24 @@ class LocalLedgerStore {
       entries[e['id']] = e;
     }
   }
+}
+
+/// Whether the notebooks kept only on this device are protected by a backup.
+class LocalBackupStatus {
+  final DateTime? lastBackupAt;
+  final bool hasData;
+  final bool hasUnbackedChanges;
+
+  const LocalBackupStatus({
+    required this.lastBackupAt,
+    required this.hasData,
+    required this.hasUnbackedChanges,
+  });
+
+  /// Unbacked work older than this deserves a prominent reminder.
+  static const reminderAfter = Duration(days: 7);
+
+  bool needsReminder(DateTime now) =>
+      hasUnbackedChanges &&
+      (lastBackupAt == null || now.difference(lastBackupAt!) >= reminderAfter);
 }

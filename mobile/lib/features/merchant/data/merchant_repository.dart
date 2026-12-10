@@ -1416,13 +1416,30 @@ class MerchantRepository {
       closingBalance: totals.closing.toDouble(),
       verificationCode: 'LOCAL-PENDING',
       createdAt: DateTime.now().toIso8601String(),
-      localEntries: rows
-          .where((r) {
-            final date = DateTime.parse(r['occurred_at'] as String);
-            return !date.isBefore(from) && date.isBefore(to);
-          })
-          .map((r) => Map<String, dynamic>.from(r))
-          .toList(),
+      // Chronological, so the document reads like a ledger and its running
+      // balance accumulates from the opening balance.
+      localEntries:
+          rows
+              .where((r) {
+                if (!LocalStatementTotals.countsInStatement(
+                  r['sync_status'] as String?,
+                )) {
+                  return false;
+                }
+                final date = DateTime.parse(r['occurred_at'] as String);
+                return !date.isBefore(from) && date.isBefore(to);
+              })
+              .map((r) => Map<String, dynamic>.from(r))
+              .toList()
+            ..sort((a, b) {
+              final byTime = DateTime.parse(
+                a['occurred_at'] as String,
+              ).compareTo(DateTime.parse(b['occurred_at'] as String));
+              if (byTime != 0) return byTime;
+              return ((a['created_at'] as String?) ?? '').compareTo(
+                (b['created_at'] as String?) ?? '',
+              );
+            }),
     );
   }
 }
