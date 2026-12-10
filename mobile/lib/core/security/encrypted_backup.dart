@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
 
+import 'pbkdf2_isolate.dart';
+
 /// Wraps an arbitrary JSON backup string in a password-protected envelope
 /// using AES-256-GCM, with the key derived via PBKDF2-HMAC-SHA256 (600,000
 /// iterations — OWASP's current recommendation for that combination). Never
@@ -19,10 +21,18 @@ class EncryptedBackupCodec {
 
   static final _cipher = AesGcm.with256bits();
 
-  static Pbkdf2 _kdf() => Pbkdf2(
-    macAlgorithm: Hmac.sha256(),
-    iterations: _pbkdf2Iterations,
-    bits: _keyBits,
+  /// PBKDF2 runs on a background isolate so the UI stays responsive.
+  static Future<SecretKey> _deriveKey(
+    String password,
+    List<int> salt,
+    int iterations,
+  ) async => SecretKeyData(
+    await pbkdf2Sha256InIsolate(
+      password: password,
+      salt: salt,
+      iterations: iterations,
+      bits: _keyBits,
+    ),
   );
 
   /// Returns a JSON envelope; [plaintext] is typically an existing backup
@@ -32,10 +42,7 @@ class EncryptedBackupCodec {
       throw ArgumentError('Password must not be empty');
     }
     final salt = _randomBytes(_saltLength);
-    final secretKey = await _kdf().deriveKey(
-      secretKey: SecretKey(utf8.encode(password)),
-      nonce: salt,
-    );
+    final secretKey = await _deriveKey(password, salt, _pbkdf2Iterations);
     final secretBox = await _cipher.encrypt(
       utf8.encode(plaintext),
       secretKey: secretKey,
@@ -82,15 +89,11 @@ class EncryptedBackupCodec {
       throw const FormatException('إعدادات تشفير النسخة غير مقبولة');
     }
 
-    final secretKey =
-        await Pbkdf2(
-          macAlgorithm: Hmac.sha256(),
-          iterations: iterations,
-          bits: _keyBits,
-        ).deriveKey(
-          secretKey: SecretKey(utf8.encode(password)),
-          nonce: base64Decode(salt),
-        );
+    final secretKey = await _deriveKey(
+      password,
+      base64Decode(salt),
+      iterations,
+    );
 
     try {
       final clear = await _cipher.decrypt(
