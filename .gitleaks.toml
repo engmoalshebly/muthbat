@@ -82,4 +82,10 @@ paths = [
 regexes = [
   '''owa_k1_(EXAMPLE|PLACEHOLDER|YOUR|XXX)''',
   '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.(example|EXAMPLE|xxx|YOUR)''',
+  # مفاتيح Supabase العامة (publishable) لمشروعي الإنتاج والاختبار فقط. هذه
+  # مفاتيح مصمَّمة لتُضمَّن في العميل (التطبيق وصفحة حذف الحساب) ولا تمنح أي
+  # صلاحية خارج سياسات RLS. القيمتان محددتان حرفيًا: أي مفتاح عام آخر، وكل
+  # مفتاح سري (sb_secret_) أو service_role، يبقى يُفشل الفحص.
+  '''^sb_publishable_H2HBXVjlHQyMvv1U1-rPcw_nuWNTJfa$''',
+  '''^sb_publishable_FCoMw-maX6ZjV123PIly5w_ZsfEwsUW$''',
 ]
