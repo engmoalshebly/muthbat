@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'pbkdf2_isolate.dart';
 
 /// PIN + optional biometric app lock. The PIN itself is never stored: only a
 /// PBKDF2-HMAC-SHA256 hash (100,000 iterations) with a random per-device salt,
@@ -119,18 +120,13 @@ class AppLockService {
     return matches;
   }
 
-  Future<List<int>> _hashPin(String pin, List<int> salt) async {
-    final kdf = Pbkdf2(
-      macAlgorithm: Hmac.sha256(),
-      iterations: _pbkdf2Iterations,
-      bits: 256,
-    );
-    final key = await kdf.deriveKey(
-      secretKey: SecretKey(utf8.encode(pin)),
-      nonce: salt,
-    );
-    return key.extractBytes();
-  }
+  Future<List<int>> _hashPin(String pin, List<int> salt) =>
+      pbkdf2Sha256InIsolate(
+        password: pin,
+        salt: salt,
+        iterations: _pbkdf2Iterations,
+        bits: 256,
+      );
 
   List<int> _randomBytes(int length) {
     final random = Random.secure();
