@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -77,13 +79,13 @@ class _CurrencySettingsScreenState
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(title: const Text('إدارة العملات')),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(AppSpace.xl),
         children: [
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpace.lg),
             decoration: BoxDecoration(
               color: AppColors.primaryContainer,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -99,7 +101,7 @@ class _CurrencySettingsScreenState
                   '${base.name} (${base.code})  ${base.symbol}',
                   style: AppTypography.titleMedium(
                     color: AppColors.primary,
-                  ).copyWith(fontWeight: FontWeight.w800),
+                  ).copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -116,7 +118,7 @@ class _CurrencySettingsScreenState
             'العملات الإضافية',
             style: AppTypography.titleMedium(
               color: AppColors.textPrimary,
-            ).copyWith(fontWeight: FontWeight.w800),
+            ).copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
           Text(

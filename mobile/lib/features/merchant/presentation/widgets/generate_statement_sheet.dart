@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -140,7 +142,7 @@ class _GenerateStatementSheetState
               height: 4,
               decoration: BoxDecoration(
                 color: AppColors.borderMedium,
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(AppDecorations.radiusLine),
               ),
             ),
           ),
@@ -148,7 +150,7 @@ class _GenerateStatementSheetState
 
           // عنوان وشعار التوثيق
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpace.lg),
             decoration: const BoxDecoration(
               gradient: AppColors.cardGradient,
               borderRadius: BorderRadius.all(Radius.circular(20)),
@@ -159,7 +161,9 @@ class _GenerateStatementSheetState
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: AppColors.white.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                   ),
                   child: const Icon(
                     Icons.picture_as_pdf_rounded,
@@ -270,7 +274,9 @@ class _GenerateStatementSheetState
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: AppColors.backgroundLight,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusMedium,
+                      ),
                       border: Border.all(color: AppColors.borderLight),
                     ),
                     child: Column(
@@ -295,7 +301,7 @@ class _GenerateStatementSheetState
                               dateFormat.format(_fromDate),
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
-                                fontSize: 13,
+                                fontSize: AppTypeSize.detail,
                               ),
                             ),
                           ],
@@ -325,7 +331,9 @@ class _GenerateStatementSheetState
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: AppColors.backgroundLight,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusMedium,
+                      ),
                       border: Border.all(color: AppColors.borderLight),
                     ),
                     child: Column(
@@ -350,7 +358,7 @@ class _GenerateStatementSheetState
                               dateFormat.format(_toDate),
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
-                                fontSize: 13,
+                                fontSize: AppTypeSize.detail,
                               ),
                             ),
                           ],
@@ -391,7 +399,7 @@ class _GenerateStatementSheetState
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
             color: isSelected ? AppColors.primary : AppColors.backgroundLight,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
             border: Border.all(
               color: isSelected ? AppColors.primary : AppColors.borderLight,
             ),
@@ -400,7 +408,7 @@ class _GenerateStatementSheetState
             child: Text(
               label,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: AppTypeSize.caption,
                 fontWeight: FontWeight.bold,
                 color: isSelected ? AppColors.white : AppColors.textPrimary,
               ),

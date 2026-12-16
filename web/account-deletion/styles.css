@@ -1,10 +1,22 @@
+@font-face {
+  font-family: Tajawal;
+  src: url("./fonts/Tajawal-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: Tajawal;
+  src: url("./fonts/Tajawal-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
 :root {
-  --green: #106344;
-  --ink: #1e293b;
-  --muted: #475569;
+  --green: #086452;
+  --ink: #182e2c;
+  --muted: #506562;
   --line: #e2e8f0;
-  --page: #f8fafc;
-  --danger: #b3261e;
+  --page: #f5f8f7;
+  --danger: #b63743;
   --danger-soft: #fbecec;
 }
 
@@ -14,7 +26,7 @@ body {
   margin: 0;
   background: var(--page);
   color: var(--ink);
-  font: 16px/1.75 "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", Arial, sans-serif;
+  font: 16px/1.65 "Tajawal", "Segoe UI", Tahoma, "Noto Sans Arabic", "Geeza Pro", Arial, sans-serif;
 }
 
 header {
@@ -52,15 +64,15 @@ input[type="tel"], input[type="password"], select {
   width: 100%;
   min-height: 48px;
   padding: 10px 12px;
-  border: 1px solid #94a3b8;
-  border-radius: 10px;
+  border: 1px solid #7b8f8b;
+  border-radius: 12px;
   background: #fff;
   color: var(--ink);
   font: inherit;
 }
 
 input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
-  outline: 3px solid #0ea5e9;
+  outline: 3px solid #086452;
   outline-offset: 2px;
 }
 
@@ -69,7 +81,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 
 button {
   width: 100%;
-  min-height: 52px;
+  min-height: 50px;
   margin-top: 18px;
   border: 0;
   border-radius: 12px;
@@ -82,7 +94,7 @@ button {
 
 button:disabled { opacity: .6; cursor: progress; }
 
-.status { margin-top: 14px; padding: 12px 14px; border-radius: 10px; font-weight: 600; }
+.status { margin-top: 14px; padding: 12px 14px; border-radius: 12px; font-weight: 600; }
 .status.error { background: var(--danger-soft); color: var(--danger); }
 
 .done { border-color: var(--green); }
@@ -91,3 +103,6 @@ button:disabled { opacity: .6; cursor: progress; }
 [lang="en"] { direction: ltr; text-align: left; }
 [hidden] { display: none !important; }
 a { color: var(--green); }
+
+.check input { accent-color: var(--green); }
+@media (max-width: 360px) { .phone-row { flex-direction: column; } .phone-row select { flex: auto; } }

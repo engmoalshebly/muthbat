@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:typed_data';
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
@@ -41,7 +43,7 @@ class _LocalPdfPreviewState extends State<LocalPdfPreview> {
               size: 36,
             ),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
             ),
             title: const Text('تم الحفظ بنجاح', textAlign: TextAlign.center),
             content: const Text(
@@ -102,7 +104,7 @@ class _LocalPdfPreviewState extends State<LocalPdfPreview> {
     ),
     bottomNavigationBar: SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppSpace.md),
         child: Row(
           children: [
             Expanded(

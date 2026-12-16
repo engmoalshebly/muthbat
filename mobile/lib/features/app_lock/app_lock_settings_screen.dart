@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import '../auth/presentation/widgets/pin_code_fields.dart';
 
@@ -122,7 +123,7 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(AppSpace.xl),
               children: [
                 const Icon(
                   Icons.phonelink_lock_rounded,

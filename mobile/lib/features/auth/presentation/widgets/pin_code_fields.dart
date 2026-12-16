@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../app/theme/app_colors.dart';
@@ -140,7 +142,9 @@ class PinCodeFieldsState extends State<PinCodeFields> {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: AppColors.surfaceLight,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
                         border: Border.all(
                           color: active
                               ? AppColors.primary
@@ -153,7 +157,7 @@ class PinCodeFieldsState extends State<PinCodeFields> {
                             ? (widget.obscureText ? '\u2022' : text[i])
                             : '',
                         style: const TextStyle(
-                          fontSize: 24,
+                          fontSize: AppTypeSize.amount,
                           color: AppColors.textPrimary,
                           fontWeight: FontWeight.w700,
                         ),

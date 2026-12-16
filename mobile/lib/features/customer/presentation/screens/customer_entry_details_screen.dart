@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_icons.dart';
@@ -73,7 +75,10 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
         elevation: 0,
         title: const Text(
           'تفاصيل الحركة',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          style: TextStyle(
+            fontSize: AppTypeSize.action,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       body: ListView(
@@ -83,7 +88,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               gradient: AppColors.cardGradient,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -103,7 +108,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
                         type,
                         style: const TextStyle(
                           color: AppColors.white,
-                          fontSize: 15,
+                          fontSize: AppTypeSize.body,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -115,7 +120,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
                   fields['المبلغ'] ?? '',
                   style: const TextStyle(
                     color: AppColors.white,
-                    fontSize: 21,
+                    fontSize: AppTypeSize.pageTitle,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -132,7 +137,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: AppColors.white,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
               border: Border.all(color: AppColors.borderLight),
             ),
             child: Column(
@@ -145,7 +150,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
                     const Text(
                       'وصف الحركة',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: AppTypeSize.detail,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
                       ),
@@ -156,7 +161,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
                 SelectableText(
                   fields['الوصف']!,
                   style: const TextStyle(
-                    fontSize: 14,
+                    fontSize: AppTypeSize.label,
                     height: 1.6,
                     color: AppColors.textPrimary,
                   ),
@@ -169,7 +174,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             decoration: BoxDecoration(
               color: AppColors.white,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
               border: Border.all(color: AppColors.borderLight),
             ),
             child: Column(
@@ -192,7 +197,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
                           child: Text(
                             field.key,
                             style: const TextStyle(
-                              fontSize: 12,
+                              fontSize: AppTypeSize.caption,
                               color: AppColors.textSecondary,
                             ),
                           ),
@@ -203,9 +208,9 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
                             field.value,
                             textAlign: TextAlign.end,
                             style: const TextStyle(
-                              fontSize: 12,
+                              fontSize: AppTypeSize.caption,
                               height: 1.5,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,
                             ),
                           ),
@@ -225,7 +230,10 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
             padding: EdgeInsets.symmetric(vertical: 12, horizontal: 4),
             child: Text(
               'تُسجل العمليات مباشرة دون قبول أو رفض. يمكنك الاعتراض من تفاصيل العملية؛ الاعتراض لا يغير الرصيد حتى معالجة التاجر له.',
-              style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+              style: TextStyle(
+                fontSize: AppTypeSize.caption,
+                color: AppColors.textMuted,
+              ),
             ),
           ),
         ],

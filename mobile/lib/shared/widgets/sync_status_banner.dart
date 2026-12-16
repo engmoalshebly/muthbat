@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_icons.dart';
@@ -128,7 +129,7 @@ class SyncStatusBanner extends StatelessWidget {
                     child: Text(
                       text,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: AppTypeSize.caption,
                         fontWeight: FontWeight.w700,
                         color: fgColor,
                       ),

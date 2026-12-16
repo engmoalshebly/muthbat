@@ -59,7 +59,13 @@ class BrandLogo extends StatelessWidget {
           children: [
             Image.asset(AssetPaths.mark, fit: BoxFit.contain),
             const SizedBox(width: 4),
-            const Text('مُثبَت', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            const Text(
+              'مُثبَت',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ],
         ),
       );
@@ -73,7 +79,9 @@ class BrandLogo extends StatelessWidget {
     return Image.asset(
       path,
       width: width,
-      height: height ?? (variant == LogoVariant.primary ? (width ?? 200) * .34 : null),
+      height:
+          height ??
+          (variant == LogoVariant.primary ? (width ?? 200) * .34 : null),
       fit: fit,
       semanticLabel: 'شعار مُثبَت',
     );

@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -10,6 +12,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../shared/widgets/brand_logo.dart';
 import '../../../../shared/widgets/custom_button.dart';
 import '../controllers/auth_controller.dart';
+import '../widgets/auth_message_banner.dart';
 import '../widgets/pin_code_fields.dart';
 import '../validators/auth_validators.dart';
 
@@ -121,7 +124,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
         return AlertDialog(
           backgroundColor: AppColors.white,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusHero),
           ),
           content: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
@@ -154,7 +157,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                   textAlign: TextAlign.center,
                   style: AppTypography.titleLarge(
                     color: AppColors.primary,
-                  ).copyWith(fontWeight: FontWeight.w800),
+                  ).copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -219,6 +222,82 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     return '${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}';
   }
 
+  void _navigateBackSafely() {
+    ref.read(authControllerProvider.notifier).clearError();
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacementNamed(context, AppRoutes.login);
+    }
+  }
+
+  List<AuthBannerAction> _bannerActions(AuthState authState) {
+    final actions = <AuthBannerAction>[];
+    if (authState.errorCode == AuthErrorCode.accountExists) {
+      actions.add(
+        AuthBannerAction(
+          label: 'تسجيل الدخول',
+          icon: Icons.login_rounded,
+          onPressed: () {
+            ref.read(authControllerProvider.notifier).clearError();
+            Navigator.pushNamedAndRemoveUntil(
+              context,
+              AppRoutes.login,
+              (r) => false,
+            );
+          },
+        ),
+      );
+      actions.add(
+        AuthBannerAction(
+          label: 'نسيت كلمة المرور؟',
+          icon: Icons.lock_reset_rounded,
+          onPressed: () {
+            ref.read(authControllerProvider.notifier).clearError();
+            Navigator.pushNamed(context, AppRoutes.recovery);
+          },
+        ),
+      );
+    } else if (authState.errorCode == AuthErrorCode.invalidOtp &&
+        _cooldownSeconds == 0) {
+      actions.add(
+        AuthBannerAction(
+          label: 'طلب رمز جديد',
+          icon: Icons.refresh_rounded,
+          onPressed: () => _handleResendOtp(),
+        ),
+      );
+    }
+    return actions;
+  }
+
+  Future<void> _handleResendOtp() async {
+    final messenger = TopNotice.of(context);
+    final success = await ref.read(authControllerProvider.notifier).resendOtp();
+    if (!success) {
+      if (mounted) {
+        final msg =
+            ref.read(authControllerProvider).errorMessage ??
+            'تعذر إعادة إرسال الرمز حالياً. حاول لاحقاً.';
+        messenger.showSnackBar(
+          SnackBar(content: Text(msg), backgroundColor: AppColors.error),
+        );
+      }
+      return;
+    }
+    _startTimers();
+    _pinKey.currentState?.clear();
+    if (mounted) setState(() => _enteredCode = '');
+    if (mounted) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('تم إرسال رمز جديد إلى واتساب بنجاح'),
+          backgroundColor: AppColors.messagingGreen,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
@@ -235,7 +314,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
             Icons.arrow_back_ios_new_rounded,
             color: AppColors.primary,
           ),
-          onPressed: () => Navigator.pop(context),
+          onPressed: _navigateBackSafely,
         ),
       ),
       body: SafeArea(
@@ -254,7 +333,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: AppColors.messagingSurface,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusMedium,
+                  ),
                   border: Border.all(
                     color: AppColors.messagingGreen.withValues(alpha: 0.4),
                     width: 1.2,
@@ -290,8 +371,8 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                           const Text(
                             'تم إرسال رمز التحقق عبر واتساب',
                             style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
+                              fontSize: AppTypeSize.detail,
+                              fontWeight: FontWeight.w700,
                               color: AppColors.messagingInk,
                             ),
                           ),
@@ -299,7 +380,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                           Text(
                             'تحقق من رسائل تطبيق واتساب على رقمك',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: AppTypeSize.caption,
                               color: AppColors.messagingInk.withValues(
                                 alpha: 0.8,
                               ),
@@ -323,7 +404,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                   ),
                   decoration: BoxDecoration(
                     color: AppColors.white,
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusSheet,
+                    ),
                     border: Border.all(color: AppColors.borderLight),
                   ),
                   child: Row(
@@ -333,15 +416,17 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                         phone,
                         textDirection: TextDirection.ltr,
                         style: AppTypography.financialAmount(
-                          fontSize: 16,
+                          fontSize: AppTypeSize.action,
                           color: AppColors.primary,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(width: 10),
                       InkWell(
-                        onTap: () => Navigator.pop(context),
-                        borderRadius: BorderRadius.circular(12),
+                        onTap: _navigateBackSafely,
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
                         child: const Padding(
                           padding: EdgeInsets.all(2.0),
                           child: Icon(
@@ -363,7 +448,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                 padding: const EdgeInsets.all(22),
                 decoration: BoxDecoration(
                   color: AppColors.white,
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusLarge,
+                  ),
                   border: Border.all(color: AppColors.borderLight, width: 1.2),
                   boxShadow: [
                     BoxShadow(
@@ -387,7 +474,15 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                     PinCodeFields(
                       key: _pinKey,
                       length: 6,
-                      onChanged: (val) => setState(() => _enteredCode = val),
+                      onChanged: (val) {
+                        setState(() => _enteredCode = val);
+                        if (ref.read(authControllerProvider).errorMessage !=
+                            null) {
+                          ref
+                              .read(authControllerProvider.notifier)
+                              .clearError();
+                        }
+                      },
                       onCompleted: (val) {
                         setState(() => _enteredCode = val);
                         _handleVerify(val);
@@ -410,7 +505,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                         Text(
                           'صلاحية الرمز: ${_formatTtl(_ttlSeconds)}',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: AppTypeSize.caption,
                             fontWeight: FontWeight.w700,
                             color: _ttlSeconds > 60
                                 ? AppColors.textSecondary
@@ -422,34 +517,13 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
                     if (authState.errorMessage != null) ...[
                       const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.errorLight,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.error_outline_rounded,
-                              size: 16,
-                              color: AppColors.error,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                authState.errorMessage!,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.error,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                      AuthMessageBanner(
+                        message: authState.errorMessage!,
+                        errorCode: authState.errorCode,
+                        actions: _bannerActions(authState),
+                        onDismiss: () => ref
+                            .read(authControllerProvider.notifier)
+                            .clearError(),
                       ),
                     ],
 
@@ -457,7 +531,10 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
                     // زر التأكيد والمتابعة
                     CustomButton(
-                      text: 'تأكيد الرمز وتفعيل الحساب',
+                      text:
+                          authState.pendingAction == AuthPendingAction.recovery
+                          ? 'تأكيد الرمز والمتابعة'
+                          : 'تأكيد الرمز وتفعيل الحساب',
                       icon: Icons.check_circle_outline_rounded,
                       isLoading: isLoading,
                       onPressed: _isSubmitting ? null : () => _handleVerify(),
@@ -484,43 +561,12 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                             'يمكنك طلب رمز جديد بعد $_cooldownSeconds ثانية',
                             style: AppTypography.bodySmall(
                               color: AppColors.textSecondary,
-                            ).copyWith(fontWeight: FontWeight.w600),
+                            ).copyWith(fontWeight: FontWeight.w700),
                           ),
                         ],
                       )
                     : TextButton.icon(
-                        onPressed: () async {
-                          final messenger = TopNotice.of(context);
-                          final success = await ref
-                              .read(authControllerProvider.notifier)
-                              .resendOtp();
-                          if (!success) {
-                            if (mounted) {
-                              messenger.showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'تعذر إعادة إرسال الرمز. حاول لاحقًا.',
-                                  ),
-                                  backgroundColor: AppColors.error,
-                                ),
-                              );
-                            }
-                            return;
-                          }
-                          _startTimers();
-                          _pinKey.currentState?.clear();
-                          if (mounted) setState(() => _enteredCode = '');
-                          if (mounted) {
-                            messenger.showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'تم إرسال رمز جديد إلى واتساب بنجاح 📲',
-                                ),
-                                backgroundColor: AppColors.messagingGreen,
-                              ),
-                            );
-                          }
-                        },
+                        onPressed: _handleResendOtp,
                         icon: const Icon(
                           Icons.refresh_rounded,
                           size: 18,
@@ -529,8 +575,8 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                         label: const Text(
                           'إعادة إرسال رمز التحقق عبر واتساب',
                           style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            fontSize: AppTypeSize.detail,
                             color: AppColors.messagingTeal,
                           ),
                         ),

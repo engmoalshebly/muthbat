@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -61,7 +63,9 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                 height: 4,
                 decoration: BoxDecoration(
                   color: AppColors.borderMedium,
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusLine,
+                  ),
                 ),
               ),
             ),
@@ -75,7 +79,9 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
               children: [
                 Expanded(
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                     onTap: () {
                       Navigator.pop(ctx);
                       _pickImage(ImageSource.camera);
@@ -84,7 +90,9 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                       padding: const EdgeInsets.symmetric(vertical: 20),
                       decoration: BoxDecoration(
                         color: AppColors.primaryLight.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusMedium,
+                        ),
                         border: Border.all(
                           color: AppColors.primaryLight.withValues(alpha: 0.3),
                         ),
@@ -101,7 +109,7 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                             'التقاط بالكاميرا',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 13,
+                              fontSize: AppTypeSize.detail,
                               color: AppColors.primary,
                             ),
                           ),
@@ -113,7 +121,9 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                     onTap: () {
                       Navigator.pop(ctx);
                       _pickImage(ImageSource.gallery);
@@ -122,7 +132,9 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                       padding: const EdgeInsets.symmetric(vertical: 20),
                       decoration: BoxDecoration(
                         color: AppColors.secondary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusMedium,
+                        ),
                         border: Border.all(
                           color: AppColors.secondary.withValues(alpha: 0.3),
                         ),
@@ -139,7 +151,7 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                             'اختيار من المعرض',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 13,
+                              fontSize: AppTypeSize.detail,
                               color: AppColors.secondary,
                             ),
                           ),
@@ -167,16 +179,16 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
       final sizeKb = (_pickedFile!.lengthSync() / 1024).toStringAsFixed(1);
 
       return Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AppSpace.md),
         decoration: BoxDecoration(
           color: AppColors.backgroundLight,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
         ),
         child: Row(
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
               child: Image.file(
                 _pickedFile!,
                 width: 54,
@@ -201,7 +213,7 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                         'تم اختيار المرفق بنجاح',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
-                          fontSize: 12,
+                          fontSize: AppTypeSize.caption,
                           color: AppColors.success,
                         ),
                       ),
@@ -233,12 +245,12 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
 
     return InkWell(
       onTap: _showPickerOptions,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
           color: AppColors.backgroundLight,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           border: Border.all(color: AppColors.borderLight),
         ),
         child: Row(
@@ -259,12 +271,12 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: AppColors.primary.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
               ),
               child: const Text(
                 'إضافة',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: AppTypeSize.caption,
                   fontWeight: FontWeight.bold,
                   color: AppColors.primary,
                 ),

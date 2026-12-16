@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_colors.dart';
@@ -20,6 +21,7 @@ class AppTheme {
         secondary: AppColors.secondary,
         onSecondary: AppColors.textWhite,
         secondaryContainer: AppColors.secondaryContainer,
+        onSecondaryContainer: AppColors.primaryDark,
         surface: AppColors.surfaceLight,
         onSurface: AppColors.textPrimary,
         onSurfaceVariant: AppColors.textSecondary,
@@ -59,10 +61,15 @@ class AppTheme {
         backgroundColor: AppColors.surfaceLight,
         selectedColor: AppColors.primaryContainer,
         side: const BorderSide(color: AppColors.borderLight),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+        ),
         labelStyle: AppTypography.bodySmall(color: AppColors.textPrimary),
       ),
       textTheme: TextTheme(
+        displayLarge: AppTypography.displayLarge(),
+        displayMedium: AppTypography.displayMedium(),
+        headlineSmall: AppTypography.titleLarge(),
         titleLarge: AppTypography.titleLarge(),
         titleMedium: AppTypography.titleMedium(),
         titleSmall: AppTypography.titleSmall(),
@@ -76,7 +83,9 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: AppColors.surfaceLight,
         surfaceTintColor: AppColors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: AppDecorations.roundedMedium,
+        ),
         titleTextStyle: AppTypography.titleLarge(),
         contentTextStyle: AppTypography.bodyLarge(),
       ),
@@ -84,27 +93,33 @@ class AppTheme {
         backgroundColor: AppColors.surfaceLight,
         surfaceTintColor: AppColors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppDecorations.radiusSheet),
+          ),
         ),
         clipBehavior: Clip.antiAlias,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(48, 48),
+          minimumSize: const Size(48, 50),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           ),
-          textStyle: AppTypography.titleSmall(),
+          textStyle: AppTypography.bodyLarge().copyWith(
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(48, 48),
+          minimumSize: const Size(48, 50),
           side: const BorderSide(color: AppColors.borderLight),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           ),
-          textStyle: AppTypography.titleSmall(),
+          textStyle: AppTypography.bodyLarge().copyWith(
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       appBarTheme: const AppBarTheme(
@@ -115,7 +130,7 @@ class AppTheme {
         toolbarHeight: 56,
         titleTextStyle: TextStyle(
           fontFamily: AppTypography.fontFamily,
-          fontSize: 18,
+          fontSize: AppTypeSize.section,
           fontWeight: FontWeight.w700,
           color: AppColors.textPrimary,
         ),
@@ -147,12 +162,14 @@ class AppTheme {
         surfaceTintColor: AppColors.transparent,
         elevation: 0,
         indicatorColor: AppColors.primaryContainer,
-        labelTextStyle: WidgetStatePropertyAll(
-          TextStyle(
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
             fontFamily: AppTypography.arabicFontFamily,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: AppColors.primary,
+            fontSize: AppTypeSize.caption,
+            fontWeight: FontWeight.w700,
+            color: states.contains(WidgetState.selected)
+                ? AppColors.primary
+                : AppColors.navInactive,
           ),
         ),
       ),
@@ -174,11 +191,13 @@ class AppTheme {
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.textWhite,
           elevation: 0,
-          minimumSize: const Size(48, 48),
+          minimumSize: const Size(48, 50),
           shape: RoundedRectangleBorder(
-            borderRadius: AppDecorations.roundedMedium,
+            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           ),
-          textStyle: AppTypography.titleSmall(color: AppColors.textWhite),
+          textStyle: AppTypography.bodyLarge().copyWith(
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -192,19 +211,19 @@ class AppTheme {
           vertical: 12,
         ),
         border: OutlineInputBorder(
-          borderRadius: AppDecorations.roundedMedium,
-          borderSide: const BorderSide(color: AppColors.borderLight, width: 1),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+          borderSide: const BorderSide(color: AppColors.fieldBorder, width: 1),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: AppDecorations.roundedMedium,
-          borderSide: const BorderSide(color: AppColors.borderLight, width: 1),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+          borderSide: const BorderSide(color: AppColors.fieldBorder, width: 1),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: AppDecorations.roundedMedium,
+          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: AppDecorations.roundedMedium,
+          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           borderSide: const BorderSide(color: AppColors.error, width: 1),
         ),
       ),

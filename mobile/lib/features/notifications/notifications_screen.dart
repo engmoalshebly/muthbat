@@ -1,3 +1,5 @@
+import 'package:muthbat/shared/widgets/account_components.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:async';
 import '../../core/database/app_database.dart';
 import '../../core/sync/sync_engine.dart';
@@ -91,6 +93,7 @@ class _NotificationBellState extends State<NotificationBell>
 
   @override
   Widget build(BuildContext context) => IconButton(
+    style: accountActionStyle,
     tooltip: 'الإشعارات',
     icon: Badge(
       isLabelVisible: _count > 0,
@@ -437,7 +440,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       isScrollControlled: true,
       builder: (sheet) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(AppSpace.xxl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -510,7 +513,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
             },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(AppSpace.lg),
               children: [
                 if (_error != null)
                   ListTile(
@@ -635,7 +638,7 @@ class _NotificationSettingsScreenState
         : ListView(
             children: [
               const Padding(
-                padding: EdgeInsets.all(20),
+                padding: EdgeInsets.all(AppSpace.xl),
                 child: Text(
                   'تبقى جميع الإشعارات محفوظة داخل حسابك. تتحكم الخيارات التالية بتنبيهات الهاتف. يمكنك إدارة الصوت والإذن من إعدادات أندرويد.',
                 ),

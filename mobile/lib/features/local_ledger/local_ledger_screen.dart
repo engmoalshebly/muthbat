@@ -1,7 +1,11 @@
-import '../support/data/darai_chat_client.dart';
+import 'package:muthbat/shared/widgets/account_components.dart';
+import 'package:muthbat/shared/widgets/legal_support_sheets.dart';
+
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../../app/theme/app_typography.dart';
 import 'local_pdf_preview.dart';
-import '../../shared/widgets/brand_logo.dart';
+
 import '../../core/security/cloud_session.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'dart:async';
@@ -44,16 +48,7 @@ class LocalLedgerScreen extends StatefulWidget {
 }
 
 class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
-  ButtonStyle get _headerActionStyle => IconButton.styleFrom(
-    foregroundColor: AppColors.primary,
-    backgroundColor: AppColors.primaryContainer,
-    disabledBackgroundColor: AppColors.surfaceContainerSoft,
-    disabledForegroundColor: AppColors.textMuted,
-    minimumSize: const Size(38, 38),
-    maximumSize: const Size(38, 38),
-    padding: const EdgeInsets.all(9),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-  );
+  ButtonStyle get _headerActionStyle => accountActionStyle;
   LocalLedgerStore get store => widget.store ?? LocalLedgerStore.instance;
   JsonMap? doc;
   LocalBackupStatus? backupStatus;
@@ -72,12 +67,12 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   }) => Material(
     color: AppColors.surfaceLight,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
       side: const BorderSide(color: AppColors.borderLight),
     ),
     child: InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
         child: Column(
@@ -88,7 +83,9 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                 color: onTap == null
                     ? AppColors.surfaceContainerSoft
                     : tint.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusMedium,
+                ),
               ),
               child: Icon(
                 icon,
@@ -101,7 +98,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               label,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 14,
+                fontSize: AppTypeSize.label,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,
               ),
@@ -248,50 +245,11 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               String title,
               String subtitle,
               Future<void> Function()? task,
-            ) => Card(
-              elevation: 0,
-              margin: const EdgeInsets.only(bottom: 7),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(13),
-                side: const BorderSide(color: AppColors.borderLight),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 3,
-                ),
-                leading: Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, color: AppColors.primary, size: 19),
-                ),
-                title: Text(
-                  title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                subtitle: Text(
-                  subtitle,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSecondary,
-                    height: 1.5,
-                  ),
-                ),
-                trailing: const Icon(
-                  AppIcons.chevronEnd,
-                  size: 16,
-                  color: AppColors.textMuted,
-                ),
-                onTap: working || task == null ? null : () => action(task),
-              ),
+            ) => AccountOption(
+              icon: icon,
+              title: title,
+              subtitle: subtitle,
+              onTap: working || task == null ? null : () => action(task),
             );
             return Scaffold(
               backgroundColor: AppColors.backgroundLight,
@@ -302,74 +260,31 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                 titleSpacing: 4,
                 title: const Text(
                   'الإعدادات',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                ),
-                actions: const [
-                  Padding(
-                    padding: EdgeInsetsDirectional.only(end: 16),
-                    child: BrandLogo.icon(width: 35, height: 35),
+                  style: TextStyle(
+                    fontSize: AppTypeSize.title,
+                    fontWeight: FontWeight.w700,
                   ),
-                ],
+                ),
               ),
               body: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpace.lg),
                 children: [
                   if (working) const LinearProgressIndicator(),
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 20),
-                    padding: const EdgeInsets.all(15),
-                    decoration: BoxDecoration(
-                      gradient: AppColors.cardGradient,
-                      borderRadius: BorderRadius.circular(17),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.white.withValues(alpha: .14),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.tune_rounded,
-                            size: 24,
-                            color: AppColors.white,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                doc?['name']?.toString() ?? 'مُثبَت',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.white,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              const Text(
-                                'دفاترك، نسخك الاحتياطية وحماية حسابك',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.textWhiteSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                  AccountIdentity(
+                    title: doc?['name']?.toString() ?? 'دفتر حسابي',
+                    role: 'دفتر محلي • النسخ الاحتياطي والحماية',
+                    avatar: const Icon(
+                      Icons.menu_book_rounded,
+                      color: AppColors.white,
+                      size: 32,
                     ),
                   ),
+                  const SizedBox(height: 16),
                   const Text(
                     'دفاتر الحساب',
                     style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
+                      fontSize: AppTypeSize.action,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.primaryDark,
                     ),
                   ),
@@ -395,11 +310,11 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                             child: Column(
                               children: [
                                 const Padding(
-                                  padding: EdgeInsets.all(16),
+                                  padding: EdgeInsets.all(AppSpace.lg),
                                   child: Text(
                                     'دفاتر الحساب',
                                     style: TextStyle(
-                                      fontSize: 20,
+                                      fontSize: AppTypeSize.title,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -453,8 +368,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                   const Text(
                     'النسخ الاحتياطي والاستعادة',
                     style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
+                      fontSize: AppTypeSize.action,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.primaryDark,
                     ),
                   ),
@@ -485,15 +400,15 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                         : 'أنشئ دفترًا أو استعد نسخة لتفعيل خيارات الحفظ.',
                     style: const TextStyle(
                       color: AppColors.textSecondary,
-                      fontSize: 13,
+                      fontSize: AppTypeSize.detail,
                     ),
                   ),
                   const SizedBox(height: 24),
                   const Text(
                     'الأمان',
                     style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
+                      fontSize: AppTypeSize.action,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.primaryDark,
                     ),
                   ),
@@ -509,29 +424,32 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                       );
                     },
                   ),
-                  if (DaraiChatConfig.current != null) ...[
-                    const SizedBox(height: 20),
-                    const Text(
-                      'المساعدة',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primaryDark,
-                      ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'المساعدة والمعلومات القانونية',
+                    style: TextStyle(
+                      fontSize: AppTypeSize.action,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryDark,
                     ),
-                    const SizedBox(height: 12),
-                    option(
-                      AppIcons.whatsapp,
-                      'دردشة الدعم',
-                      'التواصل مع فريق الدعم',
-                      () async {
-                        await Navigator.pushNamed(
-                          settingsContext,
-                          AppRoutes.daraiChat,
-                        );
-                      },
-                    ),
-                  ],
+                  ),
+                  const SizedBox(height: 12),
+                  option(
+                    Icons.support_agent_rounded,
+                    'التواصل مع الدعم',
+                    'المساعدة الفنية والاستفسارات',
+                    () async {
+                      await openSupportSheet(settingsContext);
+                    },
+                  ),
+                  option(
+                    Icons.privacy_tip_outlined,
+                    'سياسة الخصوصية وشروط الاستخدام',
+                    'حماية البيانات وضوابط استخدام المنصة',
+                    () async {
+                      await openLegalAndPrivacySheet(settingsContext);
+                    },
+                  ),
                 ],
               ),
             );
@@ -630,39 +548,17 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   Widget accountPanel(JsonMap d) {
     final complete = d['transfer_state'] == 'complete';
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(AppSpace.xl),
       children: [
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: LocalPalette.hero,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(
-                Icons.menu_book_rounded,
-                color: LocalPalette.gold,
-                size: 32,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                d['name'].toString(),
-                style: const TextStyle(
-                  color: AppColors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                complete
-                    ? 'نسخة محلية محفوظة بعد النقل'
-                    : 'دفتر حساب محلي • يعمل دون إنترنت',
-                style: const TextStyle(color: AppColors.white),
-              ),
-            ],
+        AccountIdentity(
+          title: d['name'].toString(),
+          role: complete
+              ? 'نسخة محلية محفوظة بعد النقل'
+              : 'دفتر حساب محلي • يعمل دون إنترنت',
+          avatar: const Icon(
+            Icons.menu_book_rounded,
+            color: AppColors.white,
+            size: 32,
           ),
         ),
         const SizedBox(height: 16),
@@ -1007,6 +903,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   Future<void> activateCloud() async {
     final reviewed = jsonDecode(jsonEncode(doc!)) as JsonMap;
     final summary = LocalLedgerStore.transferSummary(reviewed);
+    final legacyCount = LocalLedgerStore.legacyPrecisionCount(reviewed);
     final categoryCount = summary['category_count'] as int;
     if (!SupabaseConfig.cloudReady) {
       throw StateError(
@@ -1048,6 +945,11 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               const SizedBox(height: 16),
               Text('العملاء: ${summary['customer_count']}'),
               Text('القيود: ${summary['entry_count']}'),
+              if (legacyCount > 0)
+                Text(
+                  'يوجد $legacyCount من القيود القديمة بدقة أعلى من دقة العملة. ستُنقل بقيمها الأصلية دون تقريب. راجع الأرصدة قبل المتابعة.',
+                  style: AppTypography.bodyMedium(color: AppColors.warning),
+                ),
               Text('التصنيفات: ${summary['category_count']}'),
               Text('العملة: ${summary['currency']}'),
               Text(
@@ -1230,7 +1132,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.backgroundLight,
         foregroundColor: AppColors.textPrimary,
-        toolbarHeight: 56,
+        toolbarHeight: 20 + MediaQuery.textScalerOf(context).scale(38),
         shape: const Border(bottom: BorderSide(color: AppColors.borderLight)),
         centerTitle: false,
         titleSpacing: 12,
@@ -1242,99 +1144,44 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         ),
         titleTextStyle: const TextStyle(
           fontFamily: AppTypography.fontFamily,
-          fontSize: 19,
+          fontSize: AppTypeSize.title,
           fontWeight: FontWeight.w700,
           color: AppColors.textPrimary,
         ),
-        title: Row(
-          children: [
-            if (customer == null) ...[
-              WorkspaceSwitcherButton(
+        title: customer == null && tab == 0
+            ? WorkspaceSwitcherButton(
                 currentKind: 'local',
                 name: d?['name'] as String?,
                 notebookId: d?['id'] as String?,
                 store: store,
                 enabled: !busy,
-              ),
-              const SizedBox(width: 10),
-            ],
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+              )
+            : Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    customer?['name'] ?? d?['name'] ?? 'مُثبَت | دفتر حساب',
-                    style: const TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    customer?['name']?.toString() ??
+                        [
+                          'دفتر الحساب',
+                          'العملاء',
+                          'التقارير',
+                          'إدارة الحساب',
+                        ][tab],
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: AppTypography.titleSmall(),
                   ),
-                  if (customer == null && d != null && tab == 0)
-                    Tooltip(
-                      message: frozen
-                          ? 'نسخة محلية • راجع حالة النقل في الحساب'
-                          : 'محفوظ على جهازك • يعمل دون إنترنت',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            frozen
-                                ? AppIcons.pendingUpload
-                                : AppIcons.shieldCheck,
-                            size: 12,
-                            color: AppColors.primary,
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              frozen ? 'نسخة محلية' : 'دفتر محلي • دون إنترنت',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (customer == null && (d == null || tab != 0))
+                  if (customer?['phone'] != null)
                     Text(
-                      d == null
-                          ? 'حساباتك ببساطة'
-                          : [
-                              'دفتر حساب شخصي',
-                              'العملاء',
-                              'التقارير',
-                              'إدارة الحساب',
-                            ][tab],
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  if (customer != null && customer['phone'] != null)
-                    Text(
-                      customer['phone'].toString(),
+                      customer!['phone'].toString(),
                       textDirection: TextDirection.ltr,
+                      style: AppTypography.caption(),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
                     ),
                 ],
               ),
-            ),
-          ],
-        ),
         leading: customer == null && tab == 0
             ? null
             : IconButton(
@@ -1357,6 +1204,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
             icon: const Icon(AppIcons.settings),
             style: _headerActionStyle,
           ),
+          if (d != null) const SizedBox(width: 5),
           if (d != null)
             IconButton(
               iconSize: 19,
@@ -1370,6 +1218,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     }),
               icon: const Icon(AppIcons.profile),
             ),
+          if (d != null) const SizedBox(width: 5),
           if (d != null)
             IconButton(
               tooltip: 'التقارير',
@@ -1407,7 +1256,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 440),
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(AppSpace.xxl),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -1415,7 +1264,9 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
                             gradient: LocalPalette.hero,
-                            borderRadius: BorderRadius.circular(32),
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusHero,
+                            ),
                             boxShadow: [
                               BoxShadow(
                                 color: AppColors.primary.withValues(alpha: .16),
@@ -1436,7 +1287,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                           style: Theme.of(context).textTheme.titleLarge
                               ?.copyWith(
                                 color: AppColors.primary,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                               ),
                           textAlign: TextAlign.center,
                         ),
@@ -1445,7 +1296,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                           'سجّل العملاء والديون والدفعات دون حساب ودون إنترنت.',
                           style: TextStyle(
                             color: LocalPalette.secondaryText,
-                            fontSize: 15,
+                            fontSize: AppTypeSize.body,
                             height: 1.6,
                           ),
                           textAlign: TextAlign.center,
@@ -1456,7 +1307,9 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                             backgroundColor: LocalPalette.teal,
                             minimumSize: const Size(double.infinity, 54),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusMedium,
+                              ),
                             ),
                           ),
                           onPressed: busy ? null : setup,
@@ -1481,7 +1334,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                           'عند حذف التطبيق، اختر «الاحتفاظ ببيانات التطبيق» إذا ظهر الخيار. الاحتفاظ يعتمد على نظام الهاتف، وإعادة التثبيت تحتاج نسخة بالتوقيع نفسه. صدّر نسخة احتياطية خارج التطبيق لضمان إمكانية استعادة دفترك إذا حُذفت البيانات أو مفاتيح التشفير.',
                           style: TextStyle(
                             color: LocalPalette.secondaryText,
-                            fontSize: 13,
+                            fontSize: AppTypeSize.detail,
                             height: 1.6,
                           ),
                           textAlign: TextAlign.center,
@@ -1507,7 +1360,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                       LocalAnalytics(document: d, summaryOnly: tab == 0),
                       if (tab == 0) ...[
                         Padding(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(AppSpace.lg),
                           child: Row(
                             children: [
                               Expanded(
@@ -1570,7 +1423,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                         ),
                         if (entries.isEmpty)
                           const Padding(
-                            padding: EdgeInsets.all(16),
+                            padding: EdgeInsets.all(AppSpace.lg),
                             child: Text(
                               'سجّل أول دين أو دفعة من الاختصارات أعلاه.',
                             ),
@@ -1587,21 +1440,27 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: Material(
                     color: AppColors.white,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
                       onTap: () => setState(() => selected = e['customer_id']),
                       child: Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(AppSpace.lg),
                         child: Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.all(12),
+                              padding: const EdgeInsets.all(AppSpace.md),
                               decoration: BoxDecoration(
                                 color: AppColors.transactionColor(
                                   e['type'].toString(),
                                 ).withValues(alpha: .10),
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: BorderRadius.circular(
+                                  AppDecorations.radiusMedium,
+                                ),
                               ),
                               child: Icon(
                                 e['type'] == 'discount'
@@ -1625,14 +1484,14 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 15,
+                                      fontSize: AppTypeSize.body,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   Text(
                                     '${LocalLedgerStore.labels[e['type']]} ? ${LocalLedgerStore.localDate(e['occurred_at'])}',
                                     style: const TextStyle(
-                                      fontSize: 13,
+                                      fontSize: AppTypeSize.detail,
                                       color: LocalPalette.secondaryText,
                                     ),
                                   ),
@@ -1645,7 +1504,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                                 '${LocalLedgerStore.money(e['minor'])} ${d['currency']}',
                                 textAlign: TextAlign.end,
                                 style: TextStyle(
-                                  fontSize: 16,
+                                  fontSize: AppTypeSize.action,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.transactionColor(
                                     e['type'].toString(),
@@ -1824,15 +1683,15 @@ class _LocalAccountScreenState extends ConsumerState<LocalAccountScreen> {
       ),
     ),
     body: SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(AppSpace.xxl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(AppSpace.xxl),
             decoration: BoxDecoration(
               gradient: LocalPalette.hero,
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusLarge),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1849,8 +1708,8 @@ class _LocalAccountScreenState extends ConsumerState<LocalAccountScreen> {
                       : 'دفترك معك في الخطوة التالية',
                   style: const TextStyle(
                     color: AppColors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
+                    fontSize: AppTypeSize.pageTitle,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -1982,10 +1841,10 @@ class BackupStatusCard extends StatelessWidget {
               '${covered ? '' : ' — ما سُجّل بعدها غير محمي.'}';
     return Container(
       key: const Key('backup-status-card'),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpace.md),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
         border: Border.all(color: color.withValues(alpha: 0.4)),
       ),
       child: Row(
@@ -2004,7 +1863,13 @@ class BackupStatusCard extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.bold, color: color),
                 ),
                 const SizedBox(height: 2),
-                Text(detail, style: const TextStyle(fontSize: 12, height: 1.5)),
+                Text(
+                  detail,
+                  style: const TextStyle(
+                    fontSize: AppTypeSize.caption,
+                    height: 1.5,
+                  ),
+                ),
               ],
             ),
           ),

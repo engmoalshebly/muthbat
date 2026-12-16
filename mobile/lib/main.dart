@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -118,7 +119,7 @@ class _BootstrapErrorApp extends StatelessWidget {
                     textDirection: TextDirection.rtl,
                     style: TextStyle(
                       color: AppColors.white,
-                      fontSize: 22,
+                      fontSize: AppTypeSize.pageTitle,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -127,7 +128,10 @@ class _BootstrapErrorApp extends StatelessWidget {
                     'تعذر فتح التخزين المحلي. أعد فتح التطبيق، وإن استمرت المشكلة تواصل مع الدعم.',
                     textDirection: TextDirection.rtl,
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.white70, fontSize: 15),
+                    style: TextStyle(
+                      color: AppColors.white70,
+                      fontSize: AppTypeSize.body,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   Text(
@@ -137,7 +141,7 @@ class _BootstrapErrorApp extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: AppColors.white54,
-                      fontSize: 10,
+                      fontSize: AppTypeSize.caption,
                     ),
                   ),
                 ],

@@ -7,6 +7,10 @@ class AppColors {
   // Compact financial summary surface.
   static const Color summarySurface = primary;
   static const Color summaryBorder = primary;
+  static const Color onSummary = white;
+  static const Color summaryTile = primaryDark;
+  static const Color summaryPayable = Color(0xFFFFD7D4);
+  static const Color summaryReceivable = Color(0xFFD3F5E5);
 
   /// Uniform official brand green for filled cards across all workspaces.
   static const LinearGradient cardGradient = LinearGradient(
@@ -41,7 +45,7 @@ class AppColors {
   static const Color roleLocalInk = Color(0xFFA65F0B);
   static const Color entryCardBorder = borderLight;
   static const Color fieldLabel = textSecondary;
-  static const Color fieldBorder = borderLight;
+  static const Color fieldBorder = Color(0xFF7B8F8B);
   static const Color segmentBorder = borderLight;
   static const Color entryBackgroundBlue = primaryContainer;
   static const Color entryBackgroundWhite = backgroundLight;
@@ -60,21 +64,21 @@ class AppColors {
   static const Color transparent = Color(0x00000000);
   static const Color neutralGrey200 = Color(0xFFEEEEEE);
   static const Color neutralGrey300 = Color(0xFFE0E0E0);
-  static const Color warningStrong = Color(0xFFEF6C00);
+  static const Color warningStrong = Color(0xFF804308);
   static const Color orange = warning;
   static const Color red = error;
   static const Color redAccent = error;
   static const Color blueGrey = Color(0xFF607D8B);
 
   // --- الألوان الأساسية (Primary Brand Palette) ---
-  /// Functional green (#16845B) - لون الثقة والرسوخ المالي
-  static const Color primary = success;
-  static const Color primaryLight = Color(0xFF278A66);
-  static const Color primaryDark = Color(0xFF106344);
-  static const Color primaryContainer = Color(0xFFE7F4ED);
+  /// Functional green (#086452) - لون الثقة والرسوخ المالي
+  static const Color primary = Color(0xFF086452);
+  static const Color primaryLight = Color(0xFF117760);
+  static const Color primaryDark = Color(0xFF05483D);
+  static const Color primaryContainer = Color(0xFFE3F4EE);
 
   // --- اللون الثانوي (Secondary Brand Palette) ---
-  /// Deep green (#106344) - لون التقنية والحداثة والنشاط المالي
+  /// Deep green (#05483D) - لون التقنية والحداثة والنشاط المالي
   static const Color secondary = primaryDark;
   static const Color secondaryLight = primaryLight;
   static const Color secondaryDark = Color(0xFF0D5138);
@@ -82,28 +86,28 @@ class AppColors {
 
   // --- اللون المميز (Accent Color) ---
   /// Pending amber (#E69A23) - رمز التوثيق وعلامة الاعتماد
-  static const Color accentGold = warning;
+  static const Color accentGold = Color(0xFFE69A23);
   static const Color accentGoldLight = Color(0xFFFFD68A);
   static const Color accentGoldDark = Color(0xFF965A0D);
   static const Color accentGoldContainer = Color(0xFFFFF1D8);
 
   // --- الخلفيات والأسطح (Backgrounds & Surfaces) ---
-  static const Color backgroundLight = Color(0xFFF8FAFC);
+  static const Color backgroundLight = Color(0xFFF5F8F7);
   static const Color surfaceLight = Color(0xFFFFFFFF);
   static const Color surfaceElevated = Color(0xFFFFFFFF);
   static const Color navBackground = Color(0xFFFFFFFF);
   static const Color navInactive = textMuted;
 
   static const Color backgroundDark = Color(0xFF0F172A);
-  static const Color surfaceDark = Color(0xFF1E293B);
-  static const Color surfaceDarkElevated = Color(0xFF334155);
+  static const Color surfaceDark = Color(0xFF182E2C);
+  static const Color surfaceDarkElevated = Color(0xFF334B49);
 
   // --- النصوص (Typography Colors) ---
-  static const Color textPrimary = Color(0xFF1E293B);
-  static const Color textSecondary = Color(0xFF334155);
-  static const Color textMuted = Color(0xFF526176);
+  static const Color textPrimary = Color(0xFF182E2C);
+  static const Color textSecondary = Color(0xFF334B49);
+  static const Color textMuted = Color(0xFF506562);
   static const Color textWhite = Color(0xFFFFFFFF);
-  static const Color textWhiteSecondary = Color(0xFFE7F4ED);
+  static const Color textWhiteSecondary = Color(0xFFE3F4EE);
 
   // --- الحدود والفواصل (Borders & Dividers) ---
   static const Color borderLight = Color(0xFFE2E8F0);
@@ -117,11 +121,11 @@ class AppColors {
   static const Color paymentGreen = success;
 
   /// بانتظار التأكيد، المراجعة، التنبيهات
-  static const Color warning = Color(0xFFE69A23);
+  static const Color warning = Color(0xFF92530A);
   static const Color warningLight = Color(0xFFFDF2E2);
 
   /// الديون المتأخرة، الاعتراضات المفتوحة، الأخطاء
-  static const Color error = Color(0xFFD9534F);
+  static const Color error = Color(0xFFB63743);
   static const Color errorLight = Color(0xFFFBECEC);
   static const Color debtRed = error;
 

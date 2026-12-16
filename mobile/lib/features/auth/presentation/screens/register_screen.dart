@@ -1,16 +1,17 @@
-import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
-import '../widgets/compact_auth_layout.dart';
-import '../widgets/auth_role_tabs.dart';
-import '../../../../core/config/env.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
-import '../../../../app/theme/app_colors.dart';
+import '../../../../core/config/env.dart';
 import '../controllers/auth_controller.dart';
+import '../customer_entry_mode.dart';
+import '../validators/auth_validators.dart';
+import '../widgets/auth_message_banner.dart';
+import '../widgets/auth_role_tabs.dart';
+import '../widgets/compact_auth_layout.dart';
 import '../widgets/country_code_picker.dart';
 import '../widgets/user_type_selector.dart';
-import '../validators/auth_validators.dart';
-import '../customer_entry_mode.dart';
+import '../../../../shared/widgets/legal_support_sheets.dart';
 
 /// واجهة إنشاء حساب جديد لمنصة «مُثبَت | MUTHBAT»
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -29,6 +30,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       TextEditingController();
 
   late UserAccountType _selectedType;
+  CountryInfo _selectedCountry = supportedCountries[0];
+  bool _agreedToTerms = false;
+  bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
+
+  String? _nameError;
+  String? _phoneError;
+  String? _passwordError;
+  String? _confirmPasswordError;
+  String? _termsError;
 
   @override
   void initState() {
@@ -36,16 +47,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _selectedType = widget.customerMode
         ? UserAccountType.customer
         : UserAccountType.merchant;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(authControllerProvider.notifier).clearError();
+    });
   }
-
-  CountryInfo _selectedCountry = supportedCountries[0];
-  bool _agreedToTerms = false;
-  bool _obscurePassword = true;
-
-  String? _nameError;
-  String? _phoneError;
-  String? _passwordError;
-  String? _confirmPasswordError;
 
   @override
   void dispose() {
@@ -56,65 +61,46 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     super.dispose();
   }
 
+  void _clearAuthError() {
+    if (ref.read(authControllerProvider).errorMessage != null) {
+      ref.read(authControllerProvider.notifier).clearError();
+    }
+  }
+
   void _handleRegister() async {
     final name = _nameController.text.trim();
     final rawPhone = _phoneController.text.trim();
     final password = _passwordController.text;
     final confirmPassword = _confirmPasswordController.text;
 
-    bool hasError = false;
-
-    if (name.isEmpty) {
-      setState(() => _nameError = 'يرجى إدخال الاسم الكامل أو اسم المحل');
-      hasError = true;
-    }
-
-    if (rawPhone.isEmpty || rawPhone.length < 7) {
-      setState(() => _phoneError = 'يرجى إدخال رقم هاتف صحيح');
-      hasError = true;
-    }
-
-    if (password.isEmpty) {
-      setState(() => _passwordError = 'يرجى تعيين كلمة السر');
-      hasError = true;
-    } else if (password.length < 8) {
-      setState(() => _passwordError = 'كلمة السر يجب ألا تقل عن 8 خانات');
-      hasError = true;
-    }
-
-    if (confirmPassword.isEmpty) {
-      setState(() => _confirmPasswordError = 'يرجى تأكيد كلمة السر');
-      hasError = true;
-    } else if (confirmPassword != password) {
-      setState(() => _confirmPasswordError = 'كلمتا السر غير متطابقتين');
-      hasError = true;
-    }
-
-    if (!_agreedToTerms) {
-      TopNotice.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يجب الموافقة على شروط الاستخدام للمتابعة'),
-          backgroundColor: AppColors.error,
-        ),
-      );
-      return;
-    }
-
-    if (hasError) return;
-
-    final strictNameError = AuthValidators.nameError(name);
-    final strictPhoneError = AuthValidators.phoneError(
+    final nameError = name.isEmpty
+        ? (_selectedType == UserAccountType.merchant
+              ? 'يرجى إدخال اسم المنشأة أو المحل'
+              : 'يرجى إدخال اسمك الكامل')
+        : AuthValidators.nameError(name);
+    final phoneError = AuthValidators.phoneError(
       raw: rawPhone,
       dialCode: _selectedCountry.dialCode,
     );
-    final strictPasswordError = AuthValidators.passwordError(password);
-    if (strictNameError != null ||
-        strictPhoneError != null ||
-        strictPasswordError != null) {
+    final passwordError = AuthValidators.passwordError(password);
+    final confirmError = confirmPassword.isEmpty
+        ? 'يرجى تأكيد كلمة المرور'
+        : (confirmPassword != password ? 'كلمتا المرور غير متطابقتين' : null);
+    final termsError = _agreedToTerms
+        ? null
+        : 'يرجى الموافقة على شروط الاستخدام للمتابعة';
+
+    if (nameError != null ||
+        phoneError != null ||
+        passwordError != null ||
+        confirmError != null ||
+        termsError != null) {
       setState(() {
-        _nameError = strictNameError;
-        _phoneError = strictPhoneError;
-        _passwordError = strictPasswordError;
+        _nameError = nameError;
+        _phoneError = phoneError;
+        _passwordError = passwordError;
+        _confirmPasswordError = confirmError;
+        _termsError = termsError;
       });
       return;
     }
@@ -124,6 +110,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       _phoneError = null;
       _passwordError = null;
       _confirmPasswordError = null;
+      _termsError = null;
     });
 
     final fullPhone = AuthValidators.normalizePhone(
@@ -145,6 +132,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
     if (success && mounted) {
       final authState = ref.read(authControllerProvider);
+      if (authState.status == AuthStatus.otpSent) {
+        // الإبقاء على شاشة التسجيل في المكدس يتيح العودة لتعديل الرقم أو البيانات.
+        Navigator.pushNamed(context, AppRoutes.otp);
+        return;
+      }
       if (authState.status == AuthStatus.authenticated &&
           authState.userId != null) {
         await CustomerEntryMode.remember(
@@ -155,9 +147,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       }
       Navigator.pushNamedAndRemoveUntil(
         context,
-        authState.status == AuthStatus.otpSent
-            ? AppRoutes.otp
-            : authState.userType == 'customer'
+        authState.userType == 'customer'
             ? AppRoutes.customerHome
             : authState.requiresBusinessSetup
             ? AppRoutes.businessSetup
@@ -167,7 +157,46 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     }
   }
 
-  /// حساب قوة كلمة السر (الحد الأدنى المقبول 8 خانات)
+  List<AuthBannerAction> _bannerActions(AuthState auth) {
+    final actions = <AuthBannerAction>[];
+    if (auth.errorCode == AuthErrorCode.accountExists) {
+      actions.add(
+        AuthBannerAction(
+          label: 'تسجيل الدخول',
+          icon: Icons.login_rounded,
+          onPressed: () {
+            _clearAuthError();
+            Navigator.pushReplacementNamed(context, AppRoutes.login);
+          },
+        ),
+      );
+      if (EnvConfig.phoneVerificationEnabled) {
+        actions.add(
+          AuthBannerAction(
+            label: 'نسيت كلمة المرور؟',
+            icon: Icons.lock_reset_rounded,
+            onPressed: () {
+              _clearAuthError();
+              Navigator.pushNamed(context, AppRoutes.recovery);
+            },
+          ),
+        );
+      }
+    } else if (auth.errorCode == AuthErrorCode.networkError) {
+      actions.add(
+        AuthBannerAction(
+          label: 'فتح الدفتر المحلي',
+          icon: Icons.menu_book_rounded,
+          onPressed: () {
+            _clearAuthError();
+            Navigator.pushNamed(context, AppRoutes.localLedger);
+          },
+        ),
+      );
+    }
+    return actions;
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
@@ -181,11 +210,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           customerSelected: _selectedType == UserAccountType.customer,
           onChanged: loading
               ? null
-              : (customer) => setState(
-                  () => _selectedType = customer
+              : (customer) => setState(() {
+                  _selectedType = customer
                       ? UserAccountType.customer
-                      : UserAccountType.merchant,
-                ),
+                      : UserAccountType.merchant;
+                  _nameError = null;
+                }),
         ),
         const SizedBox(height: 26),
         TextField(
@@ -193,6 +223,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           enabled: !loading,
           textInputAction: TextInputAction.next,
           autofillHints: const [AutofillHints.name],
+          onChanged: (_) {
+            if (_nameError != null) setState(() => _nameError = null);
+            _clearAuthError();
+          },
           decoration: compactAuthDecoration(
             _selectedType == UserAccountType.merchant ? 'اسم المنشأة' : 'اسمك',
             error: _nameError,
@@ -207,13 +241,23 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           textDirection: TextDirection.ltr,
           textInputAction: TextInputAction.next,
           autofillHints: const [AutofillHints.telephoneNumberNational],
+          onChanged: (_) {
+            if (_phoneError != null) setState(() => _phoneError = null);
+            _clearAuthError();
+          },
           decoration: compactAuthDecoration(
             'رقم الهاتف',
             error: _phoneError,
             fillColor: Colors.white,
             prefix: CountryCodePickerButton(
               selectedCountry: _selectedCountry,
-              onSelected: (v) => setState(() => _selectedCountry = v),
+              onSelected: (v) {
+                setState(() {
+                  _selectedCountry = v;
+                  _phoneError = null;
+                });
+                _clearAuthError();
+              },
             ),
           ),
         ),
@@ -224,6 +268,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           obscureText: _obscurePassword,
           autofillHints: const [AutofillHints.newPassword],
           textInputAction: TextInputAction.next,
+          onChanged: (_) {
+            if (_passwordError != null || _confirmPasswordError != null) {
+              setState(() {
+                _passwordError = null;
+                _confirmPasswordError = null;
+              });
+            }
+            _clearAuthError();
+          },
           decoration: compactAuthDecoration(
             'كلمة المرور · 8 أحرف على الأقل',
             error: _passwordError,
@@ -244,8 +297,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         TextField(
           controller: _confirmPasswordController,
           enabled: !loading,
-          obscureText: _obscurePassword,
+          obscureText: _obscureConfirmPassword,
           textInputAction: TextInputAction.done,
+          onChanged: (_) {
+            if (_confirmPasswordError != null) {
+              setState(() => _confirmPasswordError = null);
+            }
+            _clearAuthError();
+          },
           onSubmitted: (_) {
             if (!loading) _handleRegister();
           },
@@ -253,46 +312,59 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             'تأكيد كلمة المرور',
             error: _confirmPasswordError,
             fillColor: Colors.white,
+            suffix: IconButton(
+              tooltip: 'إظهار أو إخفاء تأكيد كلمة المرور',
+              icon: Icon(
+                _obscureConfirmPassword
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+              onPressed: () => setState(
+                () => _obscureConfirmPassword = !_obscureConfirmPassword,
+              ),
+            ),
           ),
         ),
-        CheckboxListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          title: const Text(
-            'أوافق على شروط الاستخدام',
-            style: TextStyle(fontSize: 12),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: TermsConsentCheckbox(
+            value: _agreedToTerms,
+            onChanged: loading
+                ? null
+                : (v) => setState(() {
+                    _agreedToTerms = v ?? false;
+                    if (_agreedToTerms) _termsError = null;
+                  }),
+            errorText: _termsError,
           ),
-          value: _agreedToTerms,
-          onChanged: loading
-              ? null
-              : (v) => setState(() => _agreedToTerms = v ?? false),
         ),
         if (!EnvConfig.phoneVerificationEnabled)
           const Text(
             'التحقق من الهاتف مؤجل. احفظ كلمة المرور؛ الاسترداد غير متاح حاليًا.',
-            style: TextStyle(fontSize: 11),
+            style: TextStyle(fontSize: AppTypeSize.caption),
           ),
         if (auth.errorMessage != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              auth.errorMessage!,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontSize: 12,
-              ),
+            child: AuthMessageBanner(
+              message: auth.errorMessage!,
+              errorCode: auth.errorCode,
+              actions: _bannerActions(auth),
+              onDismiss: _clearAuthError,
             ),
           ),
         const SizedBox(height: 12),
         FilledButton(
           onPressed: loading ? null : _handleRegister,
-          child: Text(loading ? 'جارٍ الإنشاء…' : 'إنشاء الحساب'),
+          child: Text(loading ? 'جارٍ إرسال رمز التحقق…' : 'إنشاء الحساب'),
         ),
         TextButton(
           onPressed: loading
               ? null
-              : () => Navigator.pushReplacementNamed(context, AppRoutes.login),
+              : () {
+                  _clearAuthError();
+                  Navigator.pushReplacementNamed(context, AppRoutes.login);
+                },
           child: const Text('لديك حساب؟ تسجيل الدخول'),
         ),
       ],

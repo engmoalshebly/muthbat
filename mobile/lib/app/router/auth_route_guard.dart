@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -67,7 +68,7 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
         appBar: AppBar(title: const Text('الوصول للحساب')),
         body: Center(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(AppSpace.xxl),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

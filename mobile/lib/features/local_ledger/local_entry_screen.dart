@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../../app/theme/app_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -206,7 +208,9 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                 height: 32,
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: .10),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
                 ),
                 child: Icon(AppIcons.transaction(type), color: color, size: 18),
               ),
@@ -223,7 +227,7 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                           ? 'تسجيل دفعة'
                           : 'تسجيل خصم',
                       style: const TextStyle(
-                        fontSize: 18,
+                        fontSize: AppTypeSize.section,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
                       ),
@@ -231,7 +235,7 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                     const Text(
                       'دفتر الجهاز • حفظ محلي',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: AppTypeSize.caption,
                         color: AppColors.textSecondary,
                       ),
                     ),
@@ -253,7 +257,10 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                 icon: const Icon(AppIcons.customers, size: 17),
                 label: const Text(
                   'إضافة عميل',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    fontSize: AppTypeSize.detail,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ),
@@ -279,13 +286,15 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
               child: ListView(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(AppSpace.xl),
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(4),
+                    padding: const EdgeInsets.all(AppSpace.xs),
                     decoration: BoxDecoration(
                       color: AppColors.surfaceContainerSoft,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusMedium,
+                      ),
                     ),
                     child: Row(
                       children: [
@@ -303,9 +312,13 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                                 color: type == option.$1
                                     ? AppColors.transactionColor(option.$1)
                                     : AppColors.transparent,
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(
+                                  AppDecorations.radiusControl,
+                                ),
                                 child: InkWell(
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(
+                                    AppDecorations.radiusControl,
+                                  ),
                                   onTap: saving
                                       ? null
                                       : () => setState(() {
@@ -338,7 +351,7 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                                             child: Text(
                                               option.$2,
                                               style: TextStyle(
-                                                fontSize: 14,
+                                                fontSize: AppTypeSize.label,
                                                 fontWeight: FontWeight.w700,
                                                 color: type == option.$1
                                                     ? AppColors.white
@@ -418,7 +431,9 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                             child: Material(
                               elevation: 6,
                               color: AppColors.surfaceLight,
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusMedium,
+                              ),
                               clipBehavior: Clip.antiAlias,
                               child: SizedBox(
                                 width: constraints.maxWidth,
@@ -481,7 +496,7 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                       decimal: true,
                     ),
                     style: TextStyle(
-                      fontSize: 22,
+                      fontSize: AppTypeSize.pageTitle,
                       fontWeight: FontWeight.w700,
                       color: color,
                     ),

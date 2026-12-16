@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../../app/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'entry_visual_theme.dart';
@@ -82,7 +84,9 @@ class CompactAuthLayout extends StatelessWidget {
                             padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
                             decoration: BoxDecoration(
                               color: AppColors.white,
-                              borderRadius: BorderRadius.circular(22),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusLarge,
+                              ),
                               border: Border.all(
                                 color: AppColors.entryCardBorder,
                               ),
@@ -126,15 +130,20 @@ InputDecoration compactAuthDecoration(
   isDense: true,
   filled: true,
   fillColor: fillColor ?? AppColors.fieldSurface,
-  labelStyle: const TextStyle(color: AppColors.fieldLabel, fontSize: 13),
+  labelStyle: const TextStyle(
+    color: AppColors.fieldLabel,
+    fontSize: AppTypeSize.detail,
+  ),
   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+  border: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+  ),
   enabledBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
     borderSide: const BorderSide(color: AppColors.fieldBorder),
   ),
   focusedBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
     borderSide: const BorderSide(color: entryBlue, width: 1.8),
   ),
 );

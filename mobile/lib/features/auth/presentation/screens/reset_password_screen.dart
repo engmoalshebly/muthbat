@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../shared/widgets/custom_button.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_header.dart';
+import '../widgets/auth_message_banner.dart';
 import '../widgets/auth_text_field.dart';
 import '../validators/auth_validators.dart';
 
@@ -44,18 +46,20 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     bool hasError = false;
 
     if (password.isEmpty) {
-      setState(() => _passwordError = 'يرجى إدخال كلمة السر الجديدة');
+      setState(() => _passwordError = 'يرجى إدخال كلمة المرور الجديدة');
       hasError = true;
     } else if (password.length < 8) {
-      setState(() => _passwordError = 'كلمة السر يجب ألا تقل عن 8 خانات');
+      setState(
+        () => _passwordError = 'كلمة المرور يجب ألا تقل عن 8 أحرف أو أرقام',
+      );
       hasError = true;
     }
 
     if (confirmPassword.isEmpty) {
-      setState(() => _confirmPasswordError = 'يرجى تأكيد كلمة السر');
+      setState(() => _confirmPasswordError = 'يرجى تأكيد كلمة المرور');
       hasError = true;
     } else if (confirmPassword != password) {
-      setState(() => _confirmPasswordError = 'كلمتا السر غير متطابقتين');
+      setState(() => _confirmPasswordError = 'كلمتا المرور غير متطابقتين');
       hasError = true;
     }
 
@@ -143,7 +147,9 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                     padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
                       color: AppColors.white,
-                      borderRadius: BorderRadius.circular(24),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusLarge,
+                      ),
                       border: Border.all(
                         color: AppColors.borderLight,
                         width: 1.2,
@@ -203,7 +209,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                         const SizedBox(height: 18),
 
                         Text(
-                          'تأكيد كلمة السر',
+                          'تأكيد كلمة المرور',
                           style: AppTypography.titleSmall(
                             color: AppColors.textPrimary,
                           ).copyWith(fontWeight: FontWeight.w700),
@@ -246,38 +252,41 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
 
                         if (authState.errorMessage != null) ...[
                           const SizedBox(height: 12),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: AppColors.errorLight,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.error_outline_rounded,
-                                  size: 16,
-                                  color: AppColors.error,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    authState.errorMessage!,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.error,
+                          AuthMessageBanner(
+                            message: authState.errorMessage!,
+                            errorCode: authState.errorCode,
+                            actions:
+                                authState.errorCode ==
+                                    AuthErrorCode.recoveryUnavailable
+                                ? [
+                                    AuthBannerAction(
+                                      label: 'إنشاء حساب جديد',
+                                      icon: Icons.person_add_alt_1_rounded,
+                                      onPressed: () {
+                                        ref
+                                            .read(
+                                              authControllerProvider.notifier,
+                                            )
+                                            .clearError();
+                                        Navigator.pushNamedAndRemoveUntil(
+                                          context,
+                                          AppRoutes.register,
+                                          (r) => false,
+                                        );
+                                      },
                                     ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                                  ]
+                                : const [],
+                            onDismiss: () => ref
+                                .read(authControllerProvider.notifier)
+                                .clearError(),
                           ),
                         ],
 
                         const SizedBox(height: 22),
 
                         CustomButton(
-                          text: 'حفظ كلمة السر والدخول',
+                          text: 'حفظ كلمة المرور والدخول',
                           icon: Icons.check_circle_outline_rounded,
                           isLoading: isLoading,
                           onPressed: _handleReset,

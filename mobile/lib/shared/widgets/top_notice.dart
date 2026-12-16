@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
@@ -31,7 +32,7 @@ class TopNotice {
           child: Material(
             color: notice.backgroundColor ?? theme.colorScheme.inverseSurface,
             elevation: 8,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: DefaultTextStyle(

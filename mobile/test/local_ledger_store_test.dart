@@ -124,7 +124,7 @@ void main() {
         description: 'قيد اختبار',
         customerName: 'عميل',
         type: 'debt',
-        amount: '123.4567',
+        amount: '123.45',
       );
       await (await persistent.database).close();
       final reopened = LocalLedgerStore(
@@ -133,7 +133,7 @@ void main() {
       );
       expect(
         LocalLedgerStore.balance((await reopened.current())!, id),
-        1234567,
+        1234500,
       );
       final restored = LocalLedgerStore(
         factory: databaseFactoryFfi,
@@ -153,12 +153,12 @@ void main() {
         description: 'قيد اختبار',
         customerName: 'أحمد',
         type: 'debt',
-        amount: '١٢٫٣٤٥٦',
+        amount: '١٢٫٣٤',
       );
       final doc = (await store.current())!;
       expect(doc['name'], 'حساباتي');
       expect(doc['owner_id'], isNull);
-      expect(LocalLedgerStore.balance(doc, id), 123456);
+      expect(LocalLedgerStore.balance(doc, id), 123400);
       expect((doc['customers'] as List).length, 1);
       expect((doc['entries'] as List).length, 1);
     },
@@ -212,7 +212,7 @@ void main() {
       description: 'قيد اختبار',
       customerName: 'عميل',
       type: 'debt',
-      amount: '0.0001',
+      amount: '0.01',
     );
     await Future.wait(
       List.generate(
@@ -221,11 +221,11 @@ void main() {
           description: 'قيد اختبار',
           customerId: id,
           type: 'debt',
-          amount: '0.0001',
+          amount: '0.01',
         ),
       ),
     );
-    expect(LocalLedgerStore.balance((await store.current())!, id), 21);
+    expect(LocalLedgerStore.balance((await store.current())!, id), 2100);
   });
   test(
     'discount cannot exceed balance and negative/invalid money is rejected',
@@ -425,14 +425,14 @@ void main() {
       description: 'دين محلي',
       customerName: 'عميل مدين',
       type: 'debt',
-      amount: '12.3456',
+      amount: '12.34',
       category: 'مواد غذائية',
     );
     await store.record(
       description: 'دفعة محلية',
       customerId: customer,
       type: 'payment',
-      amount: '2.3456',
+      amount: '2.34',
     );
     final advance = await store.record(
       description: 'دين مؤقت',

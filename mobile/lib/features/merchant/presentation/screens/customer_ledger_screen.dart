@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../widgets/customer_sync_notice.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'dart:io';
@@ -163,7 +165,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                   height: 4,
                   decoration: BoxDecoration(
                     color: AppColors.borderMedium,
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusLine,
+                    ),
                   ),
                 ),
               ),
@@ -411,7 +415,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 height: 4,
                 decoration: BoxDecoration(
                   color: AppColors.borderMedium,
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusLine,
+                  ),
                 ),
               ),
             ),
@@ -435,7 +441,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: AppColors.error.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
                   ),
                   child: const Icon(
                     Icons.delete_outline_rounded,
@@ -460,7 +468,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: AppColors.warning.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
                   ),
                   child: const Icon(
                     AppIcons.reversal,
@@ -486,7 +496,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: AppColors.primaryContainer,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
                   ),
                   child: const Icon(
                     AppIcons.whatsapp,
@@ -571,14 +583,14 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
               _customer.localDisplayName,
               style: AppTypography.titleMedium(
                 color: AppColors.textPrimary,
-              ).copyWith(fontWeight: FontWeight.w800),
+              ).copyWith(fontWeight: FontWeight.w700),
             ),
             const Text(
               'دفتر الحساب والذمم المالية',
               style: TextStyle(
-                fontSize: 10,
+                fontSize: AppTypeSize.caption,
                 color: AppColors.textSecondary,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ],
@@ -642,7 +654,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                   decoration: BoxDecoration(
                     gradient: AppColors.cardGradient,
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusSheet,
+                    ),
                     boxShadow: [
                       BoxShadow(
                         color: AppColors.primary.withValues(alpha: 0.14),
@@ -691,7 +705,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                       alpha: 0.2,
                                     )
                                   : AppColors.accentGold.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusControl,
+                              ),
                             ),
                             child: Row(
                               children: [
@@ -710,7 +726,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                       ? 'حساب موثق ومربوط'
                                       : 'حساب محلي غير مربوط',
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: AppTypeSize.caption,
                                     fontWeight: FontWeight.bold,
                                     color: _customer.linkStatus == 'linked'
                                         ? AppColors.paymentGreen
@@ -743,7 +759,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                       'كشف العمليات (${_entries.length})',
                       style: AppTypography.titleMedium(
                         color: AppColors.textPrimary,
-                      ).copyWith(fontWeight: FontWeight.w800),
+                      ).copyWith(fontWeight: FontWeight.w700),
                     ),
                     const Spacer(),
                     // فلاتر العملات
@@ -772,7 +788,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 hasScrollBody: false,
                 child: Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(32),
+                    padding: const EdgeInsets.all(AppSpace.section),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -868,7 +884,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                             color: isReversed
                                 ? AppColors.backgroundLight
                                 : AppColors.white,
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusMedium,
+                            ),
                             border: Border.all(
                               color: isReversed
                                   ? AppColors.warning.withValues(alpha: 0.3)
@@ -894,7 +912,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
                                   color: entryColor.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: BorderRadius.circular(
+                                    AppDecorations.radiusMedium,
+                                  ),
                                 ),
                                 child: Icon(
                                   entryIcon,
@@ -925,7 +945,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                                       : AppColors.textPrimary,
                                                 ).copyWith(
                                                   fontWeight: FontWeight.w700,
-                                                  fontSize: 13,
+                                                  fontSize: AppTypeSize.detail,
                                                 ),
                                             maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
@@ -956,7 +976,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                                                 alpha: 0.15,
                                                               )),
                                               borderRadius:
-                                                  BorderRadius.circular(6),
+                                                  BorderRadius.circular(
+                                                    AppDecorations.radiusSmall,
+                                                  ),
                                             ),
                                             child: Text(
                                               isReversed
@@ -965,7 +987,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                                         ? 'عكس'
                                                         : 'خصم'),
                                               style: TextStyle(
-                                                fontSize: 9,
+                                                fontSize: AppTypeSize.caption,
                                                 fontWeight: FontWeight.bold,
                                                 color: isReversed || isReversal
                                                     ? AppColors.warning
@@ -993,13 +1015,15 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                             decoration: BoxDecoration(
                                               color: AppColors.badgeGoodsBg,
                                               borderRadius:
-                                                  BorderRadius.circular(4),
+                                                  BorderRadius.circular(
+                                                    AppDecorations.radiusTiny,
+                                                  ),
                                             ),
                                             child: Text(
                                               entry.localCategoryLabel ??
                                                   categoryLabel,
                                               style: const TextStyle(
-                                                fontSize: 9,
+                                                fontSize: AppTypeSize.caption,
                                                 color: AppColors.badgeGoodsText,
                                                 fontWeight: FontWeight.w700,
                                               ),
@@ -1014,12 +1038,14 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                             decoration: BoxDecoration(
                                               color: AppColors.badgeCashBg,
                                               borderRadius:
-                                                  BorderRadius.circular(4),
+                                                  BorderRadius.circular(
+                                                    AppDecorations.radiusTiny,
+                                                  ),
                                             ),
                                             child: Text(
                                               paymentLabel,
                                               style: const TextStyle(
-                                                fontSize: 9,
+                                                fontSize: AppTypeSize.caption,
                                                 color: AppColors.badgeCashText,
                                                 fontWeight: FontWeight.w700,
                                               ),
@@ -1034,12 +1060,14 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                             decoration: BoxDecoration(
                                               color: AppColors.badgeRefBg,
                                               borderRadius:
-                                                  BorderRadius.circular(4),
+                                                  BorderRadius.circular(
+                                                    AppDecorations.radiusTiny,
+                                                  ),
                                             ),
                                             child: Text(
                                               'مرجع: ${entry.referenceNumber}',
                                               style: const TextStyle(
-                                                fontSize: 9,
+                                                fontSize: AppTypeSize.caption,
                                                 color: AppColors.badgeRefText,
                                               ),
                                             ),
@@ -1056,7 +1084,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                             decoration: BoxDecoration(
                                               color: AppColors.primaryContainer,
                                               borderRadius:
-                                                  BorderRadius.circular(4),
+                                                  BorderRadius.circular(
+                                                    AppDecorations.radiusTiny,
+                                                  ),
                                             ),
                                             child: const Row(
                                               mainAxisSize: MainAxisSize.min,
@@ -1070,7 +1100,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                                 Text(
                                                   'مرفق',
                                                   style: TextStyle(
-                                                    fontSize: 9,
+                                                    fontSize:
+                                                        AppTypeSize.caption,
                                                     color: AppColors.primary,
                                                     fontWeight: FontWeight.w700,
                                                   ),
@@ -1091,7 +1122,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                       ),
                                       style: AppTypography.caption(
                                         color: AppColors.textSecondary,
-                                      ).copyWith(fontSize: 10),
+                                      ).copyWith(fontSize: AppTypeSize.caption),
                                     ),
                                     if (entry.dueDate != null) ...[
                                       const SizedBox(height: 3),
@@ -1105,9 +1136,12 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                           const SizedBox(width: 4),
                                           Text(
                                             'تاريخ الاستحقاق: ${entry.dueDate}',
-                                            style: AppTypography.caption(
-                                              color: AppColors.accentGold,
-                                            ).copyWith(fontSize: 10),
+                                            style:
+                                                AppTypography.caption(
+                                                  color: AppColors.accentGold,
+                                                ).copyWith(
+                                                  fontSize: AppTypeSize.caption,
+                                                ),
                                           ),
                                         ],
                                       ),
@@ -1124,8 +1158,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                   Text(
                                     '$entrySign${formatter.format(entry.amount)}',
                                     style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w900,
+                                      fontSize: AppTypeSize.body,
+                                      fontWeight: FontWeight.w700,
                                       color: entryColor,
                                       decoration: isReversed
                                           ? TextDecoration.lineThrough
@@ -1135,8 +1169,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                   Text(
                                     currSymbol,
                                     style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
+                                      fontSize: AppTypeSize.caption,
+                                      fontWeight: FontWeight.w700,
                                       color: entryColor,
                                     ),
                                   ),
@@ -1150,14 +1184,16 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                       ),
                                       decoration: BoxDecoration(
                                         color: AppColors.errorLight,
-                                        borderRadius: BorderRadius.circular(4),
+                                        borderRadius: BorderRadius.circular(
+                                          AppDecorations.radiusTiny,
+                                        ),
                                       ),
                                       child: Text(
                                         entry.syncStatus == 'blocked'
                                             ? 'تحتاج مراجعة بيانات العميل'
                                             : 'مرفوض',
                                         style: const TextStyle(
-                                          fontSize: 8,
+                                          fontSize: AppTypeSize.caption,
                                           color: AppColors.error,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -1173,7 +1209,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                         color: AppColors.textMuted.withValues(
                                           alpha: 0.15,
                                         ),
-                                        borderRadius: BorderRadius.circular(4),
+                                        borderRadius: BorderRadius.circular(
+                                          AppDecorations.radiusTiny,
+                                        ),
                                       ),
                                       child: const Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -1187,7 +1225,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                           Text(
                                             'محفوظة',
                                             style: TextStyle(
-                                              fontSize: 8,
+                                              fontSize: AppTypeSize.caption,
                                               color: AppColors.textMuted,
                                               fontWeight: FontWeight.bold,
                                             ),
@@ -1203,7 +1241,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                       ),
                                       decoration: BoxDecoration(
                                         color: AppColors.successLight,
-                                        borderRadius: BorderRadius.circular(4),
+                                        borderRadius: BorderRadius.circular(
+                                          AppDecorations.radiusTiny,
+                                        ),
                                       ),
                                       child: const Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -1217,7 +1257,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                           Text(
                                             'موثق',
                                             style: TextStyle(
-                                              fontSize: 8,
+                                              fontSize: AppTypeSize.caption,
                                               color: AppColors.success,
                                               fontWeight: FontWeight.bold,
                                             ),
@@ -1260,16 +1300,18 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
             color: AppColors.white.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
             border: Border.all(color: AppColors.white.withValues(alpha: 0.07)),
           ),
           child: Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(4),
+                padding: const EdgeInsets.all(AppSpace.xs),
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusSmall,
+                  ),
                 ),
                 child: Icon(icon, size: 13, color: color),
               ),
@@ -1282,8 +1324,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                       label,
                       style: const TextStyle(
                         color: AppColors.white70,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
+                        fontSize: AppTypeSize.caption,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -1291,8 +1333,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                       '${formatter.format(amount)} ${firstInfo.symbol}',
                       style: TextStyle(
                         color: AppColors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
+                        fontSize: AppTypeSize.caption,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
@@ -1314,7 +1356,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
               padding: const EdgeInsets.all(5),
               decoration: BoxDecoration(
                 color: AppColors.white.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
               ),
               child: const Icon(
                 Icons.account_balance_wallet_rounded,
@@ -1327,8 +1369,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
               '💱 ${firstInfo.name}',
               style: const TextStyle(
                 color: AppColors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
+                fontSize: AppTypeSize.detail,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const Spacer(),
@@ -1336,7 +1378,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
                 color: AppColors.white.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
               ),
               child: Text(
                 balances.length > 1
@@ -1344,8 +1386,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                     : 'حساب العميل',
                 style: const TextStyle(
                   color: AppColors.accentGold,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
+                  fontSize: AppTypeSize.caption,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -1361,8 +1403,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 formatter.format(first.value.abs()),
                 style: AppTypography.financialAmount(
                   color: AppColors.white,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w900,
+                  fontSize: AppTypeSize.heading,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(width: 6),
@@ -1370,7 +1412,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 firstInfo.symbol,
                 style: const TextStyle(
                   color: AppColors.white70,
-                  fontSize: 13,
+                  fontSize: AppTypeSize.detail,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -1379,8 +1421,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 first.value > 0 ? 'إجمالي ما لك (ديون)' : 'الرصيد الحالي',
                 style: const TextStyle(
                   color: AppColors.white70,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
+                  fontSize: AppTypeSize.caption,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -1395,8 +1437,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 '${formatter.format(entry.value.abs())} ${info.symbol}',
                 style: const TextStyle(
                   color: AppColors.white,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
+                  fontSize: AppTypeSize.subtitle,
+                  fontWeight: FontWeight.w700,
                 ),
               );
             }).toList(),
@@ -1425,8 +1467,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
             'الأرصدة معروضة منفصلة حسب العملة',
             style: const TextStyle(
               color: AppColors.white70,
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
+              fontSize: AppTypeSize.caption,
+              fontWeight: FontWeight.w700,
             ),
           ),
       ],
@@ -1444,7 +1486,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
           color: isSelected ? AppColors.primary : AppColors.white,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
           border: Border.all(
             color: isSelected ? AppColors.primary : AppColors.borderLight,
           ),
@@ -1452,8 +1494,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+            fontSize: AppTypeSize.caption,
+            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w700,
             color: isSelected ? AppColors.white : AppColors.textPrimary,
           ),
         ),
@@ -1564,7 +1606,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
               textAlign: TextAlign.right,
               style: const TextStyle(
                 color: AppColors.textPrimary,
-                fontSize: 13,
+                fontSize: AppTypeSize.detail,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -1574,8 +1616,8 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
             label,
             style: const TextStyle(
               color: AppColors.textSecondary,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontSize: AppTypeSize.caption,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],
@@ -1589,7 +1631,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: AppColors.backgroundLight,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           border: Border.all(color: AppColors.borderLight),
         ),
         child: const Row(
@@ -1598,7 +1640,10 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
             SizedBox(width: 8),
             Text(
               'لا يوجد مرفق لهذه العملية',
-              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: AppTypeSize.caption,
+              ),
             ),
           ],
         ),
@@ -1611,7 +1656,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
       return GestureDetector(
         onTap: () => _showImageViewer(context),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           child: Stack(
             alignment: Alignment.bottomCenter,
             children: [
@@ -1625,7 +1670,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: AppColors.white,
-                    fontSize: 11,
+                    fontSize: AppTypeSize.caption,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1640,7 +1685,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.backgroundLight,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
         border: Border.all(color: AppColors.borderLight),
       ),
       child: Row(
@@ -1649,7 +1694,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: AppColors.primary.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
             ),
             child: const Icon(
               Icons.insert_drive_file_outlined,
@@ -1664,7 +1709,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: AppColors.textPrimary,
-                fontSize: 12,
+                fontSize: AppTypeSize.caption,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -1719,7 +1764,10 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
           SizedBox(height: 6),
           Text(
             'تعذر عرض الصورة',
-            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
+            style: TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: AppTypeSize.caption,
+            ),
           ),
         ],
       ),
@@ -1732,14 +1780,16 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
       barrierColor: AppColors.black87,
       builder: (_) => Dialog(
         backgroundColor: AppColors.transparent,
-        insetPadding: const EdgeInsets.all(12),
+        insetPadding: const EdgeInsets.all(AppSpace.md),
         child: Stack(
           children: [
             InteractiveViewer(
               minScale: 0.8,
               maxScale: 4,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusMedium,
+                ),
                 child: _imageWidget(),
               ),
             ),
@@ -1805,7 +1855,9 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                   height: 4,
                   decoration: BoxDecoration(
                     color: AppColors.borderMedium,
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusLine,
+                    ),
                   ),
                 ),
               ),
@@ -1817,7 +1869,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                       'تفاصيل العملية',
                       style: AppTypography.titleMedium(
                         color: AppColors.textPrimary,
-                      ).copyWith(fontWeight: FontWeight.w800),
+                      ).copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
                   IconButton(
@@ -1830,10 +1882,12 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpace.lg),
                 decoration: BoxDecoration(
                   color: _accentColor.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusMedium,
+                  ),
                   border: Border.all(
                     color: _accentColor.withValues(alpha: 0.18),
                   ),
@@ -1844,8 +1898,8 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                       _typeLabel(),
                       style: TextStyle(
                         color: _accentColor,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
+                        fontSize: AppTypeSize.detail,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -1853,8 +1907,8 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                       '$amountSign${formatter.format(entry.amount)} $currencySymbol',
                       style: TextStyle(
                         color: _accentColor,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w900,
+                        fontSize: AppTypeSize.heading,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
@@ -1934,7 +1988,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                 'المرفق',
                 style: AppTypography.titleSmall(
                   color: AppColors.textPrimary,
-                ).copyWith(fontWeight: FontWeight.w800),
+                ).copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
               _buildAttachment(context),
@@ -1954,7 +2008,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1965,8 +2019,8 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
             label,
             style: TextStyle(
               color: color,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
+              fontSize: AppTypeSize.caption,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],

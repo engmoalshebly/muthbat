@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../auth/presentation/widgets/entry_visual_theme.dart';
 import '../widgets/welcome_illustration.dart';
 import 'package:flutter/material.dart';
@@ -75,7 +77,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
           color: AppColors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusLarge),
             side: const BorderSide(color: AppColors.choiceBorder),
           ),
           child: ListTile(
@@ -126,7 +128,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     const Text(
                       'مُثبَت',
                       style: TextStyle(
-                        fontSize: 23,
+                        fontSize: AppTypeSize.amount,
                         fontWeight: FontWeight.bold,
                         color: entryInk,
                       ),
@@ -152,7 +154,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                                   const Text(
                                     'كيف تحب تستخدم مُثبَت؟',
                                     style: TextStyle(
-                                      fontSize: 25,
+                                      fontSize: AppTypeSize.amount,
                                       fontWeight: FontWeight.bold,
                                       color: entryInk,
                                     ),
@@ -221,7 +223,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                                         slide.$2,
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(
-                                          fontSize: 27,
+                                          fontSize: AppTypeSize.headline,
                                           fontWeight: FontWeight.bold,
                                           color: entryInk,
                                         ),
@@ -231,7 +233,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                                         slide.$3,
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(
-                                          fontSize: 16,
+                                          fontSize: AppTypeSize.action,
                                           height: 1.7,
                                         ),
                                       ),
@@ -251,11 +253,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                       3,
                       (i) => AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
-                        margin: const EdgeInsets.all(4),
+                        margin: const EdgeInsets.all(AppSpace.xs),
                         width: i == _step ? 24 : 8,
                         height: 8,
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(
+                            AppDecorations.radiusSmall,
+                          ),
                           color: i == _step ? entryBlue : AppColors.borderLight,
                         ),
                       ),

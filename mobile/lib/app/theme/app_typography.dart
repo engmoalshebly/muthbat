@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
@@ -6,7 +7,7 @@ import 'app_colors.dart';
 class AppTypography {
   AppTypography._();
 
-  static const String fontFamily = 'ZaridSlab';
+  static const String fontFamily = 'Tajawal';
 
   // الخط العربي الأساسي المعتمد للعلامة والواجهات
   static String get arabicFontFamily => fontFamily;
@@ -17,7 +18,7 @@ class AppTypography {
   static TextStyle displayLarge({Color color = AppColors.textPrimary}) =>
       TextStyle(
         fontFamily: fontFamily,
-        fontSize: 32,
+        fontSize: AppTypeSize.display,
         fontWeight: FontWeight.w800,
         color: color,
         height: 1.25,
@@ -26,7 +27,7 @@ class AppTypography {
   static TextStyle displayMedium({Color color = AppColors.textPrimary}) =>
       TextStyle(
         fontFamily: fontFamily,
-        fontSize: 26,
+        fontSize: AppTypeSize.heading,
         fontWeight: FontWeight.w700,
         color: color,
         height: 1.3,
@@ -46,7 +47,7 @@ class AppTypography {
   static TextStyle titleLarge({Color color = AppColors.textPrimary}) =>
       TextStyle(
         fontFamily: fontFamily,
-        fontSize: 21,
+        fontSize: AppTypeSize.pageTitle,
         fontWeight: FontWeight.w700,
         color: color,
         height: 1.35,
@@ -55,8 +56,8 @@ class AppTypography {
   static TextStyle titleMedium({Color color = AppColors.textPrimary}) =>
       TextStyle(
         fontFamily: fontFamily,
-        fontSize: 17,
-        fontWeight: FontWeight.w600,
+        fontSize: AppTypeSize.subtitle,
+        fontWeight: FontWeight.w700,
         color: color,
         height: 1.4,
       );
@@ -64,8 +65,8 @@ class AppTypography {
   static TextStyle titleSmall({Color color = AppColors.textSecondary}) =>
       TextStyle(
         fontFamily: fontFamily,
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
+        fontSize: AppTypeSize.body,
+        fontWeight: FontWeight.w700,
         color: color,
         height: 1.4,
       );
@@ -74,7 +75,7 @@ class AppTypography {
   static TextStyle bodyLarge({Color color = AppColors.textPrimary}) =>
       TextStyle(
         fontFamily: fontFamily,
-        fontSize: 16,
+        fontSize: AppTypeSize.action,
         fontWeight: FontWeight.w500,
         color: color,
         height: 1.5,
@@ -83,16 +84,16 @@ class AppTypography {
   static TextStyle bodyMedium({Color color = AppColors.textSecondary}) =>
       TextStyle(
         fontFamily: fontFamily,
-        fontSize: 15,
-        fontWeight: FontWeight.w500,
+        fontSize: AppTypeSize.body,
+        fontWeight: FontWeight.w400,
         color: color,
         height: 1.5,
       );
 
   static TextStyle bodySmall({Color color = AppColors.textMuted}) => TextStyle(
     fontFamily: fontFamily,
-    fontSize: 13,
-    fontWeight: FontWeight.w500,
+    fontSize: AppTypeSize.detail,
+    fontWeight: FontWeight.w400,
     color: color,
     height: 1.4,
   );
@@ -110,7 +111,7 @@ class AppTypography {
     fontSize: fontSize,
     fontWeight: fontWeight,
     color: color,
-    letterSpacing: -0.5,
+    fontFeatures: const [FontFeature.tabularFigures()],
   );
 
   /// الكلمات الإنجليزية والوسوم (English Wordmark)
@@ -121,7 +122,7 @@ class AppTypography {
   }) => TextStyle(
     fontFamily: fontFamily,
     fontSize: fontSize,
-    fontWeight: FontWeight.w800,
+    fontWeight: FontWeight.w700,
     letterSpacing: letterSpacing,
     color: color,
   );
@@ -130,8 +131,8 @@ class AppTypography {
   static TextStyle tagline({Color color = AppColors.textSecondary}) =>
       TextStyle(
         fontFamily: fontFamily,
-        fontSize: 14,
-        fontWeight: FontWeight.w600,
+        fontSize: AppTypeSize.label,
+        fontWeight: FontWeight.w700,
         letterSpacing: 0.3,
         color: color,
       );

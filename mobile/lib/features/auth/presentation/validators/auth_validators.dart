@@ -80,9 +80,9 @@ class AuthValidators {
   }
 
   static String? passwordError(String value) {
-    if (value.isEmpty) return 'يرجى إدخال كلمة السر';
-    if (value.length < 8) return 'كلمة السر يجب ألا تقل عن 8 خانات';
-    if (value.length > 128) return 'كلمة السر يجب ألا تتجاوز 128 خانة';
+    if (value.isEmpty) return 'يرجى إدخال كلمة المرور';
+    if (value.length < 8) return 'كلمة المرور يجب ألا تقل عن 8 أحرف أو أرقام';
+    if (value.length > 128) return 'كلمة المرور يجب ألا تتجاوز 128 حرفاً';
     return null;
   }
 

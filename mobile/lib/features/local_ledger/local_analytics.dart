@@ -1,3 +1,6 @@
+import 'package:muthbat/shared/widgets/summary_card.dart';
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'local_ledger_store.dart';
 import '../../app/theme/app_icons.dart';
@@ -36,14 +39,7 @@ class LocalAnalytics extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.summarySurface,
-              border: Border.all(color: AppColors.summaryBorder),
-              borderRadius: BorderRadius.circular(16),
-            ),
+          SummaryCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -53,7 +49,9 @@ class LocalAnalytics extends StatelessWidget {
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
                         color: AppColors.surfaceLight,
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusSmall,
+                        ),
                       ),
                       child: const Icon(
                         AppIcons.wallet,
@@ -67,7 +65,7 @@ class LocalAnalytics extends StatelessWidget {
                         'إجمالي المستحق لك',
                         style: TextStyle(
                           color: AppColors.textWhite,
-                          fontSize: 13,
+                          fontSize: AppTypeSize.detail,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -79,8 +77,8 @@ class LocalAnalytics extends StatelessWidget {
                   '${LocalLedgerStore.money(receivables)} ${document['currency']}',
                   style: const TextStyle(
                     color: AppColors.textWhite,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
+                    fontSize: AppTypeSize.amount,
+                    fontWeight: FontWeight.w700,
                     height: 1.2,
                   ),
                 ),
@@ -102,7 +100,7 @@ class LocalAnalytics extends StatelessWidget {
                           '${(document['customers'] as List).length} عميل',
                           style: const TextStyle(
                             color: AppColors.textWhiteSecondary,
-                            fontSize: 12,
+                            fontSize: AppTypeSize.caption,
                           ),
                         ),
                       ],
@@ -120,7 +118,7 @@ class LocalAnalytics extends StatelessWidget {
                           '${entries.length} عملية مسجلة',
                           style: const TextStyle(
                             color: AppColors.textWhiteSecondary,
-                            fontSize: 12,
+                            fontSize: AppTypeSize.caption,
                           ),
                         ),
                       ],
@@ -136,14 +134,16 @@ class LocalAnalytics extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: AppColors.surfaceLight,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusSmall,
+                      ),
                     ),
                     child: Text(
                       'أرصدة للعملاء: ${LocalLedgerStore.money(credit)} ${document['currency']}',
                       style: const TextStyle(
                         color: AppColors.payable,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        fontSize: AppTypeSize.label,
                       ),
                     ),
                   ),

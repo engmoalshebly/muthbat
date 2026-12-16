@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -194,7 +196,9 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
                   height: 4,
                   decoration: BoxDecoration(
                     color: AppColors.borderMedium,
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusLine,
+                    ),
                   ),
                 ),
               ),
@@ -270,8 +274,8 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
                   ),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
+                    fontSize: AppTypeSize.amount,
+                    fontWeight: FontWeight.w700,
                     color: AppColors.accentGoldDark,
                   ),
                   decoration: InputDecoration(
@@ -281,7 +285,9 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
                     filled: true,
                     fillColor: AppColors.backgroundLight,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusMedium,
+                      ),
                       borderSide: const BorderSide(
                         color: AppColors.borderLight,
                       ),
@@ -308,7 +314,9 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: AppColors.backgroundLight,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
                   ),
                   child: Text(_outcome(_correctedMoney?.toDouble())),
                 ),
@@ -332,7 +340,9 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
                   filled: true,
                   fillColor: AppColors.backgroundLight,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                     borderSide: const BorderSide(color: AppColors.borderLight),
                   ),
                 ),
@@ -387,7 +397,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
           color: isSelected
               ? color.withValues(alpha: 0.08)
               : AppColors.backgroundLight,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           border: Border.all(
             color: isSelected ? color : AppColors.borderLight,
             width: isSelected ? 2 : 1,
@@ -396,7 +406,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(AppSpace.sm),
               decoration: BoxDecoration(
                 color: color.withValues(alpha: 0.15),
                 shape: BoxShape.circle,
@@ -412,7 +422,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
                     title,
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                      fontSize: AppTypeSize.detail,
                       color: isSelected ? color : AppColors.textPrimary,
                     ),
                   ),

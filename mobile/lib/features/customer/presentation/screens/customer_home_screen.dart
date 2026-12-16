@@ -1,6 +1,10 @@
+import 'package:muthbat/shared/widgets/account_components.dart';
+import 'package:muthbat/shared/widgets/legal_support_sheets.dart';
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../auth/presentation/delete_account_flow.dart';
 import '../../../auth/presentation/sign_out_flow.dart';
-import 'dart:ui' as ui;
+
 import '../../../notifications/notifications_screen.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
@@ -37,7 +41,7 @@ class CustomerHomeScreen extends ConsumerStatefulWidget {
 
 class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     with WidgetsBindingObserver {
-  final currencyFormatter = NumberFormat('#,##0.##');
+  final currencyFormatter = NumberFormat('#,##0.####');
   final Set<String> _busyActions = {};
   String _businessSearch = '';
   int _selectedTab = 0;
@@ -181,7 +185,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           decoration: const BoxDecoration(
             color: AppColors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(AppDecorations.radiusSheet),
+            ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -193,7 +199,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                   height: 4,
                   decoration: BoxDecoration(
                     color: AppColors.borderLight,
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusLine,
+                    ),
                   ),
                 ),
               ),
@@ -241,23 +249,27 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                       final isDebit = entry.direction == 'debit';
                       final isBusy = _busyActions.contains(entry.id);
                       return Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.all(AppSpace.md),
                         decoration: BoxDecoration(
                           color: AppColors.backgroundLight,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(
+                            AppDecorations.radiusMedium,
+                          ),
                           border: Border.all(color: AppColors.borderLight),
                         ),
                         child: Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.all(8),
+                              padding: const EdgeInsets.all(AppSpace.sm),
                               decoration: BoxDecoration(
                                 color:
                                     (isDebit
                                             ? AppColors.debtRed
                                             : AppColors.paymentGreen)
                                         .withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(
+                                  AppDecorations.radiusControl,
+                                ),
                               ),
                               child: Icon(
                                 isDebit ? AppIcons.debt : AppIcons.payment,
@@ -278,7 +290,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                                         : (isDebit ? 'قيد دين' : 'دفعة سداد'),
                                     style: AppTypography.titleSmall(
                                       color: AppColors.textPrimary,
-                                    ).copyWith(fontSize: 12),
+                                    ).copyWith(fontSize: AppTypeSize.caption),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -317,7 +329,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                                         ),
                                         child: const Text(
                                           'تفاصيل',
-                                          style: TextStyle(fontSize: 12),
+                                          style: TextStyle(
+                                            fontSize: AppTypeSize.caption,
+                                          ),
                                         ),
                                       ),
                                       TextButton(
@@ -331,7 +345,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                                         ),
                                         child: const Text(
                                           'اعتراض',
-                                          style: TextStyle(fontSize: 11),
+                                          style: TextStyle(
+                                            fontSize: AppTypeSize.caption,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -361,82 +377,18 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        toolbarHeight: 84,
+        toolbarHeight: 20 + MediaQuery.textScalerOf(context).scale(38),
         backgroundColor: AppColors.backgroundLight,
         foregroundColor: AppColors.textPrimary,
         elevation: 0,
         titleSpacing: 16,
-        title: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                WorkspaceSwitcherButton(
-                  currentKind: 'customer',
-                  name: userName,
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'أهلًا، $userName',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.titleSmall(
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        'حساباتك في مكان واحد',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.caption(
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!EnvConfig.phoneVerificationEnabled ||
-                    state.phoneLinkError != null)
-                  _headerMetaChip(
-                    icon: Icons.phone_android_outlined,
-                    label: state.phoneLinkError != null
-                        ? 'تعذر التحقق'
-                        : 'التحقق مؤجل',
-                    color: state.phoneLinkError != null
-                        ? AppColors.error
-                        : AppColors.warningStrong,
-                    onTap: () => _showAccountStatusDetails(state, null),
-                  ),
-                if (!EnvConfig.phoneVerificationEnabled ||
-                    state.phoneLinkError != null)
-                  const SizedBox(width: 5),
-                _headerMetaChip(
-                  icon: Icons.schedule_rounded,
-                  label: state.updatedAt == null
-                      ? 'لم يحدّث'
-                      : 'تحديث ${DateFormat('HH:mm').format(DateTime.parse(state.updatedAt!).toLocal())}',
-                  color: AppColors.textMuted,
-                  onTap: () => _showAccountStatusDetails(state, null),
-                ),
-              ],
-            ),
-          ],
-        ),
+        title: WorkspaceSwitcherButton(currentKind: 'customer', name: userName),
+
         actions: [
           const NotificationBell(workspace: 'customer'),
+          const SizedBox(width: 6),
           PopupMenuButton<String>(
+            style: accountActionStyle,
             tooltip: 'إعدادات الحساب',
             icon: const Icon(Icons.more_vert_rounded),
             onSelected: (value) {
@@ -473,10 +425,41 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               ),
             ],
           ),
+          const SizedBox(width: 10),
         ],
       ),
       body: Column(
         children: [
+          if (_selectedTab == 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  if (!EnvConfig.phoneVerificationEnabled ||
+                      state.phoneLinkError != null)
+                    _headerMetaChip(
+                      icon: Icons.phone_android_outlined,
+                      label: state.phoneLinkError != null
+                          ? 'تعذر التحقق'
+                          : 'التحقق مؤجل',
+                      color: state.phoneLinkError != null
+                          ? AppColors.error
+                          : AppColors.warningStrong,
+                      onTap: () => _showAccountStatusDetails(state, null),
+                    ),
+                  _headerMetaChip(
+                    icon: Icons.schedule_rounded,
+                    label: state.updatedAt == null
+                        ? 'لم يحدّث'
+                        : 'تحديث ${DateFormat('HH:mm').format(DateTime.parse(state.updatedAt!).toLocal())}',
+                    color: AppColors.textMuted,
+                    onTap: () => _showAccountStatusDetails(state, null),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () =>
@@ -494,7 +477,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           MuthbatNavItem(icon: Icons.home_rounded, label: 'الرئيسية'),
           MuthbatNavItem(icon: Icons.storefront_outlined, label: 'بقالاتي'),
           MuthbatNavItem(icon: Icons.receipt_long_outlined, label: 'القيود'),
-          MuthbatNavItem(icon: Icons.person_outline_rounded, label: 'حسابي'),
+          MuthbatNavItem(icon: Icons.settings_outlined, label: 'الإعدادات'),
         ],
       ),
     );
@@ -508,10 +491,10 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
   }) {
     return Material(
       color: color.withValues(alpha: .08),
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
           child: Row(
@@ -525,7 +508,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: color,
-                  fontSize: 9,
+                  fontSize: AppTypeSize.caption,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -652,6 +635,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
   }
 
   Widget _buildBody(CustomerHomeState state, AuthState authState) {
+    if (_selectedTab == 3)
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [_buildAccountSection(authState)],
+      );
     // 1. التحميل الأول
     if (state.isLoading &&
         state.summaries.isEmpty &&
@@ -665,7 +653,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     if (state.errorMessage != null && state.summaries.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(AppSpace.section),
         children: [
           const SizedBox(height: 20),
           const SizedBox(height: 60),
@@ -692,7 +680,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               backgroundColor: AppColors.primary,
               foregroundColor: AppColors.white,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusMedium,
+                ),
               ),
             ),
           ),
@@ -704,7 +694,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     if (!state.hasCustomerAccount) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(AppSpace.section),
         children: [
           const SizedBox(height: 20),
           const SizedBox(height: 60),
@@ -713,7 +703,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: AppColors.warningLight,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusMedium,
+                ),
                 border: Border.all(
                   color: AppColors.warning.withValues(alpha: 0.3),
                 ),
@@ -789,7 +781,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Material(
               color: AppColors.warningLight,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
               child: ListTile(
                 dense: true,
                 leading: const Icon(
@@ -841,8 +833,6 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 'العمليات مسجلة مباشرة، ويمكنك الاعتراض من تفاصيل أي عملية',
           ),
           _buildPendingEntriesSection(state),
-        ] else ...[
-          _buildAccountSection(authState),
         ],
       ],
     );
@@ -866,7 +856,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             height: 44,
             decoration: BoxDecoration(
               color: AppColors.primaryLight,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
             ),
             child: Icon(icon, color: AppColors.primary),
           ),
@@ -931,14 +921,14 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
   }) {
     return Material(
       color: AppColors.white,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         child: Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(AppSpace.md),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
             border: Border.all(color: AppColors.borderLight),
           ),
           child: Row(
@@ -990,7 +980,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 child: Text(
                   'حساباتك المرتبطة',
                   style: const TextStyle(
-                    fontSize: 15,
+                    fontSize: AppTypeSize.body,
                     fontWeight: FontWeight.w700,
                     color: AppColors.textPrimary,
                   ),
@@ -1052,7 +1042,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: AppColors.white,
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusMedium,
+                ),
                 border: Border.all(color: AppColors.borderLight),
               ),
               child: Column(
@@ -1069,7 +1061,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                                       ? AppColors.debtRed
                                       : AppColors.paymentGreen)
                                   .withValues(alpha: .1),
-                          borderRadius: BorderRadius.circular(13),
+                          borderRadius: BorderRadius.circular(
+                            AppDecorations.radiusControl,
+                          ),
                         ),
                         child: Icon(
                           entry.direction == 'debit'
@@ -1163,54 +1157,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       child: Column(
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: AppColors.borderLight),
-            ),
-            child: Column(
-              children: [
-                CircleAvatar(
-                  radius: 30,
-                  backgroundColor: AppColors.primaryLight,
-                  child: const Icon(
-                    Icons.person_rounded,
-                    color: AppColors.primary,
-                    size: 30,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'حساب عميل',
-                  style: TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  name,
-                  style: AppTypography.titleMedium(
-                    color: AppColors.textPrimary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                if (phone.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    phone,
-                    textDirection: ui.TextDirection.ltr,
-                    style: AppTypography.bodySmall(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ],
-            ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text('الإعدادات', style: AppTypography.titleLarge()),
           ),
+          const SizedBox(height: 12),
+          AccountIdentity(title: name, role: 'حساب العميل', phone: phone),
           const SizedBox(height: 14),
           _accountAction(
             icon: Icons.forum_outlined,
@@ -1248,6 +1200,18 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             onTap: () => Navigator.pushNamed(context, AppRoutes.resetPassword),
           ),
           _accountAction(
+            icon: Icons.support_agent_rounded,
+            title: 'التواصل مع الدعم',
+            subtitle: 'المساعدة الفنية والاستفسارات',
+            onTap: () => openSupportSheet(context),
+          ),
+          _accountAction(
+            icon: Icons.privacy_tip_outlined,
+            title: 'سياسة الخصوصية وشروط الاستخدام',
+            subtitle: 'حماية البيانات وضوابط استخدام المنصة',
+            onTap: () => openLegalAndPrivacySheet(context),
+          ),
+          _accountAction(
             icon: Icons.logout_rounded,
             title: 'تسجيل الخروج',
             subtitle: 'الخروج من الحساب الحالي',
@@ -1272,31 +1236,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     required String subtitle,
     required VoidCallback onTap,
     bool destructive = false,
-  }) => Container(
-    margin: const EdgeInsets.only(bottom: 10),
-    decoration: BoxDecoration(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: AppColors.borderLight),
-    ),
-    child: ListTile(
-      onTap: onTap,
-      leading: Icon(
-        icon,
-        color: destructive ? AppColors.error : AppColors.primary,
-      ),
-      title: Text(
-        title,
-        style: AppTypography.titleSmall(
-          color: destructive ? AppColors.error : AppColors.textPrimary,
-        ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: AppTypography.caption(color: AppColors.textSecondary),
-      ),
-      trailing: const Icon(Icons.chevron_left_rounded),
-    ),
+  }) => AccountOption(
+    icon: icon,
+    title: title,
+    subtitle: subtitle,
+    onTap: onTap,
+    destructive: destructive,
   );
 
   Widget _emptyPanel(IconData icon, String title, String subtitle) => Container(
@@ -1304,7 +1249,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     padding: const EdgeInsets.all(22),
     decoration: BoxDecoration(
       color: AppColors.white,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
       border: Border.all(color: AppColors.borderLight),
     ),
     child: Column(
@@ -1342,10 +1287,10 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             final isBusy = _busyActions.contains(request.id);
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(AppSpace.lg),
               decoration: BoxDecoration(
                 color: AppColors.accentGold.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
                 border: Border.all(
                   color: AppColors.accentGold.withValues(alpha: 0.3),
                 ),
@@ -1358,7 +1303,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: AppColors.accentGold,
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(
+                            AppDecorations.radiusControl,
+                          ),
                         ),
                         child: const Icon(
                           AppIcons.notifications,
@@ -1402,7 +1349,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                             backgroundColor: AppColors.paymentGreen,
                             foregroundColor: AppColors.white,
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusControl,
+                              ),
                             ),
                           ),
                         ),
@@ -1419,7 +1368,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                             foregroundColor: AppColors.debtRed,
                             side: const BorderSide(color: AppColors.debtRed),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusControl,
+                              ),
                             ),
                           ),
                         ),
@@ -1480,12 +1431,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           ),
         if (state.summaries.isNotEmpty && visible.isEmpty)
           const Padding(
-            padding: EdgeInsets.all(20),
+            padding: EdgeInsets.all(AppSpace.xl),
             child: Text('لا توجد بقالة مطابقة للبحث'),
           ),
         if (state.summaries.isEmpty)
           Padding(
-            padding: const EdgeInsets.all(32),
+            padding: const EdgeInsets.all(AppSpace.section),
             child: Column(
               children: [
                 Icon(
@@ -1549,7 +1500,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     );
     return Material(
       color: AppColors.white,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: openLedger,
@@ -1564,7 +1515,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                     padding: const EdgeInsets.all(9),
                     decoration: BoxDecoration(
                       color: AppColors.primaryContainer,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
                     ),
                     child: const Icon(
                       AppIcons.store,
@@ -1582,7 +1535,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 15,
+                            fontSize: AppTypeSize.body,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textPrimary,
                           ),
@@ -1591,7 +1544,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                         Text(
                           _relativeTime(summary.lastEntryAt),
                           style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: AppTypeSize.caption,
                             color: AppColors.textSecondary,
                           ),
                         ),
@@ -1612,7 +1565,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                             maxLines: 1,
                             textAlign: TextAlign.end,
                             style: TextStyle(
-                              fontSize: 16,
+                              fontSize: AppTypeSize.action,
                               fontWeight: FontWeight.w700,
                               color: balanceColor,
                               fontFeatures: const [
@@ -1629,7 +1582,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                               ? 'عليك'
                               : 'لك',
                           style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: AppTypeSize.caption,
                             color: AppColors.textSecondary,
                           ),
                         ),

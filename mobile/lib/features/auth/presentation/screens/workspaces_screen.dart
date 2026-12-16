@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
@@ -93,7 +95,7 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
     child: Material(
       color: AppColors.white,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
         side: const BorderSide(color: AppColors.borderLight),
       ),
       child: ListTile(
@@ -113,11 +115,14 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(title: const Text('مساحاتي')),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(AppSpace.xl),
         children: [
           const Text(
             'اختر المساحة التي تريد فتحها',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              fontSize: AppTypeSize.title,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           const SizedBox(height: 8),
           const Text('تنقّل بين دفاترك وحسابك دون تسجيل خروج.'),
@@ -133,7 +138,10 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
           const SizedBox(height: 24),
           const Text(
             'دفاتر هذا الجهاز',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              fontSize: AppTypeSize.action,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           const SizedBox(height: 12),
           if (notebooks == null && error == null)
@@ -159,7 +167,10 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
           const SizedBox(height: 20),
           const Text(
             'حسابي',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              fontSize: AppTypeSize.action,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           Align(
             alignment: AlignmentDirectional.centerEnd,

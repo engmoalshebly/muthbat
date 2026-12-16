@@ -5,7 +5,7 @@
 export const config = Object.freeze({
   supabaseUrl: "https://voiquyauuitfqwgssmek.supabase.co",
   publishableKey: "sb_publishable_H2HBXVjlHQyMvv1U1-rPcw_nuWNTJfa",
-  // Shown to people who cannot sign in (forgotten password, lost number).
-  // Leave empty to hide that section; set to an email address to show it.
-  supportEmail: "",
+  // Centralized support email for the web portal (shown to people who
+  // cannot sign in, and used across Privacy & Terms pages).
+  supportEmail: "support@muthbat.app",
 });

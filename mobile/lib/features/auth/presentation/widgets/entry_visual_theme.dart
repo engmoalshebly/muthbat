@@ -1,4 +1,3 @@
-import '../../../../app/theme/app_typography.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 
@@ -22,22 +21,9 @@ class EntryVisualTheme extends StatelessWidget {
           displayColor: entryInk,
         ),
         filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            backgroundColor: entryBlue,
-            foregroundColor: AppColors.white,
-            minimumSize: const Size.fromHeight(50),
-            textStyle: const TextStyle(
-              fontFamily: AppTypography.fontFamily,
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+          style: base.filledButtonTheme.style?.copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size.fromHeight(50)),
           ),
-        ),
-        textButtonTheme: TextButtonThemeData(
-          style: TextButton.styleFrom(foregroundColor: entryBlue),
         ),
         segmentedButtonTheme: SegmentedButtonThemeData(
           style: ButtonStyle(

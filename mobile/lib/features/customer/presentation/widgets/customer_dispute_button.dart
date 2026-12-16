@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -221,14 +223,16 @@ class _DisputeDialogState extends State<_DisputeDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     backgroundColor: AppColors.white,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppDecorations.radiusLarge),
+    ),
     title: Row(
       children: [
         Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: AppColors.primaryContainer,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           ),
           child: const Icon(
             Icons.edit_note_rounded,
@@ -258,7 +262,9 @@ class _DisputeDialogState extends State<_DisputeDialog> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: AppColors.backgroundLight,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusMedium,
+                  ),
                   border: Border.all(color: AppColors.borderLight),
                 ),
                 child: Column(
@@ -283,7 +289,7 @@ class _DisputeDialogState extends State<_DisputeDialog> {
               'سنطلب من التاجر مراجعة هذه العملية. يبقى المبلغ كما هو حتى يوافق على تغييره.',
               style: TextStyle(
                 height: 1.7,
-                fontSize: 13,
+                fontSize: AppTypeSize.detail,
                 color: AppColors.textSecondary,
               ),
             ),
@@ -297,7 +303,9 @@ class _DisputeDialogState extends State<_DisputeDialog> {
                   filled: true,
                   fillColor: AppColors.backgroundLight,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                   ),
                 ),
                 items: _reasons.entries
@@ -328,7 +336,9 @@ class _DisputeDialogState extends State<_DisputeDialog> {
                   filled: true,
                   fillColor: AppColors.backgroundLight,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                   ),
                 ),
                 validator: (value) => (value ?? '').trim().isEmpty
@@ -355,7 +365,7 @@ class _DisputeDialogState extends State<_DisputeDialog> {
         style: FilledButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           ),
         ),
         onPressed: () {

@@ -31,14 +31,18 @@ void main() {
       });
       await tester.pumpWidget(const ProviderScope(child: MuthbatApp()));
 
-      // Real SQLite work must run outside Flutter's fake timer clock.
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      });
-      await tester.pump(const Duration(seconds: 1));
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      });
+      // Let each asynchronous boot step (including SQLite) run on the real
+      // event loop before advancing Flutter's clock for route transitions.
+      for (var attempt = 0; attempt < 100; attempt++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        if (find.byType(LocalLedgerScreen).evaluate().isNotEmpty &&
+            !tester.binding.hasScheduledFrame)
+          break;
+      }
+      expect(find.byType(LocalLedgerScreen), findsOneWidget);
       await tester.pumpAndSettle();
       expect(find.byType(LocalLedgerScreen), findsOneWidget);
       expect(tester.takeException(), isNull);

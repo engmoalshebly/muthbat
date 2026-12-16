@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -268,7 +270,10 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                     failedDecision
                         ? 'القرار لم يُعتمد. افتح مراجعة الإرسال لمعرفة السبب وإعادة المحاولة.'
                         : 'سيُرسل تلقائيًا. لم تُعتمد النتيجة بعد؛ لا تحتاج إلى اتخاذ القرار مرة أخرى.',
-                    style: const TextStyle(fontSize: 12, height: 1.6),
+                    style: const TextStyle(
+                      fontSize: AppTypeSize.caption,
+                      height: 1.6,
+                    ),
                   ),
                   if (failedDecision)
                     TextButton(
@@ -285,7 +290,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
             TextButton(onPressed: _loadMessages, child: Text(_localError!)),
           // 1. بطاقة تفاصيل القيد والنزاع المثبتة في الأعلى
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpace.lg),
             decoration: const BoxDecoration(
               color: AppColors.white,
               border: Border(bottom: BorderSide(color: AppColors.borderLight)),
@@ -304,7 +309,9 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                           padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(
                             color: AppColors.debtRed.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusSmall,
+                            ),
                           ),
                           child: const Icon(
                             Icons.warning_amber_rounded,
@@ -317,7 +324,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                           _dispute.reasonLocalized,
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
-                            fontSize: 13,
+                            fontSize: AppTypeSize.detail,
                             color: AppColors.textPrimary,
                           ),
                         ),
@@ -330,14 +337,16 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                       ),
                       decoration: BoxDecoration(
                         color: statusColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
                       ),
                       child: Text(
                         _resolutionPending
                             ? (failedDecision ? 'تحتاج مراجعة' : 'قرار محفوظ')
                             : _dispute.statusLocalized,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: AppTypeSize.caption,
                           fontWeight: FontWeight.bold,
                           color: statusColor,
                         ),
@@ -362,7 +371,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                       Text(
                         'المبلغ الأصلي: ${currencyFormatter.format(_dispute.entryAmount)} ${_dispute.currencyCode ?? ref.read(merchantControllerProvider).currency}',
                         style: const TextStyle(
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: AppColors.primary,
                         ),
                       ),
@@ -382,7 +391,9 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: statusColor.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
                       border: Border.all(
                         color: statusColor.withValues(alpha: 0.2),
                       ),
@@ -393,7 +404,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                         Text(
                           'قرار المعالجة (${_dispute.statusLocalized}):',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: AppTypeSize.caption,
                             fontWeight: FontWeight.bold,
                             color: statusColor,
                           ),
@@ -448,7 +459,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                   )
                 : ListView.builder(
                     controller: _scrollController,
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(AppSpace.lg),
                     itemCount: _messages.length,
                     itemBuilder: (context, index) {
                       final msg = _messages[index];
@@ -494,7 +505,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                                 Text(
                                   msg.senderName!,
                                   style: TextStyle(
-                                    fontSize: 11,
+                                    fontSize: AppTypeSize.caption,
                                     fontWeight: FontWeight.bold,
                                     color: AppColors.accentGoldDark,
                                   ),
@@ -507,7 +518,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                                   color: isMine
                                       ? AppColors.white
                                       : AppColors.textPrimary,
-                                  fontSize: 14,
+                                  fontSize: AppTypeSize.label,
                                 ),
                               ),
                               const SizedBox(height: 4),
@@ -519,7 +530,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                                   color: isMine
                                       ? AppColors.white60
                                       : AppColors.textSecondary,
-                                  fontSize: 10,
+                                  fontSize: AppTypeSize.caption,
                                 ),
                               ),
                             ],
@@ -561,7 +572,9 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                             vertical: 12,
                           ),
                           border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(24),
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusLarge,
+                            ),
                             borderSide: BorderSide.none,
                           ),
                         ),

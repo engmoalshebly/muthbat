@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_decorations.dart';
@@ -46,64 +47,81 @@ class MuthbatBottomNav extends StatelessWidget {
           ),
           child: Directionality(
             textDirection: TextDirection.rtl,
-            child: Row(
-              children: List.generate(items.length, (index) {
-                final item = items[index];
-                final selected = index == currentIndex;
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final labelSize = MediaQuery.textScalerOf(
+                  context,
+                ).scale(AppTypeSize.caption);
+                final columns =
+                    constraints.maxWidth / items.length < labelSize * 4.4
+                    ? 2
+                    : items.length;
+                return Wrap(
+                  runSpacing: 4,
+                  children: List.generate(items.length, (index) {
+                    final item = items[index];
+                    final selected = index == currentIndex;
 
-                return Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: selected,
-                    label: item.label,
-                    child: InkWell(
-                      onTap: () => onTap(index),
-                      borderRadius: AppDecorations.roundedMedium,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOut,
-                        height: 50,
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? AppColors.primaryContainer
-                              : AppColors.transparent,
+                    return SizedBox(
+                      width: constraints.maxWidth / columns,
+                      child: Semantics(
+                        button: true,
+                        selected: selected,
+                        label: item.label,
+                        child: InkWell(
+                          onTap: () => onTap(index),
                           borderRadius: AppDecorations.roundedMedium,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              item.icon,
-                              size: 21,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOut,
+                            constraints: const BoxConstraints(minHeight: 50),
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            decoration: BoxDecoration(
                               color: selected
-                                  ? AppColors.primary
-                                  : AppColors.navInactive,
+                                  ? AppColors.primaryContainer
+                                  : AppColors.transparent,
+                              borderRadius: AppDecorations.roundedMedium,
                             ),
-                            const SizedBox(height: 3),
-                            Text(
-                              item.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  AppTypography.bodySmall(
-                                    color: selected
-                                        ? AppColors.primary
-                                        : AppColors.navInactive,
-                                  ).copyWith(
-                                    fontSize: 10.5,
-                                    fontWeight: selected
-                                        ? FontWeight.w800
-                                        : FontWeight.w500,
-                                  ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  item.icon,
+                                  size: 21,
+                                  color: selected
+                                      ? AppColors.primary
+                                      : AppColors.navInactive,
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  item.label,
+                                  semanticsLabel: '',
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style:
+                                      AppTypography.bodySmall(
+                                        color: selected
+                                            ? AppColors.primary
+                                            : AppColors.navInactive,
+                                      ).copyWith(
+                                        fontSize: AppTypeSize.caption,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w400,
+                                      ),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                    );
+                  }),
                 );
-              }),
+              },
             ),
           ),
         ),

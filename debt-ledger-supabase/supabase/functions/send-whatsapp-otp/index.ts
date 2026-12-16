@@ -13,14 +13,17 @@ import {
   requestAddress,
 } from "../_shared/rate-limit.ts";
 import { serviceClient } from "../_shared/supabase.ts";
-import { sendOpenWaText } from "../_shared/openwa.ts";
+import {
+  deliverOtpWithFailover,
+  resolveOtpProviders,
+} from "../_shared/otp-provider.ts";
 
 interface SendOtpRequest {
   phone: string;
   appName?: string;
 }
 
-/** Creates an OTP server-side and delivers it through the private OpenWA gateway. */
+/** Creates an OTP server-side and delivers it via Meta Cloud API (primary) and/or OpenWA. */
 Deno.serve(async (request: Request) => {
   const preflight = optionsResponse(request);
   if (preflight) return preflight;
@@ -64,10 +67,8 @@ Deno.serve(async (request: Request) => {
       );
     }
 
-    const configuredBaseUrl = Deno.env.get("OPENWA_BASE_URL");
-    const sessionId = Deno.env.get("OPENWA_SESSION_ID");
-    const apiKey = Deno.env.get("OPENWA_API_KEY");
-    if (!configuredBaseUrl || !sessionId || !apiKey) {
+    const providers = resolveOtpProviders();
+    if (providers.length === 0) {
       return errorResponse(
         request,
         503,
@@ -119,69 +120,41 @@ Deno.serve(async (request: Request) => {
         p_challenge_id: challenge.challenge_id,
       });
     };
-    // Supabase local runs inside Docker, while OpenWA runs on the host.
-    const baseUrl = configuredBaseUrl.replace(
-      /127\.0\.0\.1|localhost/,
-      "host.docker.internal",
-    );
     const appName = typeof input.appName === "string" && input.appName.trim()
       ? input.appName.trim().slice(0, 80)
       : "Muthbat";
-    let delivery: Response;
-    try {
-      delivery = await sendOpenWaText({
-        baseUrl,
-        sessionId,
-        apiKey,
-        phone,
-        text:
-          `رمز التحقق في ${appName}: ${challenge.code}\nلا تشارك هذا الرمز مع أي شخص. صالح لمدة 5 دقائق.`,
-      });
-    } catch (error) {
-      await revokeChallenge().catch(() => undefined);
-      console.error("OpenWA OTP gateway unreachable", {
+
+    const result = await deliverOtpWithFailover({
+      providers,
+      phone,
+      code: String(challenge.code),
+      appName,
+    });
+
+    if (result.failures.length > 0) {
+      console.error("WhatsApp OTP provider failure", {
+        delivered: result.delivered,
+        deliveredBy: result.provider ?? null,
         phoneLast4: phone.slice(-4),
-        error: error instanceof Error ? error.message : "unknown_error",
+        failures: result.failures.map((f) => ({
+          provider: f.provider,
+          status: f.status,
+          category: f.category,
+        })),
       });
-      return errorResponse(
-        request,
-        503,
-        "otp_delivery_unavailable",
-        "OTP delivery is currently unavailable.",
-      );
     }
 
-    if (!delivery.ok) {
-      // OpenWA uses 400 both for invalid payloads and inactive sessions.
-      // Log only a bounded error category; never log the OTP, response body,
-      // provider credentials, or the full recipient number.
-      let providerError = "unknown";
-      try {
-        const payload = await delivery.json();
-        const message = Array.isArray(payload?.message)
-          ? payload.message.join(" ")
-          : typeof payload?.message === "string" ? payload.message : "";
-        if (/session.*(not active|not started)|start the session/i.test(message)) {
-          providerError = "session_inactive";
-        } else if (/chatId|text|validation|must be/i.test(message)) {
-          providerError = "invalid_request";
-        } else if (delivery.status === 400) {
-          providerError = "bad_request";
-        }
-      } catch {
-        // The response may be empty or non-JSON.
-      }
+    if (!result.delivered) {
       await revokeChallenge().catch(() => undefined);
-      console.error("OpenWA OTP delivery failed", {
-        status: delivery.status,
-        providerError,
-        phoneLast4: phone.slice(-4),
-      });
+      const allUnreachable = result.failures.length > 0 &&
+        result.failures.every((f) => f.networkError);
       return errorResponse(
         request,
-        502,
-        "otp_delivery_failed",
-        "OTP delivery failed. Please try again later.",
+        allUnreachable ? 503 : 502,
+        allUnreachable ? "otp_delivery_unavailable" : "otp_delivery_failed",
+        allUnreachable
+          ? "OTP delivery is currently unavailable."
+          : "OTP delivery failed. Please try again later.",
       );
     }
 

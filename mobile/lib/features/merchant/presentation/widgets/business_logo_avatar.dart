@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -27,7 +29,7 @@ class BusinessLogoAvatar extends StatelessWidget {
         style: TextStyle(
           color: AppColors.primary,
           fontSize: size * .4,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -37,14 +39,14 @@ class BusinessLogoAvatar extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        padding: const EdgeInsets.all(4),
+        padding: const EdgeInsets.all(AppSpace.xs),
         decoration: BoxDecoration(
           color: AppColors.white,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           border: Border.all(color: AppColors.borderLight),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           child: preview != null
               ? Image.memory(
                   preview!,

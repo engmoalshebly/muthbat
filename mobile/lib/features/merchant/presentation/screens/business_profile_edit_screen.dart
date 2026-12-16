@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
@@ -183,13 +185,13 @@ class _BusinessProfileEditScreenState
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(AppSpace.xl),
           children: [
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 gradient: AppColors.cardGradient,
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: BorderRadius.circular(AppDecorations.radiusLarge),
               ),
               child: Row(
                 children: [
@@ -208,8 +210,8 @@ class _BusinessProfileEditScreenState
                           'هوية منشأتك',
                           style: TextStyle(
                             color: AppColors.white,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w900,
+                            fontSize: AppTypeSize.subtitle,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                         SizedBox(height: 4),
@@ -217,7 +219,7 @@ class _BusinessProfileEditScreenState
                           'تظهر هذه البيانات في كشوف الحساب وملفات PDF.',
                           style: TextStyle(
                             color: AppColors.white70,
-                            fontSize: 12,
+                            fontSize: AppTypeSize.caption,
                           ),
                         ),
                       ],
@@ -339,7 +341,7 @@ class _BusinessProfileEditScreenState
       title,
       style: AppTypography.titleSmall(
         color: AppColors.textPrimary,
-      ).copyWith(fontWeight: FontWeight.w800),
+      ).copyWith(fontWeight: FontWeight.w700),
     ),
   );
 
@@ -348,9 +350,11 @@ class _BusinessProfileEditScreenState
     prefixIcon: Icon(icon, size: 20),
     filled: true,
     fillColor: AppColors.white,
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+    ),
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
       borderSide: const BorderSide(color: AppColors.borderLight),
     ),
   );
