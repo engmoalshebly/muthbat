@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/security/cloud_session.dart';
@@ -255,14 +257,14 @@ class StatementPreviewScreen extends StatelessWidget {
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(AppSpace.xl),
         child: Column(
           children: [
             // بطاقة شهادة كشف الحساب الرسمية
             Container(
               decoration: BoxDecoration(
                 color: AppColors.white,
-                borderRadius: BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(AppDecorations.radiusLarge),
                 border: Border.all(
                   color: AppColors.accentGold.withValues(alpha: 0.5),
                   width: 1.5,
@@ -300,7 +302,9 @@ class StatementPreviewScreen extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: AppColors.accentGold.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusControl,
+                            ),
                             border: Border.all(
                               color: AppColors.accentGold.withValues(
                                 alpha: 0.4,
@@ -321,7 +325,7 @@ class StatementPreviewScreen extends StatelessWidget {
                                     : 'موثق رسمياً',
                                 style: const TextStyle(
                                   color: AppColors.accentGold,
-                                  fontSize: 11,
+                                  fontSize: AppTypeSize.caption,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -333,7 +337,7 @@ class StatementPreviewScreen extends StatelessWidget {
                   ),
 
                   Padding(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(AppSpace.xl),
                     child: Column(
                       children: [
                         // اسم العميل والفترة
@@ -356,10 +360,12 @@ class StatementPreviewScreen extends StatelessWidget {
                         if (isLocalPending)
                           Container(
                             width: double.infinity,
-                            padding: const EdgeInsets.all(12),
+                            padding: const EdgeInsets.all(AppSpace.md),
                             decoration: BoxDecoration(
                               color: AppColors.warning.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusControl,
+                              ),
                             ),
                             child: const Text(
                               'الكشف جاهز من بيانات الجهاز. تعمل مزامنة النسخة الموثقة في الخلفية.',
@@ -377,7 +383,9 @@ class StatementPreviewScreen extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.accentGoldContainer,
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusMedium,
+                              ),
                               border: Border.all(
                                 color: AppColors.accentGold.withValues(
                                   alpha: 0.4,
@@ -401,8 +409,8 @@ class StatementPreviewScreen extends StatelessWidget {
                                       statement.verificationCode,
                                       style: const TextStyle(
                                         fontFamily: 'monospace',
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w900,
+                                        fontSize: AppTypeSize.action,
+                                        fontWeight: FontWeight.w700,
                                         letterSpacing: 1.5,
                                         color: AppColors.primaryDark,
                                       ),
@@ -435,10 +443,12 @@ class StatementPreviewScreen extends StatelessWidget {
 
                         // شبكة الملخص المالي
                         Container(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.all(AppSpace.lg),
                           decoration: BoxDecoration(
                             color: AppColors.backgroundLight,
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusMedium,
+                            ),
                             border: Border.all(color: AppColors.borderLight),
                           ),
                           child: Column(
@@ -501,16 +511,18 @@ class StatementPreviewScreen extends StatelessWidget {
                           const SizedBox(height: 4),
                           Container(
                             width: double.infinity,
-                            padding: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.all(AppSpace.sm),
                             decoration: BoxDecoration(
                               color: AppColors.backgroundLight,
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusSmall,
+                              ),
                             ),
                             child: Text(
                               statement.snapshotSha256Hex!,
                               style: const TextStyle(
                                 fontFamily: 'monospace',
-                                fontSize: 9,
+                                fontSize: AppTypeSize.caption,
                                 color: AppColors.textSecondary,
                               ),
                               maxLines: 2,
@@ -633,7 +645,7 @@ ${isLocalPending ? 'الحالة: نسخة من بيانات الجهاز' : 'ر
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(title: const Text('كشف كل العملات')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppSpace.lg),
         children: [
           Text(
             customer.localDisplayName,
@@ -651,7 +663,7 @@ ${isLocalPending ? 'الحالة: نسخة من بيانات الجهاز' : 'ر
           for (final item in statement.combinedStatements) ...[
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpace.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -724,7 +736,7 @@ ${isLocalPending ? 'الحالة: نسخة من بيانات الجهاز' : 'ر
           '${formatter.format(amount)} $symbol',
           style: TextStyle(
             fontSize: isBold ? 16 : 13,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             color: color,
           ),
         ),

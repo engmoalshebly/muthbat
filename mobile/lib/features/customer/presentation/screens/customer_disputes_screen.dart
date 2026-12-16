@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -185,10 +187,10 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
 
   Widget _panel({required Widget child, Color? color}) => Container(
     margin: const EdgeInsets.only(bottom: 10),
-    padding: const EdgeInsets.all(12),
+    padding: const EdgeInsets.all(AppSpace.md),
     decoration: BoxDecoration(
       color: color ?? AppColors.white,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
       border: Border.all(color: AppColors.borderLight),
     ),
     child: child,
@@ -200,13 +202,13 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
         color: color.withValues(alpha: .09),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
       ),
       child: Text(
         simpleCustomerDisputeStatus(status),
         style: TextStyle(
           color: color,
-          fontSize: 11,
+          fontSize: AppTypeSize.caption,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -223,7 +225,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
           child: Text(
             title,
             style: const TextStyle(
-              fontSize: 13,
+              fontSize: AppTypeSize.detail,
               fontWeight: FontWeight.w700,
               color: AppColors.textPrimary,
             ),
@@ -266,14 +268,14 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
               style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 color: AppColors.primaryDark,
-                fontSize: 11,
+                fontSize: AppTypeSize.caption,
               ),
             ),
             const SizedBox(height: 3),
             Text(
               message['message']?.toString() ?? '',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: AppTypeSize.detail,
                 height: 1.5,
                 color: fromCustomer ? AppColors.textPrimary : AppColors.white,
               ),
@@ -282,7 +284,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
             Text(
               _date(message['created_at']),
               style: TextStyle(
-                fontSize: 10,
+                fontSize: AppTypeSize.caption,
                 color: fromCustomer
                     ? AppColors.textSecondary
                     : AppColors.white70,
@@ -331,7 +333,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                 ? 'لم نتمكن من الإرسال. اضغط «إرسال مرة أخرى».'
                 : 'طلبك محفوظ. سنرسله عند توفر الإنترنت.',
             style: TextStyle(
-              fontSize: 12,
+              fontSize: AppTypeSize.caption,
               height: 1.6,
               color: failed ? AppColors.error : AppColors.textSecondary,
             ),
@@ -388,7 +390,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                         Text(
                           entry['description']?.toString() ?? 'عملية مسجلة',
                           style: const TextStyle(
-                            fontSize: 14,
+                            fontSize: AppTypeSize.label,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -407,7 +409,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                     child: Text(
                       '${entry['amount'] ?? '—'} $currency',
                       style: const TextStyle(
-                        fontSize: 17,
+                        fontSize: AppTypeSize.subtitle,
                         fontWeight: FontWeight.w700,
                         color: AppColors.primaryDark,
                       ),
@@ -420,12 +422,18 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
               const Divider(height: 20),
               const Text(
                 'طلبك',
-                style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                style: TextStyle(
+                  fontSize: AppTypeSize.caption,
+                  color: AppColors.textMuted,
+                ),
               ),
               const SizedBox(height: 3),
               Text(
                 dispute['description']?.toString() ?? '',
-                style: const TextStyle(fontSize: 13, height: 1.5),
+                style: const TextStyle(
+                  fontSize: AppTypeSize.detail,
+                  height: 1.5,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -522,7 +530,10 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                     maxLines: 3,
                     maxLength: 4000,
                     enabled: enabled,
-                    style: const TextStyle(fontSize: 13, height: 1.5),
+                    style: const TextStyle(
+                      fontSize: AppTypeSize.detail,
+                      height: 1.5,
+                    ),
                     decoration: InputDecoration(
                       hintText: 'اكتب ردك للتاجر…',
                       counterText: '',
@@ -534,7 +545,9 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                       filled: true,
                       fillColor: AppColors.backgroundLight,
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
                         borderSide: const BorderSide(
                           color: AppColors.borderLight,
                         ),
@@ -562,7 +575,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
     padding: const EdgeInsets.all(7),
     decoration: BoxDecoration(
       color: AppColors.primaryContainer,
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
     ),
     child: Icon(icon, color: AppColors.primaryDark, size: 18),
   );
@@ -574,17 +587,17 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
       child: Material(
         color: AppColors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           side: const BorderSide(color: AppColors.borderLight),
         ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           onTap: () => setState(() {
             _reply.clear();
             _selected = dispute['id'] as String;
           }),
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(AppSpace.md),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -627,7 +640,10 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                         dispute['description']?.toString() ?? '',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13, height: 1.5),
+                        style: const TextStyle(
+                          fontSize: AppTypeSize.detail,
+                          height: 1.5,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -635,7 +651,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                       child: Text(
                         '${entry['amount'] ?? '—'} ${entry['currency_code'] ?? ''}',
                         style: const TextStyle(
-                          fontSize: 14,
+                          fontSize: AppTypeSize.label,
                           fontWeight: FontWeight.w700,
                           color: AppColors.primaryDark,
                         ),
@@ -687,7 +703,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
               Text(
                 selected != null ? 'متابعة طلبك' : 'طلباتي للتاجر',
                 style: const TextStyle(
-                  fontSize: 16,
+                  fontSize: AppTypeSize.action,
                   fontWeight: FontWeight.w700,
                   color: AppColors.white,
                 ),
@@ -700,7 +716,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 11,
+                  fontSize: AppTypeSize.caption,
                   color: AppColors.textWhiteSecondary,
                   height: 1.5,
                 ),

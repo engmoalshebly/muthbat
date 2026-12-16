@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -50,7 +51,7 @@ class UserTypeSelector extends StatelessWidget {
 
     return InkWell(
       onTap: () => onTypeChanged(type),
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 250),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
@@ -58,7 +59,7 @@ class UserTypeSelector extends StatelessWidget {
           color: isSelected
               ? AppColors.primaryContainer.withValues(alpha: 0.6)
               : AppColors.white,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           border: Border.all(
             color: isSelected ? AppColors.secondary : AppColors.borderLight,
             width: isSelected ? 2.0 : 1.2,

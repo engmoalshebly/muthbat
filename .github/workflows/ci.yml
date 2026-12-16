@@ -297,11 +297,23 @@ jobs:
           keyPassword=$ANDROID_KEY_PASSWORD
           storePassword=$ANDROID_STORE_PASSWORD
           EOF
+      - name: Configure production google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          test -n "$GOOGLE_SERVICES_JSON_BASE64"
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
       - name: Build signed release AAB
         env:
           RELEASE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           RELEASE_SUPABASE_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           RELEASE_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          DARAI_BASE_URL: ${{ secrets.DARAI_BASE_URL }}
+          DARAI_CID: ${{ secrets.DARAI_CID }}
+          DARAI_APP_ID: ${{ secrets.DARAI_APP_ID }}
+          LEGAL_BASE_URL: ${{ vars.LEGAL_BASE_URL }}
+          SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
+          SUPPORT_WHATSAPP: ${{ vars.SUPPORT_WHATSAPP }}
         run: |
           test -n "$RELEASE_SUPABASE_URL"
           test -n "$RELEASE_SUPABASE_KEY"
@@ -312,6 +324,13 @@ jobs:
             echo "::error::SUPABASE_URL secret points at the staging project (config/supabase.cloud.json). Production needs its own project."
             exit 1
           fi
+          extra_defines=()
+          [ -n "${LEGAL_BASE_URL:-}" ] && extra_defines+=(--dart-define="LEGAL_BASE_URL=$LEGAL_BASE_URL")
+          [ -n "${SUPPORT_EMAIL:-}" ] && extra_defines+=(--dart-define="SUPPORT_EMAIL=$SUPPORT_EMAIL")
+          [ -n "${SUPPORT_WHATSAPP:-}" ] && extra_defines+=(--dart-define="SUPPORT_WHATSAPP=$SUPPORT_WHATSAPP")
+          [ -n "${DARAI_BASE_URL:-}" ] && extra_defines+=(--dart-define="DARAI_BASE_URL=$DARAI_BASE_URL")
+          [ -n "${DARAI_CID:-}" ] && extra_defines+=(--dart-define="DARAI_CID=$DARAI_CID")
+          [ -n "${DARAI_APP_ID:-}" ] && extra_defines+=(--dart-define="DARAI_APP_ID=$DARAI_APP_ID")
           dart tool/prepare_release_plugin_registrant.dart
           flutter build appbundle --release --no-pub \
             --dart-define="SUPABASE_URL=$RELEASE_SUPABASE_URL" \
@@ -319,7 +338,8 @@ jobs:
             --dart-define=APP_ENV=prod \
             --dart-define=PHONE_VERIFICATION_ENABLED=true \
             --dart-define=SENTRY_DSN="$RELEASE_SENTRY_DSN" \
-            --dart-define=APP_RELEASE="muthbat@${GITHUB_SHA::8}"
+            --dart-define=APP_RELEASE="muthbat@${GITHUB_SHA::8}" \
+            "${extra_defines[@]}"
       - name: Upload signed AAB artifact
         uses: actions/upload-artifact@v4
         with:

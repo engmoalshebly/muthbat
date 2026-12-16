@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../shared/widgets/custom_button.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_header.dart';
+import '../widgets/auth_message_banner.dart';
 import '../widgets/auth_text_field.dart';
 import '../widgets/country_code_picker.dart';
 import '../validators/auth_validators.dart';
@@ -24,6 +27,20 @@ class _AccountRecoveryScreenState extends ConsumerState<AccountRecoveryScreen> {
   final TextEditingController _phoneController = TextEditingController();
   CountryInfo _selectedCountry = supportedCountries[0];
   String? _phoneError;
+
+  @override
+  void initState() {
+    super.initState();
+    final savedPhone = ref.read(authControllerProvider).phoneNumber;
+    if (savedPhone != null && savedPhone.trim().isNotEmpty) {
+      final split = splitPhoneBySupportedCountry(savedPhone);
+      _selectedCountry = split.country;
+      _phoneController.text = split.localNumber;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(authControllerProvider.notifier).clearError();
+    });
+  }
 
   @override
   void dispose() {
@@ -101,7 +118,9 @@ class _AccountRecoveryScreenState extends ConsumerState<AccountRecoveryScreen> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: AppColors.messagingSurface,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusMedium,
+                  ),
                   border: Border.all(
                     color: AppColors.messagingGreen.withValues(alpha: 0.4),
                     width: 1.2,
@@ -130,8 +149,8 @@ class _AccountRecoveryScreenState extends ConsumerState<AccountRecoveryScreen> {
                           const Text(
                             'استعادة الحساب عبر واتساب',
                             style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
+                              fontSize: AppTypeSize.detail,
+                              fontWeight: FontWeight.w700,
                               color: AppColors.messagingInk,
                             ),
                           ),
@@ -139,7 +158,7 @@ class _AccountRecoveryScreenState extends ConsumerState<AccountRecoveryScreen> {
                           Text(
                             'سنرسل رمز تحقق سداسي (OTP) إلى واتساب على رقمك المعتمد.',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: AppTypeSize.caption,
                               color: AppColors.messagingInk.withValues(
                                 alpha: 0.85,
                               ),
@@ -159,7 +178,9 @@ class _AccountRecoveryScreenState extends ConsumerState<AccountRecoveryScreen> {
                     padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
                       color: AppColors.white,
-                      borderRadius: BorderRadius.circular(24),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusLarge,
+                      ),
                       border: Border.all(
                         color: AppColors.borderLight,
                         width: 1.2,
@@ -197,36 +218,44 @@ class _AccountRecoveryScreenState extends ConsumerState<AccountRecoveryScreen> {
                             if (_phoneError != null) {
                               setState(() => _phoneError = null);
                             }
+                            if (ref.read(authControllerProvider).errorMessage !=
+                                null) {
+                              ref
+                                  .read(authControllerProvider.notifier)
+                                  .clearError();
+                            }
                           },
                         ),
 
                         if (authState.errorMessage != null) ...[
                           const SizedBox(height: 12),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: AppColors.errorLight,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.error_outline_rounded,
-                                  size: 16,
-                                  color: AppColors.error,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    authState.errorMessage!,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.error,
+                          AuthMessageBanner(
+                            message: authState.errorMessage!,
+                            errorCode: authState.errorCode,
+                            actions:
+                                authState.errorCode ==
+                                    AuthErrorCode.recoveryUnavailable
+                                ? [
+                                    AuthBannerAction(
+                                      label: 'إنشاء حساب جديد',
+                                      icon: Icons.person_add_alt_1_rounded,
+                                      onPressed: () {
+                                        ref
+                                            .read(
+                                              authControllerProvider.notifier,
+                                            )
+                                            .clearError();
+                                        Navigator.pushReplacementNamed(
+                                          context,
+                                          AppRoutes.register,
+                                        );
+                                      },
                                     ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                                  ]
+                                : const [],
+                            onDismiss: () => ref
+                                .read(authControllerProvider.notifier)
+                                .clearError(),
                           ),
                         ],
 

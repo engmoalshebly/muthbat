@@ -3,11 +3,12 @@
 # build points at the project. Nothing here creates users or changes data.
 set -euo pipefail
 
-required=(SUPABASE_URL SUPABASE_ANON_KEY OPENWA_BASE_URL OPENWA_API_KEY)
+OTP_PROVIDER="${OTP_PROVIDER:-auto}"
+required=(SUPABASE_URL SUPABASE_ANON_KEY)
 for key in "${required[@]}"; do
   [[ -n "${!key:-}" ]] || { echo "$key is required." >&2; exit 2; }
 done
-[[ "$SUPABASE_URL" =~ ^https:// && "$OPENWA_BASE_URL" =~ ^https:// ]] || { echo 'Production URLs must use HTTPS.' >&2; exit 2; }
+[[ "$SUPABASE_URL" =~ ^https:// ]] || { echo 'Production URLs must use HTTPS.' >&2; exit 2; }
 if [[ -n "${STAGING_SUPABASE_URL:-}" && "${STAGING_SUPABASE_URL%/}" == "${SUPABASE_URL%/}" ]]; then
   echo 'Production and staging must be different Supabase projects.' >&2; exit 1
 fi
@@ -17,9 +18,19 @@ status_code() {
 }
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-[[ "$(status_code "$OPENWA_BASE_URL/api/health/ready")" == '200' ]] || fail 'OpenWA is not ready.'
-[[ "$(status_code "$OPENWA_BASE_URL/api/sessions")" == '401' ]] || fail 'OpenWA answers without an API key.'
-[[ "$(status_code -H "X-API-Key: $OPENWA_API_KEY" "$OPENWA_BASE_URL/api/sessions")" =~ ^2 ]] || fail 'OpenWA rejected the API key.'
+if [[ "$OTP_PROVIDER" == "openwa" || -n "${OPENWA_BASE_URL:-}" ]]; then
+  [[ -n "${OPENWA_BASE_URL:-}" ]] || { echo 'OPENWA_BASE_URL is required.' >&2; exit 2; }
+  [[ -n "${OPENWA_API_KEY:-}" ]] || { echo 'OPENWA_API_KEY is required.' >&2; exit 2; }
+  [[ "$OPENWA_BASE_URL" =~ ^https:// ]] || { echo 'Production URLs must use HTTPS.' >&2; exit 2; }
+  [[ "$(status_code "$OPENWA_BASE_URL/api/health/ready")" == '200' ]] || fail 'OpenWA is not ready.'
+  [[ "$(status_code "$OPENWA_BASE_URL/api/sessions")" == '401' ]] || fail 'OpenWA answers without an API key.'
+  [[ "$(status_code -H "X-API-Key: $OPENWA_API_KEY" "$OPENWA_BASE_URL/api/sessions")" =~ ^2 ]] || fail 'OpenWA rejected the API key.'
+elif [[ "$OTP_PROVIDER" == "meta" ]]; then
+  echo 'Skipping OpenWA gateway checks (OTP_PROVIDER=meta with no OPENWA_BASE_URL failover).'
+else
+  echo 'Set OTP_PROVIDER=meta or provide OPENWA_BASE_URL and OPENWA_API_KEY.' >&2
+  exit 2
+fi
 
 # Signup without proof of phone ownership must be absent (404) or refused (403).
 # The probe body is invalid on purpose, so even an open gate creates nothing.

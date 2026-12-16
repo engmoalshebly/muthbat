@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_icons.dart';
@@ -72,7 +74,7 @@ class CompactFilterLabel extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: active ? AppColors.primaryContainer : AppColors.surfaceLight,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         border: Border.all(
           color: active
               ? AppColors.primary.withValues(alpha: .2)
@@ -90,7 +92,7 @@ class CompactFilterLabel extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: AppTypeSize.detail,
                 fontWeight: FontWeight.w700,
                 color: color,
               ),

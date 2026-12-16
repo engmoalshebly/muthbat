@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../../core/validation/customer_phone.dart';
 import '../../../../app/theme/app_icons.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
@@ -176,9 +178,9 @@ class _AddCustomerScreenState extends ConsumerState<AddCustomerScreen> {
           content: Text(message),
           backgroundColor: isError ? AppColors.error : AppColors.success,
           behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.all(16),
+          margin: const EdgeInsets.all(AppSpace.lg),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           ),
         ),
       );
@@ -200,23 +202,23 @@ class _AddCustomerScreenState extends ConsumerState<AddCustomerScreen> {
       fillColor: AppColors.backgroundLight,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         borderSide: const BorderSide(color: AppColors.borderLight),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         borderSide: const BorderSide(color: AppColors.borderLight),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         borderSide: const BorderSide(color: AppColors.primary, width: 1.4),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         borderSide: const BorderSide(color: AppColors.error),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         borderSide: const BorderSide(color: AppColors.error, width: 1.4),
       ),
     );
@@ -239,7 +241,7 @@ class _AddCustomerScreenState extends ConsumerState<AddCustomerScreen> {
         ),
         child: Material(
           color: AppColors.white,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusLarge),
           clipBehavior: Clip.antiAlias,
           child: Form(
             key: _formKey,
@@ -263,7 +265,7 @@ class _AddCustomerScreenState extends ConsumerState<AddCustomerScreen> {
                           textAlign: TextAlign.center,
                           style: AppTypography.titleMedium(
                             color: AppColors.textPrimary,
-                          ).copyWith(fontWeight: FontWeight.w800),
+                          ).copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
                       const SizedBox(width: 48),
@@ -402,11 +404,13 @@ class _AddCustomerScreenState extends ConsumerState<AddCustomerScreen> {
                           alpha: 0.7,
                         ),
                         textStyle: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          fontSize: AppTypeSize.body,
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(
+                            AppDecorations.radiusControl,
+                          ),
                         ),
                       ),
                     ),

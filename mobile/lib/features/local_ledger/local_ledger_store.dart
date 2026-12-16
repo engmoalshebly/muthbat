@@ -1,3 +1,4 @@
+import '../../core/finance/currency_info.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -360,12 +361,18 @@ class LocalLedgerStore {
       if (!{'debt', 'payment', 'discount'}.contains(type)) {
         throw const FormatException('نوع العملية غير صالح');
       }
+      final currency = CurrencyCatalog.forCode(doc['currency'] as String);
       final money = Money.tryParse(normalizeDigits(amount));
       if (money == null ||
           money.minorUnits <= 0 ||
           money.minorUnits > maxMinor) {
         throw const FormatException(
-          'أدخل مبلغًا موجبًا، بحد أقصى أربع منازل عشرية',
+          'أدخل مبلغًا موجبًا صالحًا ضمن الحد المسموح',
+        );
+      }
+      if (!money.fitsScale(currency.decimalScale)) {
+        throw FormatException(
+          'أدخل مبلغًا بحد أقصى ${currency.decimalScale} منازل عشرية لعملة ${currency.code}',
         );
       }
       final customers = doc['customers'] as List;
@@ -741,11 +748,31 @@ class LocalLedgerStore {
         // backup twice must not create copies.
         return stored['id'] as String;
       }
-      doc['id'] = _uuid.v4();
+      // A repeat import must find the same historical snapshot even after
+      // the original notebook has changed. Never overwrite a revised copy.
+      final sourceId = doc['id'] as String;
+      final snapshotId = _uuid.v5(sourceId, transferFingerprint(doc));
+      doc['id'] = snapshotId;
       final name = doc['name'].toString();
       doc['name'] =
           '${name.length > 108 ? name.substring(0, 108) : name} • مستعاد';
-      // Keep transfer/owner metadata: importing never grants cloud authority.
+      final previous = await txn.query(
+        'notebooks',
+        columns: ['document'],
+        where: 'id = ?',
+        whereArgs: [snapshotId],
+        limit: 1,
+      );
+      if (previous.isNotEmpty) {
+        final copy =
+            jsonDecode(previous.single['document'] as String) as JsonMap;
+        if (transferFingerprint(copy) != transferFingerprint(doc)) {
+          throw StateError(
+            'سبق استعادة هذه النسخة وتعديلها. احتُفظ بتعديلاتك ولم يُستبدل أي دفتر.',
+          );
+        }
+        return snapshotId;
+      }
     }
     await txn.insert('notebooks', {
       'id': doc['id'],
@@ -895,9 +922,18 @@ class LocalLedgerStore {
     };
   }
 
-  static String money(int minor) => Money.fromMinorUnits(
-    minor,
-  ).toDecimalString().replaceFirst(RegExp(r'\.?0+$'), '');
+  static String money(int minor) =>
+      Money.fromMinorUnits(minor).toCompactString();
+
+  // Historical entries retain their original ten-thousandths in backups and imports.
+  static int legacyPrecisionCount(JsonMap doc) {
+    final scale = CurrencyCatalog.forCode(
+      doc['currency'] as String,
+    ).decimalScale;
+    return (doc['entries'] as List)
+        .where((e) => !Money.fromMinorUnits(e['minor'] as int).fitsScale(scale))
+        .length;
+  }
 
   static void validate(JsonMap doc) {
     final uuid = RegExp(

@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import '../../app/theme/app_colors.dart';
 import 'local_ledger_store.dart';
@@ -50,7 +52,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
           AppColors.surfaceLight,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           side: BorderSide(color: color.withValues(alpha: .22)),
         ),
         clipBehavior: Clip.antiAlias,
@@ -69,13 +71,15 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: color.withValues(alpha: .10),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
                       ),
                       child: Text(
                         name.isEmpty ? '؟' : name.characters.first,
                         style: TextStyle(
                           color: color,
-                          fontSize: 17,
+                          fontSize: AppTypeSize.subtitle,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -90,7 +94,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 16,
+                              fontSize: AppTypeSize.action,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,
                             ),
@@ -110,7 +114,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                     phone,
                                     textDirection: TextDirection.ltr,
                                     style: const TextStyle(
-                                      fontSize: 13,
+                                      fontSize: AppTypeSize.detail,
                                       color: AppColors.textSecondary,
                                     ),
                                   ),
@@ -139,7 +143,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                     Text(
                       '$count عملية',
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: AppTypeSize.caption,
                         color: AppColors.textSecondary,
                       ),
                     ),
@@ -150,14 +154,16 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                       ),
                       decoration: BoxDecoration(
                         color: color.withValues(alpha: .08),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
                       ),
                       child: Text(
                         amount == 0
                             ? '✓ مسدد'
                             : '${amount > 0 ? 'مديون' : 'له رصيد مقدم'}  ${LocalLedgerStore.money(amount.abs())} $currency',
                         style: TextStyle(
-                          fontSize: 14,
+                          fontSize: AppTypeSize.label,
                           fontWeight: FontWeight.w700,
                           color: color,
                         ),
@@ -177,11 +183,15 @@ class _LocalDirectoryState extends State<LocalDirectory> {
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
     decoration: BoxDecoration(
       color: color.withValues(alpha: .08),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
     ),
     child: Text(
       text,
-      style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w600),
+      style: TextStyle(
+        color: color,
+        fontSize: AppTypeSize.detail,
+        fontWeight: FontWeight.w700,
+      ),
     ),
   );
 
@@ -255,7 +265,9 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                     ),
                     decoration: BoxDecoration(
                       color: statusColor,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusMedium,
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -266,7 +278,9 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                               padding: const EdgeInsets.all(7),
                               decoration: BoxDecoration(
                                 color: AppColors.white.withValues(alpha: .15),
-                                borderRadius: BorderRadius.circular(10),
+                                borderRadius: BorderRadius.circular(
+                                  AppDecorations.radiusControl,
+                                ),
                               ),
                               child: Icon(
                                 balance == 0 ? AppIcons.check : AppIcons.wallet,
@@ -285,7 +299,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                     ? 'لا توجد عمليات'
                                     : 'الحساب مسدد',
                                 style: const TextStyle(
-                                  fontSize: 14,
+                                  fontSize: AppTypeSize.label,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.white,
                                 ),
@@ -312,7 +326,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                               label: const Text(
                                 'عرض التقرير',
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: AppTypeSize.caption,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -323,9 +337,9 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                         Text(
                           '${LocalLedgerStore.money(balance.abs())} ${d['currency']}',
                           style: const TextStyle(
-                            fontSize: 24,
+                            fontSize: AppTypeSize.amount,
                             height: 1.2,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.white,
                           ),
                         ),
@@ -333,7 +347,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                         Text(
                           '${accountEntries.length} عملية مسجلة',
                           style: const TextStyle(
-                            fontSize: 12,
+                            fontSize: AppTypeSize.caption,
                             color: AppColors.textWhiteSecondary,
                           ),
                         ),
@@ -347,7 +361,9 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: AppColors.primaryContainer,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(
+                            AppDecorations.radiusMedium,
+                          ),
                         ),
                         child: const Icon(
                           AppIcons.customers,
@@ -360,8 +376,8 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                         child: Text(
                           'عملاؤك',
                           style: TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.w800,
+                            fontSize: AppTypeSize.pageTitle,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.textPrimary,
                           ),
                         ),
@@ -390,7 +406,9 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                       filled: true,
                       fillColor: AppColors.white,
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusMedium,
+                        ),
                         borderSide: const BorderSide(
                           color: AppColors.borderLight,
                         ),
@@ -440,7 +458,9 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                             color: AppColors.transparent,
                             child: InkWell(
                               onTap: () => setState(() => filter = i),
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusSmall,
+                              ),
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 180),
                                 padding: const EdgeInsets.symmetric(
@@ -462,10 +482,10 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                   textAlign: TextAlign.center,
                                   maxLines: 1,
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: AppTypeSize.label,
                                     fontWeight: selected
-                                        ? FontWeight.w800
-                                        : FontWeight.w500,
+                                        ? FontWeight.w700
+                                        : FontWeight.w400,
                                     color: selected
                                         ? color
                                         : AppColors.textSecondary,
@@ -569,7 +589,9 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                 child: Material(
                   color: AppColors.white,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
                     side: const BorderSide(color: AppColors.borderSubtle),
                   ),
                   clipBehavior: Clip.antiAlias,
@@ -593,7 +615,9 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   color: color.withValues(alpha: .08),
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(
+                                    AppDecorations.radiusControl,
+                                  ),
                                 ),
                                 child: detail
                                     ? Icon(
@@ -609,8 +633,8 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                             : name.characters.first,
                                         style: const TextStyle(
                                           color: AppColors.primary,
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 19,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: AppTypeSize.title,
                                         ),
                                       ),
                               ),
@@ -624,7 +648,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontSize: 15,
+                                        fontSize: AppTypeSize.body,
                                         fontWeight: FontWeight.w700,
                                         color: AppColors.textPrimary,
                                       ),
@@ -637,7 +661,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                             )
                                           : description,
                                       style: const TextStyle(
-                                        fontSize: 12,
+                                        fontSize: AppTypeSize.caption,
                                         color: LocalPalette.secondaryText,
                                       ),
                                     ),
@@ -654,8 +678,8 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                       '${LocalLedgerStore.money(amount.abs())} ${d['currency']}',
                                       textAlign: TextAlign.end,
                                       style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
+                                        fontSize: AppTypeSize.action,
+                                        fontWeight: FontWeight.w700,
                                         color: color,
                                       ),
                                     ),
@@ -673,7 +697,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                             ? 'له رصيد'
                                             : '✓ مسدد',
                                         style: TextStyle(
-                                          fontSize: 12,
+                                          fontSize: AppTypeSize.caption,
                                           color: color,
                                         ),
                                       ),
@@ -709,7 +733,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                               child: Text(
                                 'التصنيف: ${item['category']}',
                                 style: const TextStyle(
-                                  fontSize: 13,
+                                  fontSize: AppTypeSize.detail,
                                   color: LocalPalette.secondaryText,
                                 ),
                               ),

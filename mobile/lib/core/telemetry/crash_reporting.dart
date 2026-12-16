@@ -23,7 +23,6 @@ class CrashReporting {
       ..release = _release.isEmpty ? null : _release
       ..sendDefaultPii = false
       ..attachScreenshot = false
-      ..attachViewHierarchy = false
       ..tracesSampleRate = 0
       ..beforeBreadcrumb = _beforeBreadcrumb
       ..beforeSend = _beforeSend;

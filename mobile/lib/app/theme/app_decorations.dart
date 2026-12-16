@@ -5,7 +5,12 @@ import 'app_colors.dart';
 class AppDecorations {
   AppDecorations._();
 
+  static const double radiusLine = 2;
+  static const double radiusTiny = 4;
+  static const double radiusSheet = 20;
+  static const double radiusHero = 32;
   static const double radiusSmall = 8.0;
+  static const double radiusControl = 12.0;
   static const double radiusMedium = 16.0;
   static const double radiusLarge = 24.0;
   static const double radiusPill = 999.0;

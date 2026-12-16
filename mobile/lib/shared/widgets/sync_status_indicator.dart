@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import '../../../core/sync/sync_engine.dart';
@@ -70,13 +72,13 @@ class SyncStatusIndicator extends StatelessWidget {
 
     return InkWell(
       onTap: () => _handleTap(context, progress),
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 300),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
           color: badgeColor.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
           border: Border.all(color: badgeColor.withValues(alpha: 0.3)),
         ),
         child: Row(
@@ -94,9 +96,10 @@ class SyncStatusIndicator extends StatelessWidget {
             const SizedBox(width: 5),
             Text(
               label,
-              style: AppTypography.bodySmall(
-                color: badgeColor,
-              ).copyWith(fontWeight: FontWeight.bold, fontSize: 11),
+              style: AppTypography.bodySmall(color: badgeColor).copyWith(
+                fontWeight: FontWeight.bold,
+                fontSize: AppTypeSize.caption,
+              ),
             ),
           ],
         ),
@@ -172,9 +175,10 @@ class SyncStatusIndicator extends StatelessWidget {
             Expanded(
               child: Text(
                 message,
-                style: AppTypography.bodySmall(
-                  color: textColor,
-                ).copyWith(fontWeight: FontWeight.w600, fontSize: 12),
+                style: AppTypography.bodySmall(color: textColor).copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontSize: AppTypeSize.caption,
+                ),
               ),
             ),
             Icon(AppIcons.chevronEnd, size: 18, color: textColor),
@@ -207,7 +211,7 @@ class _SyncDetailsSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(AppSpace.xxl),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -237,10 +241,10 @@ class _SyncDetailsSheet extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpace.lg),
             decoration: BoxDecoration(
               color: AppColors.backgroundLight,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
               border: Border.all(color: AppColors.neutralGrey200),
             ),
             child: Column(
@@ -292,7 +296,9 @@ class _SyncDetailsSheet extends StatelessWidget {
               foregroundColor: AppColors.white,
               padding: const EdgeInsets.symmetric(vertical: 14),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusMedium,
+                ),
               ),
             ),
           ),

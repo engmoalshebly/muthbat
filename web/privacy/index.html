@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="سياسة الخصوصية لتطبيق مُثبَت (MUTHBAT) لتوثيق الديون والمعاملات المالية.">
+<title>سياسة الخصوصية | مُثبَت MUTHBAT</title>
+<link rel="stylesheet" href="../account-deletion/styles.css">
+</head>
+<body>
+<header>
+  <h1>سياسة الخصوصية — مُثبَت</h1>
+  <p>MUTHBAT — Privacy Policy</p>
+</header>
+<main>
+  <section>
+    <h2>نظرة عامة</h2>
+    <p>توضح هذه السياسة كيف يجمع تطبيق <strong>مُثبَت (MUTHBAT)</strong> البيانات ويعالجها ويحميها عند استخدامك للدفتر المحلي المستقل أو الحساب السحابي (التاجر والعميل). نلتزم بجمع الحد الأدنى اللازم لتشغيل الخدمة المالية وحماية خصوصيتك.</p>
+    <p class="muted">آخر تحديث: ديسمبر 2026</p>
+  </section>
+
+  <section>
+    <h2>1. البيانات التي نجمعها ونعالجها</h2>
+    <ul>
+      <li><strong>بيانات الحساب والهوية:</strong> الاسم الظاهر، ورقم الهاتف (يُستخدم للتحقق عبر واتساب، وتسجيل الدخول، وربط القيود بين المتجر والعميل)، ونوع الحساب.</li>
+      <li><strong>بيانات الدفتر والعمليات:</strong> أسماء العملاء وأرقامهم التي يسجلها التاجر أو المستخدم، والقيود المالية (الديون، السداد، الخصومات، القيود العكسية)، والعملات، والاعتراضات/النزاعات، وكشوف الحساب.</li>
+      <li><strong>المرفقات والملفات الاختيارية:</strong> صور الإيصالات أو الفواتير وشعار المتجر التي يختار المستخدم رفعها صراحةً.</li>
+      <li><strong>معرّف إشعارات الجهاز (FCM Token):</strong> لتسليم تنبيهات الديون والسداد والاعتراضات وطلبات الربط على Android، ويُلغى ربطه عند تسجيل الخروج.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>2. الدفتر المحلي المستقل</h2>
+    <p>عند استخدام ميزة الدفتر المحلي دون حساب سحابي، تُحفظ دفاترك وعملياتك على جهازك داخل قاعدة بيانات محلية مشفرة عبر <strong>SQLCipher</strong>، ولا تُرفع إلى خوادمنا إلا إذا بادرت أنت بطلب نقل الدفتر إلى حساب سحابي أو أنشأت نسخة احتياطية وشاركتها باختيارك.</p>
+  </section>
+
+  <section>
+    <h2>3. صلاحيات الجهاز وكيفية استخدامها</h2>
+    <ul>
+      <li><strong>جهات الاتصال (READ_CONTACTS):</strong> لا تُقرأ قائمة جهات اتصالك تلقائيًا ولا تُرفع في الخلفية؛ تُستخدم الصلاحية فقط عند ضغطك على خيار «اختيار من جهات الاتصال» لملء اسم ورقم العميل الذي تختاره بنفسك.</li>
+      <li><strong>الكاميرا ومنتقي الصور النظامي:</strong> تُستخدم فقط عندما تختار تصوير إيصال أو اختيار صورة شعار متجر أو مرفق قيد من منتقي الصور النظامي.</li>
+      <li><strong>البصمة وقفل الجهاز (USE_BIOMETRIC):</strong> تُتحقق محليًا عبر نظام Android لحماية فتح التطبيق، ولا نطّلع على بياناتك الحيوية ولا تغادر جهازك.</li>
+      <li><strong>الإشعارات (POST_NOTIFICATIONS):</strong> لإرسال تنبيهات العمليات السحابية والتذكير الأسبوعي المحلي لحفظ نسخة احتياطية من دفترك المحلي.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>4. أمن البيانات وتقارير الأعطال</h2>
+    <ul>
+      <li>جميع الاتصالات بين التطبيق والخادم مشفرة حصريًا عبر <strong>HTTPS / TLS</strong>.</li>
+      <li>تُخزَّن رموز الجلسة ومفاتيح قاعدة البيانات المحلية داخل المخزن الآمن لنظام التشغيل.</li>
+      <li>تقارير الأعطال (Sentry — في حال تفعيلها في نسخة الإصدار) مُعدة لتجريد أرقام الهواتف والأسماء والمبالغ وبيانات المستخدم قبل إرسال أي تقرير تشخيصي.</li>
+      <li>تُطبق سياسات صلاحيات صارمة (Row-Level Security) على الخادم لضمان وصول كل مستخدم إلى بياناته المصرح بها فقط، ولا نبيع بياناتك لأي طرف ثالث أو نستخدمها للإعلانات.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>5. الاحتفاظ بالبيانات وحذف الحساب</h2>
+    <p>يمكنك حذف حسابك نهائيًا في أي وقت من داخل التطبيق عبر: <strong>الإعدادات ← حذف الحساب</strong>، أو عبر <a href="../account-deletion/">صفحة حذف الحساب على الويب</a>.</p>
+    <ul>
+      <li><strong>ما يُحذف فورًا:</strong> اسمك، ورقم هاتفك، وكلمة مرورك، وأجهزتك، وإشعاراتك، وجميع جلساتك؛ ويُغلق متجرك إن كنت مالكه ويُلغى ربطك بالمتاجر الأخرى.</li>
+      <li><strong>ما يبقى للنزاهة المحاسبية:</strong> القيود المالية التي سجلها متجر تعاملت معه تبقى في دفاتره كسجلات محاسبية غير قابلة للتعديل بعد فك ارتباطها بحسابك، وكذلك قيود متجرك المغلق بعد إزالة بيانات الاتصال والشعار.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>6. التواصل معنا</h2>
+    <p>لأي استفسار حول الخصوصية أو طلب مساعدة بشأن بياناتك، راسلنا على البريد الإلكتروني: <a href="mailto:support@muthbat.app" dir="ltr">support@muthbat.app</a>.</p>
+    <p class="muted">روابط ذات صلة: <a href="../terms/">شروط الاستخدام</a> · <a href="../account-deletion/">حذف الحساب</a></p>
+  </section>
+
+  <section lang="en">
+    <h2>English Summary</h2>
+    <p><strong>MUTHBAT</strong> collects only the minimum data required to operate debt ledgers and account verification: your display name, phone number (for WhatsApp OTP verification and merchant-customer linking), financial ledger entries/disputes, optional receipt images/shop logos, and an Android FCM push token.</p>
+    <p>Local standalone notebooks are stored on your device in an encrypted SQLCipher database and are never uploaded unless you explicitly initiate a cloud transfer. Contacts permission is only requested when you tap the contact picker to select a single customer. Crash diagnostics scrub user identifiers, phone numbers, and amounts before transmission. We do not sell user data.</p>
+    <p>You can permanently delete your account inside the app (Settings &rarr; Delete Account) or via the <a href="../account-deletion/">account deletion portal</a>. Support contact: <a href="mailto:support@muthbat.app">support@muthbat.app</a>.</p>
+  </section>
+</main>
+</body>
+</html>

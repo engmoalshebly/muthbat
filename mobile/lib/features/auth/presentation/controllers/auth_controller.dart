@@ -14,6 +14,7 @@ import '../../../../core/security/secure_auth_storage.dart';
 import '../../../../core/sync/sync_engine.dart';
 import '../../../../core/sync/user_contact_bootstrap.dart';
 import '../validators/auth_validators.dart';
+import '../widgets/auth_message_banner.dart';
 import '../../data/business_access_repository.dart';
 
 /// متحكم المصادقة — «مُثبَت | MUTHBAT»
@@ -78,6 +79,7 @@ class AuthState {
   final String? businessRole;
   final bool businessAccessChecked;
   final String? errorMessage;
+  final AuthErrorCode? errorCode;
   final String? challengeId; // معرّف تحدي OTP من الخادم
   final String? pendingPassword; // كلمة السر قيد التسجيل
   /// رمز استرداد يبقى في الذاكرة فقط حتى إدخال كلمة السر الجديدة.
@@ -97,6 +99,7 @@ class AuthState {
     this.businessRole,
     this.businessAccessChecked = false,
     this.errorMessage,
+    this.errorCode,
     this.challengeId,
     this.pendingPassword,
     this.recoveryOtpCode,
@@ -119,6 +122,7 @@ class AuthState {
     bool? businessAccessChecked,
     bool clearBusinessAccess = false,
     String? errorMessage,
+    AuthErrorCode? errorCode,
     String? challengeId,
     String? pendingPassword,
     String? recoveryOtpCode,
@@ -142,6 +146,7 @@ class AuthState {
       businessAccessChecked:
           businessAccessChecked ?? this.businessAccessChecked,
       errorMessage: errorMessage,
+      errorCode: errorMessage == null ? null : (errorCode ?? AuthErrorCode.generic),
       challengeId: challengeId ?? this.challengeId,
       pendingPassword: pendingPassword ?? this.pendingPassword,
       recoveryOtpCode: recoveryOtpCode ?? this.recoveryOtpCode,
@@ -158,6 +163,18 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   GoTrueClient get _auth => Supabase.instance.client.auth;
+
+  /// يمسح رسالة الخطأ المعروضة عند تنقل المستخدم بين الشاشات أو تعديل الحقول.
+  void clearError() {
+    if (state.errorMessage == null && state.errorCode == null) return;
+    state = state.copyWith(
+      status: state.status == AuthStatus.error
+          ? AuthStatus.unauthenticated
+          : state.status,
+      errorMessage: null,
+      errorCode: null,
+    );
+  }
 
   /// Read-only snapshot for local navigation coordinators.
   AuthState get currentState => state;
@@ -461,14 +478,16 @@ class AuthController extends StateNotifier<AuthState> {
       return true;
     } catch (e) {
       debugPrint('[AuthController] registerStart error: $e');
+      final mapped = classifyAuthError(
+        e,
+        fallback: EnvConfig.phoneVerificationEnabled
+            ? 'تعذر إرسال رمز التحقق عبر واتساب. تحقق من الاتصال ثم أعد المحاولة.'
+            : 'تعذر إنشاء الحساب. تحقق من البيانات والاتصال وحاول مجددًا.',
+      );
       state = state.copyWith(
         status: AuthStatus.error,
-        errorMessage: _mapAuthError(
-          e,
-          fallback: EnvConfig.phoneVerificationEnabled
-              ? 'تعذر إرسال رمز التحقق عبر واتساب. تحقق من الشبكة.'
-              : 'تعذر إنشاء الحساب. تحقق من البيانات والاتصال وحاول مجددًا.',
-        ),
+        errorMessage: mapped.message,
+        errorCode: mapped.code,
       );
       return false;
     }
@@ -628,12 +647,15 @@ class AuthController extends StateNotifier<AuthState> {
       return true;
     } catch (e) {
       debugPrint('[AuthController] verifySignupOtp error: $e');
+      final mapped = classifyAuthError(
+        e,
+        fallback:
+            'رمز التحقق غير صحيح أو انتهت صلاحيته. أدخل أحدث رمز وصلك أو اطلب رمزاً جديداً.',
+      );
       state = state.copyWith(
         status: AuthStatus.otpSent,
-        errorMessage: _mapAuthError(
-          e,
-          fallback: 'رمز التحقق غير صحيح أو منتهي الصلاحية.',
-        ),
+        errorMessage: mapped.message,
+        errorCode: mapped.code,
       );
       return false;
     }
@@ -727,17 +749,19 @@ class AuthController extends StateNotifier<AuthState> {
     } catch (e) {
       debugPrint('[AuthController] loginWithPassword error: $e');
       if (!mounted || attempt != _loginRequest) return false;
+      final mapped = classifyAuthError(
+        e,
+        fallback:
+            'رقم الهاتف أو كلمة المرور غير صحيحة. تأكد من البيانات ثم حاول مجدداً.',
+      );
       state = state.copyWith(
         status:
             previous.hasLocalAccess &&
                 AppDatabase.instance.accountId == previous.userId
             ? AuthStatus.localOnly
             : AuthStatus.error,
-        errorMessage: _mapAuthError(
-          e,
-          fallback:
-              'رقم الهاتف أو كلمة السر غير صحيحة. يرجى المحاولة مرة أخرى.',
-        ),
+        errorMessage: mapped.message,
+        errorCode: mapped.code,
       );
       return false;
     }
@@ -860,12 +884,14 @@ class AuthController extends StateNotifier<AuthState> {
       return true;
     } catch (e) {
       debugPrint('[AuthController] sendRecoveryOtp error: $e');
+      final mapped = classifyAuthError(
+        e,
+        fallback: 'تعذر إرسال رمز التحقق عبر واتساب. حاول بعد قليل.',
+      );
       state = state.copyWith(
         status: AuthStatus.error,
-        errorMessage: _mapAuthError(
-          e,
-          fallback: 'تعذر إرسال رمز التحقق عبر واتساب.',
-        ),
+        errorMessage: mapped.message,
+        errorCode: mapped.code,
       );
       return false;
     }
@@ -953,21 +979,23 @@ class AuthController extends StateNotifier<AuthState> {
       return true;
     } catch (e) {
       debugPrint('[AuthController] completePasswordReset error: $e');
-      if (e is FunctionException && e.toString().contains('invalid_otp')) {
+      final mapped = classifyAuthError(
+        e,
+        fallback: 'تعذر تعيين كلمة المرور الجديدة. يرجى المحاولة مرة أخرى.',
+      );
+      if (mapped.code == AuthErrorCode.invalidOtp) {
         state = state.copyWith(
           status: AuthStatus.otpSent,
           recoveryOtpCode: '',
-          errorMessage:
-              'رمز التحقق غير صحيح أو منتهي الصلاحية. أدخل الرمز الأحدث أو اطلب رمزًا جديدًا.',
+          errorMessage: mapped.message,
+          errorCode: mapped.code,
         );
         return false;
       }
       state = state.copyWith(
         status: AuthStatus.error,
-        errorMessage: _mapAuthError(
-          e,
-          fallback: 'تعذر تعيين كلمة السر الجديدة. يرجى المحاولة مرة أخرى.',
-        ),
+        errorMessage: mapped.message,
+        errorCode: mapped.code,
       );
       return false;
     }
@@ -1001,15 +1029,22 @@ class AuthController extends StateNotifier<AuthState> {
         );
         return true;
       }
+      state = state.copyWith(
+        status: AuthStatus.otpSent,
+        errorMessage: 'تعذر إعادة إرسال رمز التحقق حالياً. حاول بعد دقيقة.',
+        errorCode: AuthErrorCode.otpDeliveryFailed,
+      );
       return false;
     } catch (e) {
       debugPrint('[AuthController] resendOtp error: $e');
+      final mapped = classifyAuthError(
+        e,
+        fallback: 'تعذر إعادة إرسال الرمز الآن. يرجى المحاولة لاحقاً.',
+      );
       state = state.copyWith(
         status: AuthStatus.otpSent,
-        errorMessage: _mapAuthError(
-          e,
-          fallback: 'تعذر إعادة إرسال الرمز الآن. يرجى المحاولة لاحقاً.',
-        ),
+        errorMessage: mapped.message,
+        errorCode: mapped.code,
       );
       return false;
     }
@@ -1598,37 +1633,69 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  /// خريطة أخطاء المصادقة إلى رسائل عربية مميزة (بيانات خاطئة/شبكة/حظر).
-  String _mapAuthError(Object e, {required String fallback}) {
-    if (e is SocketException || e is HttpException) {
-      return 'لا يوجد اتصال بالإنترنت. تحقق من الشبكة وحاول مجدداً.';
+  /// خريطة أخطاء المصادقة إلى رسائل عربية دقيقة وتصنيف واضح لإظهار إجراءات مناسبة.
+  static ({String message, AuthErrorCode code}) classifyAuthError(
+    Object e, {
+    required String fallback,
+  }) {
+    if (e is SocketException || e is HttpException || e is TimeoutException) {
+      return (
+        message:
+            'تحقق من اتصال الإنترنت ثم أعد المحاولة. يمكنك أيضاً العمل على الدفتر المحلي بدون إنترنت.',
+        code: AuthErrorCode.networkError,
+      );
     }
     if (e is AuthException) {
       final msg = e.message.toLowerCase();
-      if (msg.contains('invalid login credentials')) {
-        return 'رقم الهاتف أو كلمة السر غير صحيحة.';
+      if (msg.contains('invalid login credentials') ||
+          msg.contains('invalid_credentials')) {
+        return (
+          message:
+              'تأكد من رقم الهاتف ورمز الدولة وكلمة المرور، أو استعد كلمة المرور إذا نسيتها.',
+          code: AuthErrorCode.invalidCredentials,
+        );
       }
       if (msg.contains('already registered') ||
           msg.contains('already been registered')) {
-        return 'هذا الرقم مسجل مسبقاً. سجّل دخولك أو استعد حسابك.';
+        return (
+          message:
+              'هذا الرقم مسجّل مسبقاً ولم يُنشأ حساب جديد. سجّل دخولك بكلمة مرورك السابقة أو استعد كلمة المرور.',
+          code: AuthErrorCode.accountExists,
+        );
       }
       if (msg.contains('expired') ||
           (msg.contains('invalid') && msg.contains('token')) ||
           msg.contains('otp')) {
-        return 'رمز التحقق غير صحيح أو منتهي الصلاحية.';
+        return (
+          message:
+              'تأكد من إدخال أحدث رمز وصلك عبر واتساب (صالح 5 دقائق)، أو اطلب رمزاً جديداً.',
+          code: AuthErrorCode.invalidOtp,
+        );
       }
       if (e.statusCode == '429' ||
           msg.contains('too many') ||
           msg.contains('rate limit')) {
-        return 'محاولات كثيرة جداً. يرجى الانتظار قليلاً ثم المحاولة مجدداً.';
+        return (
+          message:
+              'لحماية حسابك، يرجى الانتظار دقيقة واحدة قبل المحاولة مجدداً.',
+          code: AuthErrorCode.rateLimited,
+        );
       }
       if (msg.contains('network') || msg.contains('connection')) {
-        return 'لا يوجد اتصال بالإنترنت. تحقق من الشبكة وحاول مجدداً.';
+        return (
+          message:
+              'تحقق من اتصال الإنترنت ثم أعد المحاولة. يمكنك أيضاً العمل على الدفتر المحلي بدون إنترنت.',
+          code: AuthErrorCode.networkError,
+        );
       }
     }
     if (e is FunctionException) {
       if (e.status == 0) {
-        return 'تعذر الاتصال بالخادم. تحقق من الإنترنت أو جرّب شبكة أخرى، ثم أعد المحاولة.';
+        return (
+          message:
+              'تعذر الاتصال بالخادم. تحقق من الإنترنت أو جرّب شبكة أخرى، ثم أعد المحاولة.',
+          code: AuthErrorCode.networkError,
+        );
       }
       final details = e.details;
       final detailsText = details is Map
@@ -1636,29 +1703,78 @@ class AuthController extends StateNotifier<AuthState> {
           : '$details';
       final message = '${e.reasonPhrase ?? ''} $detailsText'.toLowerCase();
       if (e.status == 409 || message.contains('account_exists')) {
-        return 'هذا الرقم مسجل مسبقًا. اختر «تسجيل الدخول» بدل إنشاء حساب.';
+        return (
+          message:
+              'لم يُنشأ حساب جديد لأن هذا الرقم يملك حساباً مسبقاً. سجّل دخولك بكلمة مرورك السابقة أو استعد كلمة المرور.',
+          code: AuthErrorCode.accountExists,
+        );
+      }
+      if (message.contains('invalid_otp')) {
+        return (
+          message:
+              'تأكد من إدخال أحدث رمز وصلك عبر واتساب (صالح 5 دقائق)، أو اطلب رمزاً جديداً.',
+          code: AuthErrorCode.invalidOtp,
+        );
+      }
+      if (message.contains('recovery_unavailable')) {
+        return (
+          message:
+              'لا يوجد حساب مسجّل بهذا الرقم. تأكد من الرقم ورمز الدولة أو أنشئ حساباً جديداً.',
+          code: AuthErrorCode.recoveryUnavailable,
+        );
       }
       if (e.status == 403 || message.contains('direct_auth_disabled')) {
-        return 'التسجيل المباشر غير مفعّل لهذه البيئة.';
+        return (
+          message: 'التسجيل المباشر غير مفعّل لهذه البيئة.',
+          code: AuthErrorCode.generic,
+        );
       }
       if (e.status == 422 && message.contains('invalid_phone')) {
-        return 'رقم الهاتف غير صالح. أدخله مع رمز الدولة.';
+        return (
+          message:
+              'رقم الهاتف غير صالح. تأكد من اختيار رمز الدولة وإدخال الرقم الصحيح.',
+          code: AuthErrorCode.generic,
+        );
+      }
+      if (e.status == 422 && message.contains('invalid_display_name')) {
+        return (
+          message: 'الاسم يجب أن يكون بين حرفين و120 حرفاً.',
+          code: AuthErrorCode.generic,
+        );
       }
       if (e.status == 429 || message.contains('rate_limited')) {
-        return 'محاولات كثيرة جدًا. انتظر قليلًا ثم حاول مرة أخرى.';
+        return (
+          message:
+              'محاولات كثيرة خلال وقت قصير. انتظر دقيقة واحدة ثم حاول مرة أخرى.',
+          code: AuthErrorCode.rateLimited,
+        );
       }
       if (e.status == 502 || message.contains('otp_delivery_failed')) {
-        return 'تعذر تأكيد تسليم رسالة واتساب. حاول مرة أخرى بعد 60 ثانية.';
+        return (
+          message:
+              'تأكد أن الرقم مسجّل في واتساب ومكتوب صحيحاً مع رمز الدولة، ثم أعد المحاولة بعد 60 ثانية.',
+          code: AuthErrorCode.otpDeliveryFailed,
+        );
       }
-      if (e.status == 503 || message.contains('otp_delivery_unavailable')) {
-        return 'خدمة إرسال واتساب غير متاحة حالياً. حاول بعد قليل.';
+      if (e.status == 503 ||
+          message.contains('otp_delivery_unavailable') ||
+          message.contains('otp_delivery_disabled')) {
+        return (
+          message:
+              'خدمة إرسال رموز واتساب غير متاحة مؤقتاً. أعد المحاولة بعد قليل.',
+          code: AuthErrorCode.otpDeliveryUnavailable,
+        );
       }
     }
     final typeName = e.runtimeType.toString();
     if (typeName.contains('Socket') || typeName.contains('ClientException')) {
-      return 'لا يوجد اتصال بالإنترنت. تحقق من الشبكة وحاول مجدداً.';
+      return (
+        message:
+            'تحقق من اتصال الإنترنت ثم أعد المحاولة. يمكنك أيضاً العمل على الدفتر المحلي بدون إنترنت.',
+        code: AuthErrorCode.networkError,
+      );
     }
-    return fallback;
+    return (message: fallback, code: AuthErrorCode.generic);
   }
 }
 

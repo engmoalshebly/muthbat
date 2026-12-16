@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -107,7 +109,9 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
                   height: 4,
                   decoration: BoxDecoration(
                     color: AppColors.borderMedium,
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusLine,
+                    ),
                   ),
                 ),
               ),
@@ -115,10 +119,12 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
 
               // أيقونة وعنوان التحذير
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpace.lg),
                 decoration: BoxDecoration(
                   color: AppColors.warningLight,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusSheet,
+                  ),
                   border: Border.all(
                     color: AppColors.warning.withValues(alpha: 0.3),
                   ),
@@ -126,7 +132,7 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
                 child: Column(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(AppSpace.md),
                       decoration: BoxDecoration(
                         color: AppColors.warning.withValues(alpha: 0.15),
                         shape: BoxShape.circle,
@@ -159,10 +165,12 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
 
               // تفاصيل القيد الأصلي
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpace.lg),
                 decoration: BoxDecoration(
                   color: AppColors.backgroundLight,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusMedium,
+                  ),
                   border: Border.all(color: AppColors.borderLight),
                 ),
                 child: Column(
@@ -212,13 +220,15 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
                             color: isDebt
                                 ? AppColors.debtRed.withValues(alpha: 0.1)
                                 : AppColors.paymentGreen.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusControl,
+                            ),
                           ),
                           child: Text(
                             '${isDebt ? '+' : '-'}${formatter.format(widget.entry.amount)} ${ref.read(merchantControllerProvider).currency}',
                             style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
+                              fontSize: AppTypeSize.action,
+                              fontWeight: FontWeight.w700,
                               color: isDebt
                                   ? AppColors.debtRed
                                   : AppColors.paymentGreen,
@@ -246,7 +256,9 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
                   filled: true,
                   fillColor: AppColors.backgroundLight,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                     borderSide: const BorderSide(color: AppColors.borderLight),
                   ),
                 ),

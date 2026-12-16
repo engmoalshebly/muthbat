@@ -1,3 +1,4 @@
+import 'package:muthbat/core/constants/asset_paths.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -19,7 +20,7 @@ Future<Uint8List> localStatementPdf(
   DateTime? generatedAt,
 }) async {
   final font = pw.Font.ttf(
-    await rootBundle.load('assets/fonts/29LTZaridSlab-Medium.ttf'),
+    await rootBundle.load(AssetPaths.fontRegular),
   );
   final issuedAt = generatedAt ?? DateTime.now();
   final dateFormat = DateFormat('yyyy/MM/dd');

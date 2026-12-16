@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../../../core/sync/sync_engine.dart';
@@ -92,13 +94,15 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                       ),
                       decoration: BoxDecoration(
                         color: AppColors.debtRed,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
                       ),
                       child: Text(
                         '${openDisputes.length}',
                         style: const TextStyle(
                           color: AppColors.white,
-                          fontSize: 11,
+                          fontSize: AppTypeSize.caption,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -124,13 +128,15 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                       ),
                       decoration: BoxDecoration(
                         color: AppColors.white24,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
                       ),
                       child: Text(
                         '${resolvedDisputes.length}',
                         style: const TextStyle(
                           color: AppColors.white,
-                          fontSize: 11,
+                          fontSize: AppTypeSize.caption,
                         ),
                       ),
                     ),
@@ -163,12 +169,12 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
     if (list.isEmpty) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(32),
+          padding: const EdgeInsets.all(AppSpace.section),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(AppSpace.xl),
                 decoration: BoxDecoration(
                   color: isOpenTab
                       ? AppColors.successLight
@@ -240,7 +246,7 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
           margin: const EdgeInsets.only(bottom: 12),
           decoration: BoxDecoration(
             color: AppColors.white,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
             border: Border.all(
               color: isAwaitingMerchant
                   ? AppColors.debtRed.withValues(alpha: 0.3)
@@ -256,9 +262,9 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
           ),
           child: Material(
             color: AppColors.transparent,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
             child: InkWell(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
               onTap: () {
                 Navigator.pushNamed(
                   context,
@@ -267,7 +273,7 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                 );
               },
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpace.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -308,12 +314,14 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                           ),
                           decoration: BoxDecoration(
                             color: statusColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusControl,
+                            ),
                           ),
                           child: Text(
                             item.statusLocalized,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: AppTypeSize.caption,
                               fontWeight: FontWeight.bold,
                               color: statusColor,
                             ),
@@ -326,10 +334,12 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                     // سبب الاعتراض
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(AppSpace.md),
                       decoration: BoxDecoration(
                         color: AppColors.backgroundLight,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -346,7 +356,7 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                                 'السبب: ${item.reasonLocalized}',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  fontSize: 12,
+                                  fontSize: AppTypeSize.caption,
                                   color: AppColors.textPrimary,
                                 ),
                               ),
@@ -376,8 +386,8 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                           Text(
                             'المبلغ المعترض عليه: ${currencyFormatter.format(item.entryAmount)} $currency',
                             style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              fontSize: AppTypeSize.detail,
                               color: AppColors.primary,
                             ),
                           )

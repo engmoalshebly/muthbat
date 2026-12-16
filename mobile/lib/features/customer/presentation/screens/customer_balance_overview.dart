@@ -1,6 +1,10 @@
+import 'package:muthbat/core/finance/money.dart';
+import 'package:muthbat/shared/widgets/summary_card.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import '../../../../app/theme/app_colors.dart';
+import '../../../../app/theme/app_decorations.dart';
 import '../../data/models/customer_summary_model.dart';
 
 /// Compact customer portfolio header. Currency totals stay separate to avoid
@@ -12,25 +16,20 @@ class CustomerBalanceOverview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totals = <String, List<double>>{};
+    final totals = <String, List<int>>{};
     for (final account in summaries) {
       final values = totals.putIfAbsent(account.currencyCode, () => [0, 0]);
       if (account.currentBalance > 0) {
-        values[0] += account.currentBalance;
+        values[0] += Money.fromNum(account.currentBalance).minorUnits;
       } else if (account.currentBalance < 0) {
-        values[1] += account.currentBalance.abs();
+        values[1] += Money.fromNum(account.currentBalance.abs()).minorUnits;
       }
     }
     final shopsCount = summaries.map((s) => s.businessId).toSet().length;
-    final format = NumberFormat('#,##0.##');
+    final format = NumberFormat('#,##0.####');
 
-    return Container(
+    return SummaryCard(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.summarySurface,
-        borderRadius: BorderRadius.circular(12),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -44,21 +43,27 @@ class CustomerBalanceOverview extends StatelessWidget {
                       'أرصدتك لدى المتاجر',
                       style: TextStyle(
                         color: AppColors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
+                        fontSize: AppTypeSize.body,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     SizedBox(height: 2),
                     Text(
                       'ملخص الحساب',
-                      style: TextStyle(color: AppColors.white70, fontSize: 12),
+                      style: TextStyle(
+                        color: AppColors.onSummary,
+                        fontSize: AppTypeSize.caption,
+                      ),
                     ),
                   ],
                 ),
               ),
               Text(
                 '$shopsCount بقالات',
-                style: const TextStyle(color: AppColors.white70, fontSize: 12),
+                style: const TextStyle(
+                  color: AppColors.onSummary,
+                  fontSize: AppTypeSize.caption,
+                ),
               ),
             ],
           ),
@@ -67,8 +72,8 @@ class CustomerBalanceOverview extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.white.withValues(alpha: .1),
-                borderRadius: BorderRadius.circular(8),
+                color: AppColors.summaryTile,
+                borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
               ),
               child: const Text(
                 'ستظهر أرصدتك هنا بعد ربط حسابك بالمتاجر.',
@@ -80,36 +85,58 @@ class CustomerBalanceOverview extends StatelessWidget {
             for (final total in totals.entries)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _BalanceTile(
-                        label: 'عليك',
-                        amount: format.format(total.value[0]),
-                        currency: total.key,
-                        icon: Icons.arrow_upward_rounded,
-                        tint: const Color(0xFFFFD7D4),
-                      ),
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: _BalanceTile(
-                        label: 'لك',
-                        amount: format.format(total.value[1]),
-                        currency: total.key,
-                        icon: Icons.arrow_downward_rounded,
-                        tint: const Color(0xFFD3F5E5),
-                      ),
-                    ),
-                  ],
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final amounts = total.value
+                        .map(
+                          (v) =>
+                              format.format(Money.fromMinorUnits(v).toDouble()),
+                        )
+                        .toList();
+                    final longest = amounts
+                        .map((a) => a.length + total.key.length + 1)
+                        .reduce((a, b) => a > b ? a : b);
+                    final needed =
+                        MediaQuery.textScalerOf(
+                              context,
+                            ).scale(AppTypeSize.action) *
+                            longest *
+                            .6 +
+                        48;
+                    final stack =
+                        constraints.maxWidth < 2 * needed + AppSpace.sm;
+                    return Wrap(
+                      spacing: AppSpace.sm,
+                      runSpacing: AppSpace.sm,
+                      children: [
+                        for (int i = 0; i < 2; i++)
+                          SizedBox(
+                            width: stack
+                                ? constraints.maxWidth
+                                : (constraints.maxWidth - AppSpace.sm) / 2,
+                            child: _BalanceTile(
+                              label: i == 0 ? 'عليك' : 'لك',
+                              amount: amounts[i],
+                              currency: total.key,
+                              icon: i == 0
+                                  ? Icons.arrow_upward_rounded
+                                  : Icons.arrow_downward_rounded,
+                              tint: i == 0
+                                  ? AppColors.summaryPayable
+                                  : AppColors.summaryReceivable,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ),
           if (totals.length > 1)
             Text(
               'الأرصدة مفصولة حسب العملة',
               style: TextStyle(
-                color: AppColors.white.withValues(alpha: .72),
-                fontSize: 10,
+                color: AppColors.onSummary,
+                fontSize: AppTypeSize.caption,
               ),
               textAlign: TextAlign.center,
             ),
@@ -139,8 +166,8 @@ class _BalanceTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppColors.white.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(8),
+        color: AppColors.summaryTile,
+        borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
         border: Border.all(color: AppColors.white24),
       ),
       child: Row(
@@ -154,22 +181,18 @@ class _BalanceTile extends StatelessWidget {
                 Text(
                   label,
                   style: const TextStyle(
-                    color: AppColors.white70,
-                    fontSize: 13,
+                    color: AppColors.onSummary,
+                    fontSize: AppTypeSize.detail,
                   ),
                 ),
                 const SizedBox(height: 4),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    '$amount $currency',
-                    maxLines: 1,
-                    style: TextStyle(
-                      color: tint,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
+                Text(
+                  '$amount $currency',
+                  textDirection: TextDirection.ltr,
+                  style: TextStyle(
+                    color: tint,
+                    fontSize: AppTypeSize.action,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],

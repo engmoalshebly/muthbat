@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
@@ -28,6 +30,29 @@ const List<CountryInfo> supportedCountries = [
   CountryInfo(name: 'الأردن', dialCode: '+962', flag: '🇯🇴', code: 'JO'),
   CountryInfo(name: 'العراق', dialCode: '+964', flag: '🇮🇶', code: 'IQ'),
 ];
+
+/// يفصل رقم E.164 إلى الدولة المطابقة والرقم المحلي لملء الحقول تلقائياً.
+({CountryInfo country, String localNumber}) splitPhoneBySupportedCountry(
+  String? phone,
+) {
+  final raw = (phone ?? '').trim();
+  if (raw.isEmpty) {
+    return (country: supportedCountries.first, localNumber: '');
+  }
+  final normalized = raw.startsWith('+') ? raw : '+$raw';
+  for (final country in supportedCountries) {
+    if (normalized.startsWith(country.dialCode)) {
+      return (
+        country: country,
+        localNumber: normalized.substring(country.dialCode.length),
+      );
+    }
+  }
+  return (
+    country: supportedCountries.first,
+    localNumber: raw.replaceFirst(RegExp(r'^\+'), ''),
+  );
+}
 
 /// زر منبثق لاختيار مفتاح الدولة
 class CountryCodePickerButton extends StatelessWidget {
@@ -61,7 +86,9 @@ class CountryCodePickerButton extends StatelessWidget {
                     height: 4,
                     decoration: BoxDecoration(
                       color: AppColors.borderLight,
-                      borderRadius: BorderRadius.circular(2),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusLine,
+                      ),
                     ),
                   ),
                 ),
@@ -92,7 +119,7 @@ class CountryCodePickerButton extends StatelessWidget {
                         },
                         leading: Text(
                           country.flag,
-                          style: const TextStyle(fontSize: 26),
+                          style: const TextStyle(fontSize: AppTypeSize.heading),
                         ),
                         title: Text(
                           country.name,
@@ -104,14 +131,14 @@ class CountryCodePickerButton extends StatelessWidget {
                               ).copyWith(
                                 fontWeight: isSelected
                                     ? FontWeight.w700
-                                    : FontWeight.w500,
+                                    : FontWeight.w400,
                               ),
                         ),
                         trailing: Text(
                           country.dialCode,
                           textDirection: TextDirection.ltr,
                           style: AppTypography.financialAmount(
-                            fontSize: 15,
+                            fontSize: AppTypeSize.body,
                             color: isSelected
                                 ? AppColors.secondary
                                 : AppColors.textSecondary,
@@ -134,23 +161,26 @@ class CountryCodePickerButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: () => _showPicker(context),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: AppColors.primaryContainer.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(selectedCountry.flag, style: const TextStyle(fontSize: 20)),
+            Text(
+              selectedCountry.flag,
+              style: const TextStyle(fontSize: AppTypeSize.title),
+            ),
             const SizedBox(width: 6),
             Text(
               selectedCountry.dialCode,
               textDirection: TextDirection.ltr,
               style: AppTypography.financialAmount(
-                fontSize: 14,
+                fontSize: AppTypeSize.label,
                 color: AppColors.primary,
                 fontWeight: FontWeight.w700,
               ),

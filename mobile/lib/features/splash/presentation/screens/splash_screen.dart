@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../../app/theme/app_typography.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -218,8 +220,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                           AppConstants.appNameArabic,
                           style: TextStyle(
                             fontFamily: AppTypography.fontFamily,
-                            fontSize: 46,
-                            fontWeight: FontWeight.w900,
+                            fontSize: AppTypeSize.hero,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.white,
                             letterSpacing: -0.5,
                             height: 1.1,
@@ -254,8 +256,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                               AppConstants.appNameEnglish,
                               style: TextStyle(
                                 fontFamily: AppTypography.fontFamily,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
+                                fontSize: AppTypeSize.label,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 6.0,
                                 color: AppColors.secondaryLight,
                               ),
@@ -289,7 +291,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                           ),
                           decoration: BoxDecoration(
                             color: AppColors.white.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusSheet,
+                            ),
                             border: Border.all(
                               color: AppColors.white.withValues(alpha: 0.1),
                               width: 1,
@@ -311,8 +315,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                                 AppConstants.appTagline,
                                 style: TextStyle(
                                   fontFamily: AppTypography.fontFamily,
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: AppTypeSize.label,
+                                  fontWeight: FontWeight.w700,
                                   color: AppColors.textWhiteSecondary,
                                 ),
                               ),
@@ -340,7 +344,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                       SizedBox(
                         width: 120,
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
+                          borderRadius: BorderRadius.circular(
+                            AppDecorations.radiusTiny,
+                          ),
                           child: LinearProgressIndicator(
                             minHeight: 2.5,
                             backgroundColor: AppColors.white.withValues(
@@ -371,8 +377,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                             AppConstants.securityBadgeText,
                             style: TextStyle(
                               fontFamily: AppTypography.fontFamily,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
+                              fontSize: AppTypeSize.caption,
+                              fontWeight: FontWeight.w400,
                               color: AppColors.textWhiteSecondary.withValues(
                                 alpha: 0.7,
                               ),

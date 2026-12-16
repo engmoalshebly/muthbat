@@ -1,3 +1,4 @@
+import 'package:muthbat/core/constants/asset_paths.dart';
 import '../../../app/theme/app_document_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
@@ -20,7 +21,7 @@ Future<Uint8List> customerLedgerPdf({
     throw ArgumentError('لا يمكن خلط حسابات البقالات أو العملات في هذا الكشف');
   }
   final font = pw.Font.ttf(
-    await rootBundle.load('assets/fonts/29LTZaridSlab-Medium.ttf'),
+    await rootBundle.load(AssetPaths.fontRegular),
   );
   final document = pw.Document();
   const labels = {

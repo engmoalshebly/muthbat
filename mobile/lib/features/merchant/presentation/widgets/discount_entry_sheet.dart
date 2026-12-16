@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -127,7 +129,9 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
                   height: 4,
                   decoration: BoxDecoration(
                     color: AppColors.borderMedium,
-                    borderRadius: BorderRadius.circular(2),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusLine,
+                    ),
                   ),
                 ),
               ),
@@ -135,10 +139,12 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
 
               // عنوان الخصم مع أيقونة ذهبية
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(AppSpace.lg),
                 decoration: BoxDecoration(
                   gradient: AppColors.goldGradient,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusSheet,
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -146,7 +152,9 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: AppColors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusMedium,
+                        ),
                       ),
                       child: const Icon(
                         Icons.local_offer_rounded,
@@ -189,7 +197,9 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
                 ),
                 decoration: BoxDecoration(
                   color: AppColors.accentGoldContainer,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -246,8 +256,8 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
                 ),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w800,
+                  fontSize: AppTypeSize.display,
+                  fontWeight: FontWeight.w700,
                   color: AppColors.accentGoldDark,
                 ),
                 decoration: InputDecoration(
@@ -260,11 +270,15 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
                   filled: true,
                   fillColor: AppColors.backgroundLight,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                     borderSide: const BorderSide(color: AppColors.borderLight),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                     borderSide: const BorderSide(
                       color: AppColors.accentGold,
                       width: 2,
@@ -325,11 +339,15 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
                   filled: true,
                   fillColor: AppColors.backgroundLight,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                     borderSide: const BorderSide(color: AppColors.borderLight),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                     borderSide: const BorderSide(
                       color: AppColors.accentGold,
                       width: 2,

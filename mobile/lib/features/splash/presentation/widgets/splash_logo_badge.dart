@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/constants/asset_paths.dart';
@@ -15,7 +16,7 @@ class SplashLogoBadge extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(32),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusHero),
         boxShadow: [
           BoxShadow(
             color: AppColors.primaryDark.withValues(alpha: 0.5),

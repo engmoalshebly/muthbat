@@ -1,3 +1,6 @@
+import 'package:muthbat/shared/widgets/account_components.dart';
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -51,7 +54,7 @@ class _LocalReportsState extends State<LocalReports> {
           height: 28,
           decoration: BoxDecoration(
             color: AppColors.primary,
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusTiny),
           ),
         ),
         const SizedBox(width: 9),
@@ -62,15 +65,15 @@ class _LocalReportsState extends State<LocalReports> {
               Text(
                 title,
                 style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
+                  fontSize: AppTypeSize.subtitle,
+                  fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
                 ),
               ),
               Text(
                 caption,
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: AppTypeSize.caption,
                   color: AppColors.textSecondary,
                 ),
               ),
@@ -95,7 +98,7 @@ class _LocalReportsState extends State<LocalReports> {
           padding: const EdgeInsets.all(7),
           decoration: BoxDecoration(
             color: AppColors.primaryContainer,
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
           ),
           child: Icon(icon, size: 16, color: AppColors.primary),
         ),
@@ -104,8 +107,8 @@ class _LocalReportsState extends State<LocalReports> {
           child: Text(
             title,
             style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
+              fontSize: AppTypeSize.action,
+              fontWeight: FontWeight.w700,
               color: AppColors.textPrimary,
             ),
           ),
@@ -116,7 +119,7 @@ class _LocalReportsState extends State<LocalReports> {
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: AppColors.surfaceLight,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
         border: Border.all(color: AppColors.borderLight),
       ),
       clipBehavior: Clip.antiAlias,
@@ -138,7 +141,7 @@ class _LocalReportsState extends State<LocalReports> {
                   child: Text(
                     subtitle,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: AppTypeSize.caption,
                       color: AppColors.textSecondary,
                     ),
                   ),
@@ -156,7 +159,7 @@ class _LocalReportsState extends State<LocalReports> {
                   Text(
                     subtitle,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: AppTypeSize.caption,
                       color: AppColors.textSecondary,
                     ),
                   ),
@@ -179,7 +182,10 @@ class _LocalReportsState extends State<LocalReports> {
       const SizedBox(width: 6),
       Text(
         label,
-        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        style: const TextStyle(
+          fontSize: AppTypeSize.detail,
+          color: AppColors.textSecondary,
+        ),
       ),
     ],
   );
@@ -204,7 +210,9 @@ class _LocalReportsState extends State<LocalReports> {
         ? null
         : DateTime(today.year, today.month, today.day - period + 1);
     DateTime date(JsonMap e) => DateTime.parse(e['occurred_at']).toLocal();
-    final history = entries.where((e) => date(e).isBefore(end)).toList();
+    final history = entries
+        .where((e) => date(e).isBefore(end) && !date(e).isAfter(now))
+        .toList();
     final reversed = history
         .where((e) => e['reverses'] != null)
         .map((e) => e['reverses'])
@@ -312,13 +320,13 @@ class _LocalReportsState extends State<LocalReports> {
       if (e['type'] == 'debt') debtBuckets[i] += e['minor'] as int;
       if (e['type'] == 'payment') paymentBuckets[i] += e['minor'] as int;
     }
-    final peak = [...debtBuckets, ...paymentBuckets].fold<int>(0, math.max);
+
     final metrics = [
       ('ديون مسجلة', debts, AppIcons.debt, AppColors.debt),
       ('دفعات مستلمة', payments, AppIcons.receivePayment, AppColors.payment),
       ('خصومات ممنوحة', discounts, AppIcons.discount, AppColors.discount),
       (
-        'صافي الحركة',
+        'صافي العمليات الفعالة',
         debts - payments - discounts,
         AppIcons.wallet,
         AppColors.primary,
@@ -358,7 +366,9 @@ class _LocalReportsState extends State<LocalReports> {
                 padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
                   color: AppColors.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
                 ),
                 child: const BrandLogo.icon(width: 34, height: 34),
               ),
@@ -370,15 +380,15 @@ class _LocalReportsState extends State<LocalReports> {
                     const Text(
                       'التقرير المالي',
                       style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
+                        fontSize: AppTypeSize.pageTitle,
+                        fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
                       ),
                     ),
                     Text(
                       'دفتر ${doc['name'] ?? 'الحسابات'} • $currency',
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: AppTypeSize.detail,
                         color: AppColors.textSecondary,
                       ),
                     ),
@@ -441,7 +451,7 @@ class _LocalReportsState extends State<LocalReports> {
                   }),
                   child: const Text(
                     'إعادة ضبط',
-                    style: TextStyle(fontSize: 12),
+                    style: TextStyle(fontSize: AppTypeSize.caption),
                   ),
                 ),
             ],
@@ -450,7 +460,7 @@ class _LocalReportsState extends State<LocalReports> {
           Text(
             periodLabel,
             style: const TextStyle(
-              fontSize: 12,
+              fontSize: AppTypeSize.caption,
               color: AppColors.textSecondary,
             ),
           ),
@@ -464,7 +474,7 @@ class _LocalReportsState extends State<LocalReports> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: balanceColor,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -484,7 +494,7 @@ class _LocalReportsState extends State<LocalReports> {
                         balanceTitle,
                         style: const TextStyle(
                           color: AppColors.white,
-                          fontSize: 14,
+                          fontSize: AppTypeSize.label,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -495,8 +505,8 @@ class _LocalReportsState extends State<LocalReports> {
                 Text(
                   '${money(receivable > 0 ? receivable : credit)} $currency',
                   style: const TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.w800,
+                    fontSize: AppTypeSize.amount,
+                    fontWeight: FontWeight.w700,
                     color: AppColors.white,
                   ),
                 ),
@@ -508,7 +518,10 @@ class _LocalReportsState extends State<LocalReports> {
                       : customers.isEmpty
                       ? 'لا توجد حركة خلال الفترة'
                       : 'أرصدة العملاء المحددين متوازنة',
-                  style: const TextStyle(fontSize: 13, color: AppColors.white),
+                  style: const TextStyle(
+                    fontSize: AppTypeSize.detail,
+                    color: AppColors.white,
+                  ),
                 ),
                 if (hasBoth) ...[
                   const SizedBox(height: 8),
@@ -518,7 +531,10 @@ class _LocalReportsState extends State<LocalReports> {
                     children: [
                       const Text(
                         'أرصدة مقدمة للعملاء',
-                        style: TextStyle(color: AppColors.white, fontSize: 13),
+                        style: TextStyle(
+                          color: AppColors.white,
+                          fontSize: AppTypeSize.detail,
+                        ),
                       ),
                       Text(
                         '${money(credit)} $currency',
@@ -533,7 +549,10 @@ class _LocalReportsState extends State<LocalReports> {
                 const SizedBox(height: 6),
                 const Text(
                   'أرصدة العملاء ذوي الحركة في الفترة • حتى نهايتها',
-                  style: TextStyle(color: AppColors.white, fontSize: 11),
+                  style: TextStyle(
+                    color: AppColors.white,
+                    fontSize: AppTypeSize.caption,
+                  ),
                 ),
               ],
             ),
@@ -543,185 +562,27 @@ class _LocalReportsState extends State<LocalReports> {
             'حركة الفترة',
             '${activity.length} عملية فعالة • ${customers.length} عميل ذوو حركة',
           ),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final columns = constraints.maxWidth < 300 ? 1 : 2;
-              return Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: metrics
-                    .map(
-                      (m) => Container(
-                        width:
-                            (constraints.maxWidth - (columns - 1) * 10) /
-                            columns,
-                        padding: const EdgeInsets.all(11),
-                        decoration: BoxDecoration(
-                          color: Color.alphaBlend(
-                            m.$4.withValues(alpha: .07),
-                            AppColors.surfaceLight,
-                          ),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: m.$4.withValues(alpha: .15),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(m.$3, size: 16, color: m.$4),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    m.$1,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: AppColors.textPrimary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '${money(m.$2)} $currency',
-                              style: TextStyle(
-                                fontSize: 19,
-                                fontWeight: FontWeight.w800,
-                                color: m.$4,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                    .toList(),
-              );
-            },
-          ),
+          ReportMetrics([
+            for (final m in metrics)
+              (m.$1, '${money(m.$2)} $currency', m.$3, m.$4),
+          ]),
           const SizedBox(height: 14),
           panel(
             'حركة الديون والتحصيل',
             'مقارنة المبالغ خلال الفترة • $currency',
-            Column(
-              children: [
-                Wrap(
-                  spacing: 20,
-                  runSpacing: 8,
-                  children: [
-                    legend('ديون', AppColors.debt),
-                    legend('دفعات', AppColors.payment),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                if (peak == 0)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('لا توجد ديون أو دفعات في هذه الفترة'),
-                  )
-                else
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final width = math.max(
-                        constraints.maxWidth,
-                        dates.length * 54.0,
-                      );
-                      return SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: SizedBox(
-                          width: width,
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: List.generate(
-                              dates.length,
-                              (i) => Expanded(
-                                child: Column(
-                                  children: [
-                                    SizedBox(
-                                      height: 150,
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          for (final bar in [
-                                            (
-                                              debtBuckets[i],
-                                              AppColors.debt,
-                                              'ديون',
-                                            ),
-                                            (
-                                              paymentBuckets[i],
-                                              AppColors.payment,
-                                              'دفعات',
-                                            ),
-                                          ])
-                                            Tooltip(
-                                              triggerMode:
-                                                  TooltipTriggerMode.tap,
-                                              message:
-                                                  '${bar.$3}: ${money(bar.$1)} $currency',
-                                              child: Container(
-                                                width: 12,
-                                                height: bar.$1 == 0
-                                                    ? 2
-                                                    : math.max(
-                                                        4.0,
-                                                        144 * bar.$1 / peak,
-                                                      ),
-                                                margin:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 2,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: bar.$2.withValues(
-                                                    alpha: bar.$1 == 0
-                                                        ? .15
-                                                        : 1,
-                                                  ),
-                                                  borderRadius:
-                                                      const BorderRadius.vertical(
-                                                        top: Radius.circular(4),
-                                                      ),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      DateFormat(
-                                        monthly ? 'MM/yy' : 'd/M',
-                                      ).format(dates[i]),
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                if (peak > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                      'أعلى عمود: ${money(peak)} $currency • اضغط العمود لعرض المبلغ',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
+            MovementChart(
+              labels: ('ديون', 'دفعات'),
+              format: money,
+              rows: [
+                for (int i = 0; i < dates.length; i++)
+                  (
+                    monthly
+                        ? DateFormat('MM/yyyy').format(dates[i])
+                        : days <= 7
+                        ? DateFormat('EEE d/M', 'ar').format(dates[i])
+                        : '${DateFormat('d/M').format(dates[i])} – ${DateFormat('d/M').format((i + 1 < dates.length ? dates[i + 1] : end).subtract(const Duration(microseconds: 1)))}',
+                    debtBuckets[i],
+                    paymentBuckets[i],
                   ),
               ],
             ),
@@ -752,8 +613,8 @@ class _LocalReportsState extends State<LocalReports> {
                           Text(
                             '${customers.length}',
                             style: const TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w800,
+                              fontSize: AppTypeSize.headline,
+                              fontWeight: FontWeight.w700,
                               color: AppColors.textPrimary,
                             ),
                           ),
@@ -821,7 +682,9 @@ class _LocalReportsState extends State<LocalReports> {
                             ),
                             const SizedBox(height: 7),
                             ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusSmall,
+                              ),
                               child: LinearProgressIndicator(
                                 value: value / balances[top.first['id']]!,
                                 minHeight: 5,
@@ -880,7 +743,7 @@ class _LocalReportsState extends State<LocalReports> {
                                           '${item.$1}: ${money(item.$2)}',
                                           style: TextStyle(
                                             color: item.$3,
-                                            fontSize: 13,
+                                            fontSize: AppTypeSize.detail,
                                           ),
                                         ),
                                   ],
@@ -902,7 +765,7 @@ class _LocalReportsState extends State<LocalReports> {
               title: Text(
                 'كيف تُحسب أرقام التقرير؟',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: AppTypeSize.detail,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textSecondary,
                 ),
@@ -911,7 +774,7 @@ class _LocalReportsState extends State<LocalReports> {
                 Text(
                   'تشمل البطاقات والرسوم العملاء ذوي الحركة في الفترة المختارة. أرصدتهم محسوبة حتى نهاية الفترة وتشمل الرصيد السابق. تستبعد إحصاءات الحركة القيود المعكوسة حتى ذلك التاريخ. صافي الحركة = الديون − الدفعات − الخصومات؛ لا يمثل الرصيد الختامي.',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: AppTypeSize.caption,
                     color: AppColors.textSecondary,
                     height: 1.6,
                   ),

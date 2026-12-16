@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -75,7 +76,7 @@ class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
           if (rows.isEmpty) {
             return const Center(
               child: Padding(
-                padding: EdgeInsets.all(32),
+                padding: EdgeInsets.all(AppSpace.section),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -90,7 +91,7 @@ class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
           return RefreshIndicator(
             onRefresh: () async => _refresh(),
             child: ListView.separated(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(AppSpace.lg),
               itemCount: rows.length,
               separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (context, index) => _RejectedOperationCard(
@@ -131,7 +132,7 @@ class _RejectedOperationCard extends StatelessWidget {
     return Card(
       color: AppColors.errorLight,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppSpace.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

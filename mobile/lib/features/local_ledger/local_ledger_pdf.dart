@@ -7,11 +7,11 @@ import 'local_ledger_store.dart';
 
 Future<Uint8List> localLedgerPdf(JsonMap doc, JsonMap customer) async {
   final font = pw.Font.ttf(
-    await rootBundle.load('assets/fonts/29LTZaridSlab-Medium.ttf'),
+    await rootBundle.load(AssetPaths.fontRegular),
   );
   final pdf = pw.Document();
   final bold = pw.Font.ttf(
-    await rootBundle.load('assets/fonts/29LTZaridSlab-Bold.ttf'),
+    await rootBundle.load(AssetPaths.fontBold),
   );
   final logo = (await rootBundle.load(AssetPaths.mark)).buffer.asUint8List();
   var running = 0;

@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -159,7 +161,7 @@ class _CreateLedgerEntrySheetState
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
             ),
           ),
         );
@@ -190,7 +192,9 @@ class _CreateLedgerEntrySheetState
               height: 34,
               decoration: BoxDecoration(
                 color: accent.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusControl,
+                ),
               ),
               child: Icon(
                 isDebt ? Icons.north_east_rounded : Icons.south_west_rounded,
@@ -205,7 +209,7 @@ class _CreateLedgerEntrySheetState
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 18,
+                  fontSize: AppTypeSize.section,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
                 ),
@@ -235,7 +239,9 @@ class _CreateLedgerEntrySheetState
               foregroundColor: AppColors.white,
               minimumSize: const Size.fromHeight(54),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusMedium,
+                ),
               ),
             ),
             icon: _isSubmitting
@@ -254,7 +260,10 @@ class _CreateLedgerEntrySheetState
                   : isDebt
                   ? 'حفظ الدين'
                   : 'حفظ السداد',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              style: const TextStyle(
+                fontSize: AppTypeSize.action,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ),
@@ -266,7 +275,7 @@ class _CreateLedgerEntrySheetState
           key: _formKey,
           child: SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(AppSpace.lg),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -277,10 +286,12 @@ class _CreateLedgerEntrySheetState
                 _sectionTitle('تفاصيل العملية', Icons.receipt_long_outlined),
                 const SizedBox(height: 12),
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(AppSpace.md),
                   decoration: BoxDecoration(
                     color: AppColors.white,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                     border: Border.all(color: AppColors.borderLight),
                   ),
                   child: Column(
@@ -320,7 +331,10 @@ class _CreateLedgerEntrySheetState
                         minLines: 1,
                         maxLines: 3,
                         maxLength: 500,
-                        style: const TextStyle(fontSize: 14, height: 1.4),
+                        style: const TextStyle(
+                          fontSize: AppTypeSize.label,
+                          height: 1.4,
+                        ),
                         decoration: InputDecoration(
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
@@ -352,7 +366,9 @@ class _CreateLedgerEntrySheetState
                 Container(
                   decoration: BoxDecoration(
                     color: AppColors.white,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusMedium,
+                    ),
                     border: Border.all(color: AppColors.borderLight),
                   ),
                   clipBehavior: Clip.antiAlias,
@@ -369,7 +385,7 @@ class _CreateLedgerEntrySheetState
                     title: const Text(
                       'تفاصيل إضافية',
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: AppTypeSize.body,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -378,7 +394,7 @@ class _CreateLedgerEntrySheetState
                           ? 'تاريخ الاستحقاق والمرفقات · اختياري'
                           : 'المرفقات · اختياري',
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: AppTypeSize.caption,
                         color: AppColors.textSecondary,
                       ),
                     ),
@@ -413,8 +429,8 @@ class _CreateLedgerEntrySheetState
       Text(
         title,
         style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w800,
+          fontSize: AppTypeSize.action,
+          fontWeight: FontWeight.w700,
           color: AppColors.textPrimary,
         ),
       ),
@@ -424,10 +440,10 @@ class _CreateLedgerEntrySheetState
   /// بطاقة ملخص العميل وأرصدته متعددة العملات
   Widget _buildCustomerInfoCard() {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpace.md),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
         border: Border.all(color: AppColors.borderLight),
       ),
       child: Row(
@@ -449,9 +465,9 @@ class _CreateLedgerEntrySheetState
                 const Text(
                   'العميل',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: AppTypeSize.caption,
                     color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -462,9 +478,9 @@ class _CreateLedgerEntrySheetState
                   style: const TextStyle(
                     fontFamily: 'sans-serif',
                     fontFamilyFallback: ['Arial'],
-                    fontSize: 16,
+                    fontSize: AppTypeSize.action,
                     height: 1.35,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                     color: AppColors.textPrimary,
                   ),
                 ),
@@ -489,8 +505,8 @@ class _CreateLedgerEntrySheetState
                   ? 'عليه: ${NumberFormat('#,##0').format(bal)} ${ref.read(merchantControllerProvider).currency}'
                   : 'له: ${NumberFormat('#,##0').format(bal.abs())} ${ref.read(merchantControllerProvider).currency}'),
         style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
+          fontSize: AppTypeSize.detail,
+          fontWeight: FontWeight.w700,
           color: AppColors.balanceColor(bal),
         ),
       );
@@ -510,14 +526,17 @@ class _CreateLedgerEntrySheetState
     if (balanceStrings.isEmpty) {
       return const Text(
         'الرصيد: خالص بكافة العملات (0)',
-        style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+        style: TextStyle(
+          fontSize: AppTypeSize.detail,
+          color: AppColors.textMuted,
+        ),
       );
     }
 
     return Text(
       balanceStrings.join(' | '),
       style: const TextStyle(
-        fontSize: 13,
+        fontSize: AppTypeSize.detail,
         fontWeight: FontWeight.w700,
         color: AppColors.secondary,
       ),
@@ -537,7 +556,10 @@ class _CreateLedgerEntrySheetState
       backgroundColor: AppColors.white,
       foregroundColor: AppColors.textSecondary,
       padding: const EdgeInsets.symmetric(vertical: 8),
-      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      textStyle: const TextStyle(
+        fontSize: AppTypeSize.body,
+        fontWeight: FontWeight.w700,
+      ),
     ),
     segments: const [
       ButtonSegment(
@@ -584,7 +606,7 @@ class _CreateLedgerEntrySheetState
                 _currencyInfo(code).name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13),
+                style: const TextStyle(fontSize: AppTypeSize.detail),
               ),
             ),
           )
@@ -607,8 +629,8 @@ class _CreateLedgerEntrySheetState
       textDirection: TextDirection.ltr,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       style: const TextStyle(
-        fontSize: 22,
-        fontWeight: FontWeight.w900,
+        fontSize: AppTypeSize.pageTitle,
+        fontWeight: FontWeight.w700,
         color: AppColors.textPrimary,
       ),
       decoration: InputDecoration(
@@ -622,18 +644,18 @@ class _CreateLedgerEntrySheetState
         prefixIcon: const Icon(Icons.payments_outlined, size: 22),
         suffixText: currSymbol,
         suffixStyle: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w800,
+          fontSize: AppTypeSize.label,
+          fontWeight: FontWeight.w700,
           color: AppColors.primary,
         ),
         filled: true,
         fillColor: AppColors.backgroundLight,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           borderSide: const BorderSide(color: AppColors.neutralBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           borderSide: const BorderSide(color: AppColors.neutralBorder),
         ),
       ),
@@ -724,7 +746,7 @@ class _CreateLedgerEntrySheetState
               entry.value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13),
+              style: const TextStyle(fontSize: AppTypeSize.detail),
             ),
           ),
         )
@@ -739,10 +761,10 @@ class _CreateLedgerEntrySheetState
   /// حقول تفاصيل التحويل البنكي / الصرافة
   Widget _buildBankTransferFields() {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpace.md),
       decoration: BoxDecoration(
         color: AppColors.successSurfaceSoft,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
         border: Border.all(color: AppColors.successBorder),
       ),
       child: Column(
@@ -793,7 +815,7 @@ class _CreateLedgerEntrySheetState
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: AppColors.backgroundLight,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           border: Border.all(color: AppColors.borderLight),
         ),
         child: Row(
@@ -810,10 +832,10 @@ class _CreateLedgerEntrySheetState
               child: Text(
                 dateText,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: AppTypeSize.label,
                   fontWeight: _dueDate != null
                       ? FontWeight.w700
-                      : FontWeight.w500,
+                      : FontWeight.w400,
                   color: _dueDate != null
                       ? AppColors.textPrimary
                       : AppColors.textSecondary,

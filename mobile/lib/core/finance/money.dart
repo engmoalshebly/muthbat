@@ -29,14 +29,32 @@ class Money {
       throw RangeError.range(decimalScale, 0, scale, 'decimalScale');
     }
     final money = Money.fromText(value);
-    final quantum = _pow10(scale - decimalScale);
-    if (money.minorUnits % quantum != 0) {
+
+    if (!money.fitsScale(decimalScale)) {
       throw FormatException(
         'Amount supports at most $decimalScale decimal places',
       );
     }
     return money;
   }
+
+  bool fitsScale(int decimalScale) {
+    if (decimalScale < 0 || decimalScale > scale) {
+      throw RangeError.range(decimalScale, 0, scale, 'decimalScale');
+    }
+    return minorUnits % _pow10(scale - decimalScale) == 0;
+  }
+
+  /// Show at least cents in amount messages without hiding finer units.
+  String toDisplayString() {
+    final exact = toDecimalString();
+    return fitsScale(2)
+        ? exact.substring(0, exact.length - 2)
+        : toCompactString();
+  }
+
+  String toCompactString() =>
+      toDecimalString().replaceFirst(RegExp(r'\.?0+$'), '');
 
   static int _pow10(int exponent) {
     var result = 1;

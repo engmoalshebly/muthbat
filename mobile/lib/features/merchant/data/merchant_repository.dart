@@ -872,7 +872,7 @@ class MerchantRepository {
       currencyCode,
     );
     String show(int minor) =>
-        '${Money.fromMinorUnits(minor).toDouble().toStringAsFixed(2)} $currencyCode';
+        '${Money.fromMinorUnits(minor).toDisplayString()} $currencyCode';
     final limit = snapshot.creditLimitMinor;
     if ((entryType == 'debt' || entryType == 'opening_balance') &&
         limit != null &&

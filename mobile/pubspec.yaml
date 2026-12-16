@@ -67,25 +67,19 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   fonts:
-    - family: ZaridSlab
+    - family: Tajawal
       fonts:
-        - asset: assets/fonts/29LTZaridSlab-ExtraLight.ttf
-          weight: 200
-        - asset: assets/fonts/29LTZaridSlab-Light.ttf
-          weight: 300
-        - asset: assets/fonts/29LTZaridSlab-Regular.ttf
+        - asset: assets/fonts/Tajawal-Regular.ttf
           weight: 400
-        - asset: assets/fonts/29LTZaridSlab-Medium.ttf
+        - asset: assets/fonts/Tajawal-Medium.ttf
           weight: 500
-        - asset: assets/fonts/29LTZaridSlab-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/29LTZaridSlab-Bold.ttf
+        - asset: assets/fonts/Tajawal-Bold.ttf
           weight: 700
-        - asset: assets/fonts/29LTZaridSlab-Black.ttf
-          weight: 900
+        - asset: assets/fonts/Tajawal-ExtraBold.ttf
+          weight: 800
 
   assets:
-    - assets/fonts/
+    - assets/fonts/OFL.txt
     - assets/logos/brand_app_icon.png
     - assets/logos/brand_horizontal_ar.png
     - assets/logos/brand_horizontal_monochrome.png

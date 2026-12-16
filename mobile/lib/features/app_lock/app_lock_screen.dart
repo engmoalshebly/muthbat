@@ -1,3 +1,4 @@
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/theme/app_colors.dart';
@@ -90,7 +91,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
             child: Center(
               child: SingleChildScrollView(
                 child: Padding(
-                  padding: const EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(AppSpace.xxl),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -104,7 +105,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
                         'أدخل رمز القفل',
                         style: TextStyle(
                           color: AppColors.white,
-                          fontSize: 18,
+                          fontSize: AppTypeSize.section,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

@@ -1,13 +1,16 @@
-import '../widgets/compact_auth_layout.dart';
-import '../widgets/auth_role_tabs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
+import '../../../../app/theme/app_colors.dart';
 import '../../../../core/config/env.dart';
+import '../../../../shared/widgets/top_notice.dart';
 import '../controllers/auth_controller.dart';
-import '../widgets/country_code_picker.dart';
-import '../validators/auth_validators.dart';
 import '../customer_entry_mode.dart';
+import '../validators/auth_validators.dart';
+import '../widgets/auth_message_banner.dart';
+import '../widgets/auth_role_tabs.dart';
+import '../widgets/compact_auth_layout.dart';
+import '../widgets/country_code_picker.dart';
 import '../workspace_preference.dart';
 
 /// واجهة تسجيل الدخول الاحترافية لمنصة «مُثبَت | MUTHBAT»
@@ -28,45 +31,45 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _passwordError;
 
   @override
+  void initState() {
+    super.initState();
+    final savedPhone = ref.read(authControllerProvider).phoneNumber;
+    if (savedPhone != null && savedPhone.trim().isNotEmpty) {
+      final split = splitPhoneBySupportedCountry(savedPhone);
+      _selectedCountry = split.country;
+      _phoneController.text = split.localNumber;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(authControllerProvider.notifier).clearError();
+    });
+  }
+
+  @override
   void dispose() {
     _phoneController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
+  void _clearAuthError() {
+    if (ref.read(authControllerProvider).errorMessage != null) {
+      ref.read(authControllerProvider.notifier).clearError();
+    }
+  }
+
   void _handleLogin() async {
     final rawPhone = _phoneController.text.trim();
     final password = _passwordController.text;
 
-    bool hasError = false;
-
-    if (rawPhone.isEmpty) {
-      setState(() => _phoneError = 'يرجى إدخال رقم الهاتف');
-      hasError = true;
-    } else if (rawPhone.length < 7) {
-      setState(() => _phoneError = 'رقم الهاتف قصير جداً وغير مكتمل');
-      hasError = true;
-    }
-
-    if (password.isEmpty) {
-      setState(() => _passwordError = 'يرجى إدخال كلمة السر');
-      hasError = true;
-    } else if (password.length < 8) {
-      setState(() => _passwordError = 'كلمة السر يجب ألا تقل عن 8 خانات');
-      hasError = true;
-    }
-
-    if (hasError) return;
-
-    final strictPhoneError = AuthValidators.phoneError(
+    final phoneError = AuthValidators.phoneError(
       raw: rawPhone,
       dialCode: _selectedCountry.dialCode,
     );
-    final strictPasswordError = AuthValidators.passwordError(password);
-    if (strictPhoneError != null || strictPasswordError != null) {
+    final passwordError = AuthValidators.passwordError(password);
+    if (phoneError != null || passwordError != null) {
       setState(() {
-        _phoneError = strictPhoneError;
-        _passwordError = strictPasswordError;
+        _phoneError = phoneError;
+        _passwordError = passwordError;
       });
       return;
     }
@@ -102,6 +105,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         );
       }
       if (!mounted) return;
+      TopNotice.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تم تسجيل الدخول بنجاح'),
+          backgroundColor: AppColors.primary,
+          duration: Duration(seconds: 2),
+        ),
+      );
       if (!customerMode && authState.userType == 'merchant') {
         Navigator.pushNamedAndRemoveUntil(
           context,
@@ -118,6 +128,36 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         );
       }
     }
+  }
+
+  List<AuthBannerAction> _bannerActions(AuthState auth) {
+    final actions = <AuthBannerAction>[];
+    if (auth.errorCode == AuthErrorCode.invalidCredentials &&
+        EnvConfig.phoneVerificationEnabled) {
+      actions.add(
+        AuthBannerAction(
+          label: 'استعادة كلمة المرور',
+          icon: Icons.lock_reset_rounded,
+          onPressed: () {
+            _clearAuthError();
+            Navigator.pushNamed(context, AppRoutes.recovery);
+          },
+        ),
+      );
+    }
+    if (auth.errorCode == AuthErrorCode.networkError) {
+      actions.add(
+        AuthBannerAction(
+          label: 'فتح الدفتر المحلي',
+          icon: Icons.menu_book_rounded,
+          onPressed: () {
+            _clearAuthError();
+            Navigator.pushNamed(context, AppRoutes.localLedger);
+          },
+        ),
+      );
+    }
+    return actions;
   }
 
   @override
@@ -143,13 +183,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           textDirection: TextDirection.ltr,
           autofillHints: const [AutofillHints.telephoneNumberNational],
           textInputAction: TextInputAction.next,
+          onChanged: (_) {
+            if (_phoneError != null) setState(() => _phoneError = null);
+            _clearAuthError();
+          },
           decoration: compactAuthDecoration(
             'رقم الهاتف',
             error: _phoneError,
             fillColor: Colors.white,
             prefix: CountryCodePickerButton(
               selectedCountry: _selectedCountry,
-              onSelected: (v) => setState(() => _selectedCountry = v),
+              onSelected: (v) {
+                setState(() {
+                  _selectedCountry = v;
+                  _phoneError = null;
+                });
+                _clearAuthError();
+              },
             ),
           ),
         ),
@@ -160,6 +210,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           obscureText: _obscurePassword,
           autofillHints: const [AutofillHints.password],
           textInputAction: TextInputAction.done,
+          onChanged: (_) {
+            if (_passwordError != null) setState(() => _passwordError = null);
+            _clearAuthError();
+          },
           onSubmitted: (_) {
             if (!loading) _handleLogin();
           },
@@ -185,19 +239,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             child: TextButton(
               onPressed: loading
                   ? null
-                  : () => Navigator.pushNamed(context, AppRoutes.recovery),
+                  : () {
+                      _clearAuthError();
+                      Navigator.pushNamed(context, AppRoutes.recovery);
+                    },
               child: const Text('نسيت كلمة المرور؟'),
             ),
           ),
         if (auth.errorMessage != null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: Text(
-              auth.errorMessage!,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontSize: 12,
-              ),
+            child: AuthMessageBanner(
+              message: auth.errorMessage!,
+              errorCode: auth.errorCode,
+              actions: _bannerActions(auth),
+              onDismiss: _clearAuthError,
             ),
           ),
         const SizedBox(height: 18),
@@ -208,11 +264,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         TextButton(
           onPressed: loading
               ? null
-              : () => Navigator.pushNamed(
-                  context,
-                  AppRoutes.register,
-                  arguments: _customerMode ? 'customer' : 'merchant',
-                ),
+              : () {
+                  _clearAuthError();
+                  Navigator.pushNamed(
+                    context,
+                    AppRoutes.register,
+                    arguments: _customerMode ? 'customer' : 'merchant',
+                  );
+                },
           child: const Text('ليس لديك حساب؟ إنشاء حساب'),
         ),
       ],

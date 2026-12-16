@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -387,7 +389,9 @@ class _MessageBubble extends StatelessWidget {
                     if (message.canRetry)
                       InkWell(
                         onTap: onRetry,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusSmall,
+                        ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
@@ -540,7 +544,7 @@ class _WelcomePanel extends StatelessWidget {
                   'اتصال آمن ومشفّر',
                   style: TextStyle(
                     fontFamily: AppTypography.fontFamily,
-                    fontSize: 11,
+                    fontSize: AppTypeSize.caption,
                     color: AppColors.textMuted,
                   ),
                 ),
@@ -612,7 +616,9 @@ class _ChatComposer extends StatelessWidget {
                 filled: true,
                 fillColor: AppColors.backgroundLight,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusLarge,
+                  ),
                   borderSide: BorderSide.none,
                 ),
                 contentPadding: const EdgeInsets.symmetric(

@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_icons.dart';
 import '../../../../app/router/app_routes.dart';
@@ -269,14 +271,17 @@ class _CustomerAccountLedgerScreenState
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
     decoration: BoxDecoration(
       color: AppColors.white.withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 12, color: AppColors.white70),
+          style: const TextStyle(
+            fontSize: AppTypeSize.caption,
+            color: AppColors.white70,
+          ),
         ),
         const SizedBox(height: 5),
         FittedBox(
@@ -286,7 +291,7 @@ class _CustomerAccountLedgerScreenState
             '\u2066${formatter.format(amount)}\u2069 ${widget.summary.currencyCode}',
             maxLines: 1,
             style: TextStyle(
-              fontSize: 16,
+              fontSize: AppTypeSize.action,
               fontWeight: FontWeight.w700,
               color: color,
             ),
@@ -327,13 +332,16 @@ class _CustomerAccountLedgerScreenState
               widget.summary.businessName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                fontSize: AppTypeSize.body,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: 2),
             Text(
               'كشف الحساب • ${widget.summary.currencyCode}',
               style: const TextStyle(
-                fontSize: 11,
+                fontSize: AppTypeSize.caption,
                 color: AppColors.textSecondary,
               ),
             ),
@@ -358,20 +366,25 @@ class _CustomerAccountLedgerScreenState
         onRefresh: () => _load(reset: true),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(AppSpace.lg),
           children: [
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(AppSpace.md),
               decoration: BoxDecoration(
                 gradient: AppColors.cardGradient,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusControl,
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
                     'رصيد حسابك',
-                    style: TextStyle(fontSize: 12, color: AppColors.white70),
+                    style: TextStyle(
+                      fontSize: AppTypeSize.caption,
+                      color: AppColors.white70,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -382,7 +395,7 @@ class _CustomerAccountLedgerScreenState
                           amount: _displaySummary.currentBalance > 0
                               ? _displaySummary.currentBalance
                               : 0,
-                          color: const Color(0xFFFFD7D4),
+                          color: AppColors.summaryPayable,
                           formatter: formatter,
                         ),
                       ),
@@ -393,7 +406,7 @@ class _CustomerAccountLedgerScreenState
                           amount: _displaySummary.currentBalance < 0
                               ? _displaySummary.currentBalance.abs()
                               : 0,
-                          color: const Color(0xFFD3F5E5),
+                          color: AppColors.summaryReceivable,
                           formatter: formatter,
                         ),
                       ),
@@ -402,7 +415,10 @@ class _CustomerAccountLedgerScreenState
                   const SizedBox(height: 6),
                   const Text(
                     'صافي الرصيد حسب آخر ملخص محفوظ',
-                    style: TextStyle(fontSize: 10, color: AppColors.white70),
+                    style: TextStyle(
+                      fontSize: AppTypeSize.caption,
+                      color: AppColors.white70,
+                    ),
                   ),
                 ],
               ),
@@ -411,14 +427,14 @@ class _CustomerAccountLedgerScreenState
             const Text(
               'حركات الحساب',
               style: TextStyle(
-                fontSize: 14,
+                fontSize: AppTypeSize.label,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,
               ),
             ),
             const SizedBox(height: 10),
             TextField(
-              style: const TextStyle(fontSize: 13),
+              style: const TextStyle(fontSize: AppTypeSize.detail),
               decoration: InputDecoration(
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(
@@ -430,11 +446,15 @@ class _CustomerAccountLedgerScreenState
                 filled: true,
                 fillColor: AppColors.white,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
                   borderSide: const BorderSide(color: AppColors.borderLight),
                 ),
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
                   borderSide: const BorderSide(color: AppColors.borderLight),
                 ),
               ),
@@ -456,7 +476,7 @@ class _CustomerAccountLedgerScreenState
                     ChoiceChip(
                       label: Text(
                         option.value,
-                        style: const TextStyle(fontSize: 12),
+                        style: const TextStyle(fontSize: AppTypeSize.caption),
                       ),
                       showCheckmark: false,
                       selectedColor: AppColors.primaryContainer,
@@ -473,7 +493,7 @@ class _CustomerAccountLedgerScreenState
               Text(
                 '${_cached ? 'نسخة الجهاز • آخر مزامنة' : 'آخر تحديث'}: ${DateFormat('yyyy/MM/dd HH:mm').format(DateTime.parse(_updated!).toLocal())}',
                 style: const TextStyle(
-                  fontSize: 10,
+                  fontSize: AppTypeSize.caption,
                   color: AppColors.textMuted,
                 ),
               ),
@@ -490,10 +510,12 @@ class _CustomerAccountLedgerScreenState
             if (widget.focusEntryId != null && _rows.isNotEmpty)
               Container(
                 margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(AppSpace.md),
                 decoration: BoxDecoration(
                   color: AppColors.primary.withValues(alpha: .08),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
                 ),
                 child: const Row(
                   children: [
@@ -509,7 +531,7 @@ class _CustomerAccountLedgerScreenState
               ),
             if (!_busy && _rows.isEmpty && _error == null)
               const Padding(
-                padding: EdgeInsets.all(32),
+                padding: EdgeInsets.all(AppSpace.section),
                 child: Text('لا توجد حركات بهذه العملة.'),
               ),
             ..._rows
@@ -528,7 +550,9 @@ class _CustomerAccountLedgerScreenState
                     elevation: 0,
                     margin: const EdgeInsets.only(top: 6),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
                     ),
                     color: focused
                         ? AppColors.primary.withValues(alpha: .08)
@@ -569,7 +593,7 @@ class _CustomerAccountLedgerScreenState
                             child: Text(
                               types[entry.entryType] ?? entry.entryType,
                               style: const TextStyle(
-                                fontSize: 14,
+                                fontSize: AppTypeSize.label,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -580,7 +604,7 @@ class _CustomerAccountLedgerScreenState
                               '\u2066${formatter.format(entry.amount)}\u2069 ${entry.currencyCode}',
                               textAlign: TextAlign.end,
                               style: TextStyle(
-                                fontSize: 14,
+                                fontSize: AppTypeSize.label,
                                 fontWeight: FontWeight.w700,
                                 color: entry.direction == 'debit'
                                     ? AppColors.debtRed

@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 
 /// A shared, card-free role switch for sign-in and registration.
@@ -51,13 +53,13 @@ class AuthRoleTabs extends StatelessWidget {
                     Text(
                       customer ? 'حساب زبون' : 'حساب تاجر',
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: AppTypeSize.label,
                         color: selected
                             ? colors.primary
                             : colors.onSurfaceVariant,
                         fontWeight: selected
-                            ? FontWeight.w800
-                            : FontWeight.w600,
+                            ? FontWeight.w700
+                            : FontWeight.w700,
                       ),
                     ),
                   ],
@@ -70,7 +72,9 @@ class AuthRoleTabs extends StatelessWidget {
                   height: 3,
                   decoration: BoxDecoration(
                     color: colors.primary,
-                    borderRadius: BorderRadius.circular(3),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusTiny,
+                    ),
                   ),
                 ),
               ],

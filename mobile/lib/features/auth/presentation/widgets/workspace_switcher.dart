@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
@@ -61,16 +63,19 @@ class WorkspaceSwitcherButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initial = name?.trim().isNotEmpty == true
-        ? name!.trim().characters.first
-        : null;
+    final display = name?.trim() ?? '';
+    final heading = currentKind == 'local'
+        ? (display.isEmpty ? 'دفتر حسابي' : display)
+        : (display.isEmpty || display == 'حساب العميل' || display == 'التاجر'
+              ? 'أهلًا وسهلًا'
+              : 'أهلًا وسهلًا، ${display.split(RegExp(r'\s+')).first}');
     return Tooltip(
       message: 'تبديل الحساب',
       child: Material(
-        color: AppColors.primaryContainer,
-        borderRadius: BorderRadius.circular(24),
+        color: AppColors.transparent,
+        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         child: InkWell(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           onTap: enabled
               ? () => showModalBottomSheet<void>(
                   context: context,
@@ -79,7 +84,7 @@ class WorkspaceSwitcherButton extends StatelessWidget {
                   backgroundColor: AppColors.backgroundLight,
                   shape: const RoundedRectangleBorder(
                     borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(28),
+                      top: Radius.circular(AppDecorations.radiusSheet),
                     ),
                   ),
                   builder: (_) => _WorkspaceSwitcherSheet(
@@ -97,35 +102,70 @@ class WorkspaceSwitcherButton extends StatelessWidget {
                   'customer' => 'حساب الزبون',
                   _ => 'الدفتر المحلي',
                 }}',
-            child: SizedBox(
-              height: 48,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48, maxWidth: 320),
+              child: LayoutBuilder(
+                builder: (context, box) => Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    CircleAvatar(
-                      radius: 17,
-                      backgroundColor: AppColors.white,
-                      child: initial == null
-                          ? const Icon(
-                              Icons.person_outline_rounded,
-                              size: 21,
-                              color: AppColors.primaryDark,
-                            )
-                          : Text(
-                              initial,
-                              style: const TextStyle(
-                                color: AppColors.primaryDark,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 17,
-                              ),
+                    if (display.isNotEmpty &&
+                        box.maxWidth >=
+                            MediaQuery.textScalerOf(context).scale(194)) ...[
+                      CircleAvatar(
+                        radius: 16,
+                        child: Text(display.characters.first),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    Flexible(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            heading,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: AppTypeSize.label,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                              height: 1.35,
                             ),
-                    ),
-                    const Icon(
-                      Icons.expand_more_rounded,
-                      size: 19,
-                      color: AppColors.primaryDark,
+                          ),
+                          const SizedBox(height: 3),
+                          const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.swap_horiz_rounded,
+                                size: 16,
+                                color: AppColors.primary,
+                              ),
+                              SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  'عرض الحسابات',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: AppTypeSize.caption,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primary,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.expand_more_rounded,
+                                size: 16,
+                                color: AppColors.primary,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -264,14 +304,19 @@ class _WorkspaceSwitcherSheetState
                     height: 4,
                     decoration: BoxDecoration(
                       color: AppColors.borderLight,
-                      borderRadius: BorderRadius.circular(4),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusTiny,
+                      ),
                     ),
                   ),
                 ),
                 const SizedBox(height: 20),
                 const Text(
                   'تبديل الحساب',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    fontSize: AppTypeSize.pageTitle,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -355,7 +400,7 @@ class WorkspaceChoiceList extends StatelessWidget {
                 ? AppColors.primaryContainer
                 : AppColors.white,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
               side: BorderSide(
                 color: choice.matches(currentKind, notebookId)
                     ? AppColors.primary

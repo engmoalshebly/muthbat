@@ -1,3 +1,5 @@
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../../app/theme/app_colors.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -48,7 +50,9 @@ class WelcomeIllustration extends StatelessWidget {
                 width: 178,
                 height: 214,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(26),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusLarge,
+                  ),
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
@@ -83,7 +87,9 @@ class WelcomeIllustration extends StatelessWidget {
                             height: 5,
                             decoration: BoxDecoration(
                               color: AppColors.white54,
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusSmall,
+                              ),
                             ),
                           ),
                         ],
@@ -97,7 +103,7 @@ class WelcomeIllustration extends StatelessWidget {
                             style: TextStyle(
                               color: AppColors.white,
                               fontWeight: FontWeight.bold,
-                              fontSize: 16,
+                              fontSize: AppTypeSize.action,
                             ),
                           ),
                         ),
@@ -120,7 +126,9 @@ class WelcomeIllustration extends StatelessWidget {
                           padding: const EdgeInsets.all(13),
                           decoration: BoxDecoration(
                             color: AppColors.white.withValues(alpha: .16),
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusSheet,
+                            ),
                           ),
                           child: const Icon(
                             Icons.phonelink_lock_rounded,
@@ -134,7 +142,7 @@ class WelcomeIllustration extends StatelessWidget {
                           style: TextStyle(
                             color: AppColors.white,
                             fontWeight: FontWeight.bold,
-                            fontSize: 13,
+                            fontSize: AppTypeSize.detail,
                           ),
                         ),
                       ],
@@ -212,7 +220,7 @@ class WelcomeIllustration extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusTiny),
       ),
     ),
   );
@@ -223,7 +231,7 @@ class WelcomeIllustration extends StatelessWidget {
       height: 8,
       decoration: BoxDecoration(
         color: AppColors.white.withValues(alpha: .65),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
       ),
     ),
   );
@@ -231,7 +239,7 @@ class WelcomeIllustration extends StatelessWidget {
     padding: const EdgeInsets.all(9),
     decoration: BoxDecoration(
       color: AppColors.white,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
     ),
     child: Row(
       children: [
@@ -255,7 +263,7 @@ class WelcomeIllustration extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
     decoration: BoxDecoration(
       color: background,
-      borderRadius: BorderRadius.circular(17),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
       boxShadow: [
         BoxShadow(
           color: entryInk.withValues(alpha: .08),
@@ -273,8 +281,8 @@ class WelcomeIllustration extends StatelessWidget {
           label,
           style: TextStyle(
             color: foreground,
-            fontWeight: FontWeight.w800,
-            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            fontSize: AppTypeSize.detail,
           ),
         ),
       ],
