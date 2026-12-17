@@ -7,6 +7,7 @@ import '../../../auth/presentation/sign_out_flow.dart';
 
 import '../../../notifications/notifications_screen.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +21,12 @@ import '../../../../shared/widgets/muthbat_bottom_nav.dart';
 import '../../../../core/finance/currency_info.dart';
 import '../../../../core/sync/sync_engine.dart';
 import '../../../../core/config/env.dart';
+import '../../../../core/config/supabase_config.dart';
+import '../../../../core/services/user_avatar_service.dart';
+import '../../../../shared/widgets/legal_consent_gate.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../auth/presentation/widgets/personal_profile_sheet.dart';
+import '../../../support/presentation/account_services_screen.dart';
 import '../../data/models/customer_summary_model.dart';
 import '../controllers/customer_controller.dart';
 import 'customer_account_ledger_screen.dart';
@@ -29,6 +35,7 @@ import '../widgets/customer_offline_coverage.dart';
 import '../widgets/customer_dispute_button.dart';
 import 'customer_entry_details_screen.dart';
 import 'customer_disputes_screen.dart';
+import '../../../shop_requests/presentation/shop_requests_screen.dart';
 
 /// شاشة العميل الرئيسية — بيانات حقيقية من الخادم (customer_business_summary /
 /// customer_link_requests / ledger_timeline) بلا أي أرقام وهمية.
@@ -65,6 +72,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     }
     if (!mounted) return;
     await ref.read(customerControllerProvider.notifier).load(force: true);
+    if (!mounted || !SupabaseConfig.cloudReady) return;
+    final auth = ref.read(authControllerProvider);
+    if (auth.status == AuthStatus.authenticated && auth.userId != null) {
+      unawaited(checkAndPromptLegalConsent(context, userId: auth.userId!));
+    }
   }
 
   @override
@@ -884,6 +896,18 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     );
   }
 
+  List<ShopRequestTarget> _shopTargets(CustomerHomeState state) {
+    final seen = <String>{};
+    return [
+      for (final s in state.summaries)
+        if (seen.add(s.businessCustomerId))
+          ShopRequestTarget(
+            businessCustomerId: s.businessCustomerId,
+            name: s.businessName,
+          ),
+    ];
+  }
+
   Widget _buildHomeShortcuts(CustomerHomeState state) {
     final shops = state.summaries.map((s) => s.businessId).toSet().length;
     final pending = state.pendingEntries.length;
@@ -899,13 +923,25 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               onTap: () => setState(() => _selectedTab = 1),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: _shortcutCard(
               icon: Icons.fact_check_outlined,
               title: 'عملياتك',
               value: '$pending قيد',
               onTap: () => setState(() => _selectedTab = 2),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _shortcutCard(
+              icon: Icons.forum_outlined,
+              title: 'طلبات المحل',
+              value: 'المراسلة',
+              onTap: () => ShopRequestsScreen.openCustomer(
+                context,
+                targets: _shopTargets(state),
+              ),
             ),
           ),
         ],
@@ -1149,8 +1185,10 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
   }
 
   Widget _buildAccountSection(AuthState authState) {
-    final name = authState.displayName?.trim().isNotEmpty == true
-        ? authState.displayName!.trim()
+    final name = authState.effectiveCustomerName;
+    final city = authState.customerCity?.trim();
+    final role = city != null && city.isNotEmpty
+        ? 'حساب العميل • $city'
         : 'حساب العميل';
     final phone = authState.phoneNumber ?? '';
     return Padding(
@@ -1162,13 +1200,39 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             child: Text('الإعدادات', style: AppTypography.titleLarge()),
           ),
           const SizedBox(height: 12),
-          AccountIdentity(title: name, role: 'حساب العميل', phone: phone),
+          AccountIdentity(
+            title: name,
+            role: role,
+            phone: phone,
+            avatar: UserAvatarWidget(
+              userId: authState.userId,
+              avatarPath: authState.avatarPath,
+              onTap: () =>
+                  PersonalProfileSheet.open(context, customerWorkspace: true),
+            ),
+          ),
           const SizedBox(height: 14),
+          _accountAction(
+            icon: Icons.person_outline_rounded,
+            title: 'الملف الشخصي للعميل',
+            subtitle: 'تعديل اسمك المستقل كعميل، المدينة، والصورة الشخصية',
+            onTap: () =>
+                PersonalProfileSheet.open(context, customerWorkspace: true),
+          ),
           _accountAction(
             icon: Icons.forum_outlined,
             title: 'طلباتي للتاجر',
             subtitle: 'عرض رد التاجر على مشكلتك',
             onTap: _openMyDisputes,
+          ),
+          _accountAction(
+            icon: Icons.storefront_outlined,
+            title: 'طلبات المحل والمراسلة',
+            subtitle: 'إرسال طلبات للمحل ومتابعة المحادثة',
+            onTap: () => ShopRequestsScreen.openCustomer(
+              context,
+              targets: _shopTargets(ref.read(customerControllerProvider)),
+            ),
           ),
           _accountAction(
             icon: Icons.dashboard_customize_outlined,
@@ -1204,6 +1268,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             title: 'التواصل مع الدعم',
             subtitle: 'المساعدة الفنية والاستفسارات',
             onTap: () => openSupportSheet(context),
+          ),
+          _accountAction(
+            icon: Icons.confirmation_number_outlined,
+            title: 'طلبات الدعم وتصدير البيانات',
+            subtitle: 'إرسال تذكرة دعم أو طلب تصدير بياناتك ومتابعة الرد',
+            onTap: () => AccountServicesScreen.open(context),
           ),
           _accountAction(
             icon: Icons.privacy_tip_outlined,

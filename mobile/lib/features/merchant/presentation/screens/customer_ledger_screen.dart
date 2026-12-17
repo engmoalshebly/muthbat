@@ -24,6 +24,9 @@ import '../widgets/create_ledger_entry_sheet.dart';
 import '../widgets/discount_entry_sheet.dart';
 import '../widgets/generate_statement_sheet.dart';
 import '../widgets/reversal_confirm_sheet.dart';
+import '../widgets/amend_entry_sheet.dart';
+import '../../../../shared/widgets/ledger_entry_items_section.dart';
+import '../../../shop_requests/presentation/shop_requests_screen.dart';
 
 class CustomerLedgerScreen extends ConsumerStatefulWidget {
   final BusinessCustomerModel customer;
@@ -227,6 +230,21 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     if (result == true) {
       await _loadEntries();
       ref.read(merchantControllerProvider.notifier).loadDashboard();
+    }
+  }
+
+  Future<void> _openAmend(LedgerEntryModel entry) async {
+    final result = await AmendEntrySheet.open(context, entry);
+    if (result == true && mounted) {
+      await _loadEntries();
+      ref.read(merchantControllerProvider.notifier).loadDashboard();
+      if (!mounted) return;
+      TopNotice.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تم تعديل القيد وحفظ سجل التعديل'),
+          backgroundColor: AppColors.success,
+        ),
+      );
     }
   }
 
@@ -462,7 +480,36 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                   _confirmCancelUnsent(entry);
                 },
               )
-            else
+            else ...[
+              if (AmendEntrySheet.canAmend(entry)) ...[
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.edit_note_rounded,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  title: const Text(
+                    'تعديل القيد (المبلغ أو البيان)',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: const Text(
+                    'تصحيح القيد بعكس تلقائي وقيد بديل مع حفظ سجل التعديل',
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openAmend(entry);
+                  },
+                ),
+                const SizedBox(height: 8),
+              ],
               ListTile(
                 leading: Container(
                   padding: const EdgeInsets.all(10),
@@ -489,6 +536,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                   _openReversal(entry);
                 },
               ),
+            ],
             const SizedBox(height: 8),
             if (entry.entryType != 'reversal')
               ListTile(
@@ -549,9 +597,15 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.transparent,
-      builder: (_) => _LedgerEntryDetailsSheet(
+      builder: (sheetCtx) => _LedgerEntryDetailsSheet(
         entry: entry,
         currencySymbol: _currencySymbol(entry.currencyCode),
+        onAmend: AmendEntrySheet.canAmend(entry)
+            ? () {
+                Navigator.pop(sheetCtx);
+                _openAmend(entry);
+              }
+            : null,
       ),
     );
   }
@@ -596,6 +650,25 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'طلبات ومراسلات العميل',
+            icon: const Icon(Icons.forum_outlined),
+            onPressed: () async {
+              final resolvedCustomerId =
+                  await AppDatabase.instance.getServerId(_customer.id) ??
+                  _customer.id;
+              final bizId = ref.read(merchantControllerProvider).businessId;
+              final resolvedBizId =
+                  await AppDatabase.instance.getServerId(bizId) ?? bizId;
+              if (!context.mounted) return;
+              await ShopRequestsScreen.openMerchant(
+                context,
+                businessId: resolvedBizId,
+                businessCustomerId: resolvedCustomerId,
+                title: 'طلبات ${_customer.localDisplayName}',
+              );
+            },
+          ),
           if (ref.watch(merchantControllerProvider).isBusinessOwner)
             PopupMenuButton<String>(
               tooltip: 'إدارة العميل',
@@ -1507,10 +1580,12 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
 class _LedgerEntryDetailsSheet extends StatelessWidget {
   final LedgerEntryModel entry;
   final String currencySymbol;
+  final VoidCallback? onAmend;
 
   const _LedgerEntryDetailsSheet({
     required this.entry,
     required this.currencySymbol,
+    this.onAmend,
   });
 
   String get _attachmentPath => entry.attachmentPath?.trim() ?? '';
@@ -1992,6 +2067,24 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               _buildAttachment(context),
+              LedgerEntryItemsSection(
+                entryId: entry.id,
+                entryType: entry.entryType,
+                currencyCode: entry.currencyCode,
+                isSynced: entry.syncStatus == 'synced',
+              ),
+              EntryHistorySection(
+                entryId: entry.id,
+                isSynced: entry.syncStatus == 'synced',
+              ),
+              if (onAmend != null) ...[
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: onAmend,
+                  icon: const Icon(Icons.edit_note_rounded),
+                  label: const Text('تعديل القيد'),
+                ),
+              ],
             ],
           ),
         ),

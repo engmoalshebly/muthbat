@@ -20,11 +20,8 @@ dependencies:
   http: ^1.2.2
   http_parser: ^4.1.2
 
-  # UI, Typography & Animations
-  google_fonts: ^6.2.1
-  flutter_svg: ^2.0.17
+  # UI & Animations
   flutter_animate: ^4.5.2
-  cupertino_icons: ^1.0.8
 
   # Local Database, Cache & Offline Sync
   sqflite_sqlcipher: ^3.4.1
@@ -41,7 +38,6 @@ dependencies:
   intl: ^0.20.2
   image_picker: ^1.2.3
   url_launcher: ^6.3.2
-  lucide_icons_flutter: ^3.1.15
   flutter_contacts: 2.1.0
   share_plus: ^13.3.0
   path_provider: ^2.1.6
@@ -80,15 +76,5 @@ flutter:
 
   assets:
     - assets/fonts/OFL.txt
-    - assets/logos/brand_app_icon.png
     - assets/logos/brand_horizontal_ar.png
-    - assets/logos/brand_horizontal_monochrome.png
-    - assets/logos/brand_horizontal_white.png
     - assets/logos/brand_mark.png
-    - assets/logos/brand_mark_monochrome.png
-    - assets/logos/brand_mark_spacious.png
-    - assets/logos/brand_mark_white.png
-    - assets/logos/brand_vertical_ar.png
-    - assets/logos/brand_vertical_white.png
-    - assets/icons/
-    - assets/images/

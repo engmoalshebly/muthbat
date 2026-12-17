@@ -17,6 +17,7 @@ import 'local_statement_totals.dart';
 import 'models/business_customer_model.dart';
 import 'models/dispute_message_model.dart';
 import 'models/dispute_model.dart';
+import 'models/ledger_entry_item_model.dart';
 import 'models/ledger_entry_model.dart';
 import 'models/statement_model.dart';
 import 'rpc_contract.dart';
@@ -742,7 +743,20 @@ class MerchantRepository {
     String? attachmentPath,
     String? dueDate,
     String? externalReference,
+    List<LedgerEntryItemModel>? items,
   }) async {
+    if (items != null && items.isNotEmpty && entryType != 'debt') {
+      throw MerchantApiException(
+        code: 'items_only_for_debt',
+        message: 'تفصيل الأصناف متاح لعمليات الدين فقط.',
+      );
+    }
+    final currencyInfo = CurrencyCatalog.forCode(currencyCode);
+    final effectiveDescription = description.trim().isNotEmpty
+        ? description.trim()
+        : (items != null && items.isNotEmpty
+              ? LedgerEntryItemModel.summarizeItems(items)
+              : '');
     final canonicalAmount = await _validatedCurrencyAmount(
       amount,
       currencyCode,
@@ -787,7 +801,7 @@ class MerchantRepository {
       referenceNumber: referenceNumber,
       bankOrAgentName: bankOrAgentName,
       attachmentPath: attachmentPath,
-      description: description.trim(),
+      description: effectiveDescription,
       occurredAt: now,
       dueDate: dueDate,
       externalReference: externalReference,
@@ -799,11 +813,20 @@ class MerchantRepository {
       createdAt: now,
     );
 
+    final rpcItems = items != null && items.isNotEmpty
+        ? items
+              .map((i) => i.toRpcJson(decimalScale: currencyInfo.decimalScale))
+              .toList()
+        : null;
+    final localItems = items != null && items.isNotEmpty
+        ? items.map((i) => i.toLocalMap(entryId)).toList()
+        : null;
+
     final payload = RpcContract.createLedgerEntryPayload(
       businessCustomerId: businessCustomerId,
       entryType: entryType,
       amount: amount,
-      description: description.trim(),
+      description: effectiveDescription,
       category: category,
       paymentMethod: paymentMethod,
       referenceNumber: referenceNumber,
@@ -815,6 +838,7 @@ class MerchantRepository {
       clientRequestId: clientRequestId,
       sourceDeviceId: null, // يُملأ من تسجيل الجهاز عند توفره
       currencyCode: currencyCode,
+      items: rpcItems,
     );
 
     // حفظ أوفلاين فوري في الكاش المحلي وتحديث أرصدة العملات
@@ -824,6 +848,7 @@ class MerchantRepository {
         entry: entry.toMap(),
         commandType: RpcContract.cmdCreateLedgerEntry,
         payload: payload,
+        items: localItems,
         dependentMutation: attachmentPath == null
             ? null
             : {

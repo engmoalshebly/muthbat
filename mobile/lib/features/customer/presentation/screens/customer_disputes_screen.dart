@@ -11,6 +11,7 @@ import '../../../../core/services/push_notification_service.dart';
 import '../../data/customer_disputes_repository.dart';
 import '../../data/customer_outbox.dart';
 import '../../data/customer_repository.dart';
+import '../../../../shared/widgets/dispute_timeline_section.dart';
 
 String simpleCustomerDisputeStatus(String? status) => switch (status) {
   'awaiting_customer' => 'التاجر يحتاج توضيحًا منك',
@@ -489,6 +490,8 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
             ],
           ),
         ),
+        if (dispute['id'] != null)
+          DisputeTimelineSection(disputeId: dispute['id'].toString()),
         _section('الحديث مع التاجر', Icons.forum_outlined),
         if (messages.isEmpty)
           const Padding(

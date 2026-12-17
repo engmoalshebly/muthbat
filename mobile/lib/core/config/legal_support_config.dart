@@ -4,6 +4,7 @@ class LegalSupportValues {
     required this.privacyPolicyUrl,
     required this.termsOfUseUrl,
     required this.accountDeletionUrl,
+    required this.statementVerifyUrl,
     required this.supportEmail,
     required this.supportWhatsApp,
   });
@@ -11,6 +12,7 @@ class LegalSupportValues {
   final String privacyPolicyUrl;
   final String termsOfUseUrl;
   final String accountDeletionUrl;
+  final String statementVerifyUrl;
   final String supportEmail;
   final String supportWhatsApp;
 }
@@ -20,6 +22,7 @@ class LegalSupportValues {
 class LegalSupportConfig {
   LegalSupportConfig._();
 
+  static const String legalDocumentVersion = '2026-12';
   static const String defaultBaseUrl = 'https://engmoalshebly.github.io/muthbat';
   static const String defaultSupportEmail = 'support@muthbat.app';
 
@@ -30,6 +33,9 @@ class LegalSupportConfig {
   static const String _envTermsUrl = String.fromEnvironment('TERMS_OF_USE_URL');
   static const String _envAccountDeletionUrl = String.fromEnvironment(
     'ACCOUNT_DELETION_URL',
+  );
+  static const String _envStatementVerifyUrl = String.fromEnvironment(
+    'STATEMENT_VERIFY_URL',
   );
   static const String _envSupportEmail = String.fromEnvironment(
     'SUPPORT_EMAIL',
@@ -43,6 +49,7 @@ class LegalSupportConfig {
     privacyPolicyUrl: _envPrivacyUrl,
     termsOfUseUrl: _envTermsUrl,
     accountDeletionUrl: _envAccountDeletionUrl,
+    statementVerifyUrl: _envStatementVerifyUrl,
     supportEmail: _envSupportEmail,
     supportWhatsApp: _envSupportWhatsApp,
   );
@@ -50,6 +57,7 @@ class LegalSupportConfig {
   static String get privacyPolicyUrl => current.privacyPolicyUrl;
   static String get termsOfUseUrl => current.termsOfUseUrl;
   static String get accountDeletionUrl => current.accountDeletionUrl;
+  static String get statementVerifyUrl => current.statementVerifyUrl;
   static String get supportEmail => current.supportEmail;
   static String get supportWhatsApp => current.supportWhatsApp;
 
@@ -58,6 +66,7 @@ class LegalSupportConfig {
     String privacyPolicyUrl = '',
     String termsOfUseUrl = '',
     String accountDeletionUrl = '',
+    String statementVerifyUrl = '',
     String supportEmail = '',
     String supportWhatsApp = '',
   }) {
@@ -71,6 +80,10 @@ class LegalSupportConfig {
       accountDeletionUrl: _resolvePageUrl(
         accountDeletionUrl,
         '$normalizedBase/account-deletion/',
+      ),
+      statementVerifyUrl: _resolvePageUrl(
+        statementVerifyUrl,
+        '$normalizedBase/verify/',
       ),
       supportEmail: _normalizeSupportEmail(supportEmail),
       supportWhatsApp: _normalizeDigits(supportWhatsApp),

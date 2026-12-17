@@ -347,6 +347,7 @@ jobs:
           [ -n "${DARAI_APP_ID:-}" ] && extra_defines+=(--dart-define="DARAI_APP_ID=$DARAI_APP_ID")
           dart tool/prepare_release_plugin_registrant.dart
           flutter build appbundle --release --no-pub \
+            --obfuscate --split-debug-info=build/symbols \
             --dart-define="SUPABASE_URL=$RELEASE_SUPABASE_URL" \
             --dart-define="SUPABASE_ANON_KEY=$RELEASE_SUPABASE_KEY" \
             --dart-define=APP_ENV=prod \
@@ -414,7 +415,7 @@ jobs:
       - name: Build release APK with R8
         run: |
           dart tool/prepare_release_plugin_registrant.dart
-          flutter build apk --release --no-pub             --dart-define=SUPABASE_URL=https://ci.invalid             --dart-define=SUPABASE_ANON_KEY=ci             --dart-define=APP_ENV=prod             --dart-define=PHONE_VERIFICATION_ENABLED=true
+          flutter build apk --release --no-pub --split-per-abi --obfuscate --split-debug-info=build/symbols --dart-define=SUPABASE_URL=https://ci.invalid --dart-define=SUPABASE_ANON_KEY=ci --dart-define=APP_ENV=prod --dart-define=PHONE_VERIFICATION_ENABLED=true
 
   # ---------------------------------------------------------------------------
   # المرحلة 6 — بوابة الدمج الموحدة

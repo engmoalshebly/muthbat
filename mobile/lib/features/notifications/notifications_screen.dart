@@ -4,6 +4,7 @@ import 'dart:async';
 import '../../core/database/app_database.dart';
 import '../../core/sync/sync_engine.dart';
 import 'notification_repository.dart';
+import 'notification_targets.dart';
 import '../customer/data/customer_local_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +20,7 @@ import '../auth/presentation/customer_entry_mode.dart';
 import '../auth/presentation/workspace_preference.dart';
 import '../merchant/data/models/dispute_model.dart';
 import '../merchant/data/models/business_customer_model.dart';
+import '../shop_requests/presentation/shop_request_chat_screen.dart';
 
 class NotificationBell extends StatefulWidget {
   const NotificationBell({super.key, required this.workspace});
@@ -242,10 +244,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     }
   }
 
-  Map<String, dynamic> _notificationData(Map<String, dynamic> row) {
-    final data = row['data'];
-    return data is Map ? Map<String, dynamic>.from(data) : const {};
-  }
+  Map<String, dynamic> _notificationData(Map<String, dynamic> row) =>
+      notificationData(row);
 
   /// Resolves the account again through RLS instead of trusting a push payload.
   Future<bool> _openCustomerAccount(
@@ -256,7 +256,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     if (data['workspace'] != 'customer') return false;
 
     final businessCustomerId =
-        data['business_customer_id']?.toString() ??
+        notificationRelationshipId(row) ??
         entry?['business_customer_id']?.toString();
     if (businessCustomerId == null || businessCustomerId.isEmpty) return false;
     final currency =
@@ -287,6 +287,63 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       // The notification can still be opened if this relationship changed.
       return false;
     }
+  }
+
+  /// Opens the store's ledger for the customer this notification is about,
+  /// when that customer belongs to the active store on this device.
+  Future<bool> _openMerchantCustomer(Map<String, dynamic> row) async {
+    if (_notificationData(row)['workspace'] != 'merchant') return false;
+    final business = ref.read(authControllerProvider).activeBusinessId;
+    final relationship = notificationRelationshipId(row);
+    if (business == null || relationship == null) return false;
+    final db = await AppDatabase.instance.database;
+
+    Future<List<Map<String, Object?>>> findLocalCustomer() async {
+      var customers = await db.query(
+        'local_business_customers',
+        where: 'id=? AND business_id=?',
+        whereArgs: [relationship, business],
+        limit: 1,
+      );
+      if (customers.isEmpty) {
+        final mapped = await db.query(
+          'local_id_map',
+          columns: ['local_id'],
+          where: 'server_id=?',
+          whereArgs: [relationship],
+          limit: 1,
+        );
+        if (mapped.isNotEmpty) {
+          customers = await db.query(
+            'local_business_customers',
+            where: 'id=? AND business_id=?',
+            whereArgs: [mapped.first['local_id'], business],
+            limit: 1,
+          );
+        }
+      }
+      return customers;
+    }
+
+    var customers = await findLocalCustomer();
+    if (customers.isEmpty) {
+      await SyncEngine.instance.triggerSync();
+      if (!mounted || !_current) return false;
+      customers = await findLocalCustomer();
+    }
+    if (!mounted || !_current || customers.isEmpty) return false;
+    await Navigator.pushNamed(
+      context,
+      AppRoutes.customerLedger,
+      arguments: BusinessCustomerModel.fromMap(customers.single),
+    );
+    return true;
+  }
+
+  Future<bool> _openRelatedAccount(Map<String, dynamic> row) async {
+    if (await _openCustomerAccount(row)) return true;
+    if (!_current) return false;
+    return _openMerchantCustomer(row);
   }
 
   Future<void> _open(Map<String, dynamic> row) async {
@@ -327,6 +384,26 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       await _repository.markRead(owner, _workspace, id: row['id'] as String);
       PushNotificationService.instance.changes.value++;
       if (!_current) return;
+      final shopRequestId = notificationShopRequestId(row);
+      if (shopRequestId != null) {
+        if (!mounted) return;
+        final target =
+            targetWorkspace == 'customer' || targetWorkspace == 'merchant'
+            ? targetWorkspace!
+            : _workspace;
+        await Navigator.of(context).push(
+          AppRoutes.accountPage(
+            builder: (_) => ShopRequestChatScreen(
+              requestId: shopRequestId,
+              workspace: target,
+            ),
+          ),
+        );
+        return;
+      }
+      if (isShopRequestNotification(row)) {
+        if (await _openRelatedAccount(row)) return;
+      }
       if (row['entity_type'] == 'dispute' &&
           _notificationData(row)['workspace'] == 'customer') {
         if (!mounted) return;
@@ -379,24 +456,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
           await Navigator.pushNamed(context, AppRoutes.disputesList);
           return;
         }
-        final relationship = _notificationData(row)['business_customer_id'];
-        if (business != null && relationship is String) {
-          final customers = await db.query(
-            'local_business_customers',
-            where: 'id=? AND business_id=?',
-            whereArgs: [relationship, business],
-            limit: 1,
-          );
-          if (!mounted || !_current) return;
-          if (customers.isNotEmpty) {
-            await Navigator.pushNamed(
-              context,
-              AppRoutes.customerLedger,
-              arguments: BusinessCustomerModel.fromMap(customers.single),
-            );
-            return;
-          }
-        }
+        if (await _openMerchantCustomer(row)) return;
+        if (!mounted || !_current) return;
       }
       final localEntry = row['entity_type'] == 'ledger_entry'
           ? await CustomerLocalStore().entry(owner, row['entity_id'].toString())
@@ -433,7 +494,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     }
   }
 
-  Future<void> _showNotice(Map<String, dynamic> row) async {
+  Future<void> _showNotice(
+    Map<String, dynamic> row, {
+    String? note,
+    Future<bool> Function()? onOpen,
+  }) async {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -451,10 +516,19 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
               ),
               const SizedBox(height: 12),
               Text(row['body'] as String),
+              if (note != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  note,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
               const SizedBox(height: 24),
               FilledButton(
-                onPressed: () {
+                onPressed: () async {
                   Navigator.pop(sheet);
+                  if (onOpen != null && await onOpen()) return;
+                  if (!mounted) return;
                   Navigator.pushNamed(
                     context,
                     _notificationData(row)['workspace'] == 'merchant'

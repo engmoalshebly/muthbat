@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param()
+param(
+  [string]$TargetPlatform = 'android-arm64'
+)
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($env:SUPABASE_ANON_KEY)) {
   throw 'Set SUPABASE_ANON_KEY to the server public anon key before building.'
@@ -13,7 +15,12 @@ Push-Location $projectRoot
 try {
   & flutter pub get
   if ($LASTEXITCODE -ne 0) { throw 'Dependency resolution failed.' }
+  & dart tool/prepare_release_plugin_registrant.dart
+  if ($LASTEXITCODE -ne 0) { throw 'Plugin registrant preparation failed.' }
   & flutter build apk --release --no-pub `
+    "--target-platform=$TargetPlatform" `
+    '--obfuscate' `
+    '--split-debug-info=build/symbols' `
     '--dart-define=SUPABASE_URL=http://217.216.79.195:55321' `
     "--dart-define=SUPABASE_ANON_KEY=$env:SUPABASE_ANON_KEY" `
     '--dart-define=APP_ENV=prod'

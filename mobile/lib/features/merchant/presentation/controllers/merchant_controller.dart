@@ -11,6 +11,7 @@ import '../../data/merchant_api_exception.dart';
 import '../../data/merchant_repository.dart';
 import '../../data/models/business_customer_model.dart';
 import '../../data/models/dispute_model.dart';
+import '../../data/models/ledger_entry_item_model.dart';
 import '../../data/models/ledger_entry_model.dart';
 
 class MerchantDashboardState {
@@ -843,6 +844,7 @@ class MerchantController extends StateNotifier<MerchantDashboardState> {
     String? bankOrAgentName,
     String? attachmentPath,
     String? dueDate,
+    List<LedgerEntryItemModel>? items,
   }) async {
     try {
       await _repository.createLedgerEntry(
@@ -858,6 +860,7 @@ class MerchantController extends StateNotifier<MerchantDashboardState> {
         bankOrAgentName: bankOrAgentName,
         attachmentPath: attachmentPath,
         dueDate: dueDate,
+        items: items,
       );
       await loadDashboard();
       return true;

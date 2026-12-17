@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'models/ledger_entry_item_model.dart';
 import 'models/statement_model.dart';
 import 'statement_period.dart';
 import '../../../core/finance/money.dart';
@@ -18,6 +19,7 @@ Future<Uint8List> localStatementPdf(
   String customer, {
   String? businessName,
   DateTime? generatedAt,
+  Map<String, List<LedgerEntryItemModel>> itemsByEntryId = const {},
 }) async {
   final font = pw.Font.ttf(
     await rootBundle.load(AssetPaths.fontRegular),
@@ -76,14 +78,24 @@ Future<Uint8List> localStatementPdf(
         if (unsynced) 'لم يُرسل بعد',
       ];
       final description = e['description']?.toString().trim() ?? '';
+      final entryId = e['id']?.toString() ?? '';
+      final items = itemsByEntryId[entryId] ?? const [];
+      final itemLines = items
+          .map(
+            (it) =>
+                '• ${it.itemName}: ${LedgerEntryItemModel.formatTrimmedDecimal(it.quantity, 3)}'
+                '${it.unit != null ? ' ${it.unit}' : ''} × ${amount(Money.fromNum(it.unitPrice))} = ${amount(Money.fromNum(it.lineTotal))}',
+          )
+          .join('\n');
+      final mainText = [
+        description,
+        if (notes.isNotEmpty) '(${notes.join('، ')})',
+      ].where((part) => part.isNotEmpty).join(' ');
       rows.add([
         signed(running),
         credit ? amount(value) : '',
         credit ? '' : amount(value),
-        [
-          description,
-          if (notes.isNotEmpty) '(${notes.join('، ')})',
-        ].where((part) => part.isNotEmpty).join(' '),
+        itemLines.isEmpty ? mainText : '$mainText\n$itemLines',
         entryDate(e['occurred_at']),
       ]);
     }

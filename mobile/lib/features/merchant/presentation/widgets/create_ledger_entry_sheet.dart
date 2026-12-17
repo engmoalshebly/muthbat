@@ -10,6 +10,7 @@ import '../../../../core/finance/currency_info.dart';
 import '../../../../core/finance/money.dart';
 import '../controllers/merchant_controller.dart';
 import '../../data/models/business_customer_model.dart';
+import '../../data/models/ledger_entry_item_model.dart';
 import 'attachment_picker_widget.dart';
 
 /// شاشة تسجيل العمليات المالية الاحترافية (تعدد العملات + تصنيف الأغراض وطرق السداد)
@@ -57,6 +58,8 @@ class _CreateLedgerEntrySheetState
   DateTime? _dueDate;
   File? _attachedFile;
   bool _isSubmitting = false;
+  final List<_ItemDraftRow> _itemRows = [];
+  String? _itemsError;
 
   CurrencyInfo _currencyInfo(String code) => CurrencyCatalog.forCode(
     code,
@@ -90,11 +93,88 @@ class _CreateLedgerEntrySheetState
     _descController.dispose();
     _refController.dispose();
     _bankController.dispose();
+    for (final row in _itemRows) {
+      row.dispose();
+    }
     super.dispose();
+  }
+
+  double? _parseNum(String raw) =>
+      double.tryParse(raw.trim().replaceAll(',', '').replaceAll('٫', '.'));
+
+  void _syncAmountFromItems() {
+    if (_entryType != 'debt' || _itemRows.isEmpty) return;
+    final scale = _currencyInfo(_selectedCurrency).decimalScale;
+    final sum = LedgerEntryItemModel.sumQuantityPrices([
+      for (final row in _itemRows)
+        if ((_parseNum(row.qtyController.text) ?? 0) > 0 &&
+            (_parseNum(row.priceController.text) ?? 0) >= 0)
+          (
+            _parseNum(row.qtyController.text)!,
+            _parseNum(row.priceController.text) ?? 0,
+          ),
+    ], decimalScale: scale);
+    _amountController.text = LedgerEntryItemModel.formatTrimmedDecimal(
+      sum,
+      scale,
+    );
+  }
+
+  List<LedgerEntryItemModel>? _validateAndBuildItems() {
+    if (_entryType != 'debt' || _itemRows.isEmpty) return null;
+    if (_itemRows.length > 50) {
+      setState(() => _itemsError = 'الحد الأقصى 50 صنفًا في العملية الواحدة.');
+      return null;
+    }
+    final scale = _currencyInfo(_selectedCurrency).decimalScale;
+    final built = <LedgerEntryItemModel>[];
+    for (var i = 0; i < _itemRows.length; i++) {
+      final row = _itemRows[i];
+      final name = row.nameController.text.trim();
+      final unit = row.unitController.text.trim();
+      final qty = _parseNum(row.qtyController.text);
+      final price = _parseNum(row.priceController.text);
+      if (name.isEmpty || name.length > 120) {
+        setState(
+          () => _itemsError = 'أدخل اسم الصنف في السطر ${i + 1} (حتى 120 حرفًا).',
+        );
+        return null;
+      }
+      if (qty == null || qty <= 0) {
+        setState(() => _itemsError = 'أدخل كمية موجبة للصنف «$name».');
+        return null;
+      }
+      if (price == null || price < 0) {
+        setState(() => _itemsError = 'أدخل سعر وحدة صالحًا للصنف «$name».');
+        return null;
+      }
+      built.add(
+        LedgerEntryItemModel(
+          lineNo: i + 1,
+          itemName: name,
+          unit: unit.isEmpty ? null : unit,
+          quantity: qty,
+          unitPrice: price,
+          lineTotal: LedgerEntryItemModel.computeLineTotal(
+            qty,
+            price,
+            decimalScale: scale,
+          ),
+        ),
+      );
+    }
+    setState(() => _itemsError = null);
+    return built;
   }
 
   void _handleSubmit() async {
     if (_isSubmitting) return;
+    List<LedgerEntryItemModel>? items;
+    if (_entryType == 'debt' && _itemRows.isNotEmpty) {
+      items = _validateAndBuildItems();
+      if (items == null) return;
+      _syncAmountFromItems();
+    }
     if (!_formKey.currentState!.validate()) return;
 
     final money = Money.fromCurrencyText(
@@ -127,6 +207,7 @@ class _CreateLedgerEntrySheetState
           attachmentPath: attachmentPath,
           description: desc,
           dueDate: dueDateStr,
+          items: items,
         );
 
     if (mounted) {
@@ -342,17 +423,26 @@ class _CreateLedgerEntrySheetState
                             vertical: 12,
                           ),
                           counterText: '',
-                          labelText: 'البيان',
+                          labelText: isDebt && _itemRows.isNotEmpty
+                              ? 'البيان (اختياري مع الأصناف)'
+                              : 'البيان',
                           alignLabelWithHint: true,
                           hintText: isDebt
                               ? 'اكتب سبب الدين أو تفاصيل المشتريات'
                               : 'اكتب تفاصيل الدفعة',
                           prefixIcon: const Icon(Icons.notes_rounded, size: 20),
                         ),
-                        validator: (value) =>
-                            value == null || value.trim().length < 2
-                            ? 'اكتب بيانًا من حرفين على الأقل'
-                            : null,
+                        validator: (value) {
+                          if (isDebt &&
+                              _itemRows.isNotEmpty &&
+                              (value == null || value.trim().isEmpty)) {
+                            return null;
+                          }
+                          if (value == null || value.trim().length < 2) {
+                            return 'اكتب بيانًا من حرفين على الأقل';
+                          }
+                          return null;
+                        },
                       ),
                       if (!isDebt &&
                           _selectedPaymentMethod == 'bank_transfer') ...[
@@ -362,6 +452,10 @@ class _CreateLedgerEntrySheetState
                     ],
                   ),
                 ),
+                if (isDebt) ...[
+                  const SizedBox(height: 16),
+                  _buildItemsSection(),
+                ],
                 const SizedBox(height: 16),
                 Container(
                   decoration: BoxDecoration(
@@ -614,18 +708,195 @@ class _CreateLedgerEntrySheetState
       onChanged: _isSubmitting
           ? null
           : (value) {
-              if (value != null) setState(() => _selectedCurrency = value);
+              if (value != null) {
+                setState(() {
+                  _selectedCurrency = value;
+                  _syncAmountFromItems();
+                });
+              }
             },
+    );
+  }
+
+  Widget _buildItemsSection() {
+    final info = _currencyInfo(_selectedCurrency);
+    return Container(
+      padding: const EdgeInsets.all(AppSpace.md),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.format_list_bulleted_add,
+                size: 19,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'تفصيل الأصناف (فاتورة مفصلة · اختياري)',
+                  style: TextStyle(
+                    fontSize: AppTypeSize.body,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _isSubmitting || _itemRows.length >= 50
+                    ? null
+                    : () {
+                        setState(() {
+                          _itemRows.add(_ItemDraftRow());
+                          _itemsError = null;
+                          _syncAmountFromItems();
+                        });
+                      },
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('إضافة صنف'),
+              ),
+            ],
+          ),
+          if (_itemRows.isEmpty)
+            const Text(
+              'يمكنك تفصيل الأصناف (مثل: سكر ×2، أرز ×1) وسيُحسب المبلغ الإجمالي تلقائيًا.',
+              style: TextStyle(
+                fontSize: AppTypeSize.caption,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          for (var i = 0; i < _itemRows.length; i++) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.backgroundLight,
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusControl,
+                ),
+                border: Border.all(color: AppColors.borderLight),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          controller: _itemRows[i].nameController,
+                          enabled: !_isSubmitting,
+                          decoration: const InputDecoration(
+                            labelText: 'اسم الصنف',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: _itemRows[i].unitController,
+                          enabled: !_isSubmitting,
+                          decoration: const InputDecoration(
+                            labelText: 'الوحدة',
+                            hintText: 'كيس/حبة',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'حذف الصنف',
+                        onPressed: _isSubmitting
+                            ? null
+                            : () {
+                                setState(() {
+                                  final removed = _itemRows.removeAt(i);
+                                  removed.dispose();
+                                  _itemsError = null;
+                                  _syncAmountFromItems();
+                                });
+                              },
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 20,
+                          color: AppColors.error,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _itemRows[i].qtyController,
+                          enabled: !_isSubmitting,
+                          textDirection: TextDirection.ltr,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) => setState(_syncAmountFromItems),
+                          decoration: const InputDecoration(
+                            labelText: 'الكمية',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: _itemRows[i].priceController,
+                          enabled: !_isSubmitting,
+                          textDirection: TextDirection.ltr,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) => setState(_syncAmountFromItems),
+                          decoration: InputDecoration(
+                            labelText: 'سعر الوحدة',
+                            suffixText: info.symbol,
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (_itemsError != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _itemsError!,
+              style: const TextStyle(
+                color: AppColors.error,
+                fontSize: AppTypeSize.caption,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
   /// حقل إدخال المبلغ المالي
   Widget _buildAmountInput() {
     final currSymbol = _currencyInfo(_selectedCurrency).symbol;
+    final lockedByItems = _entryType == 'debt' && _itemRows.isNotEmpty;
 
     return TextFormField(
       controller: _amountController,
       enabled: !_isSubmitting,
+      readOnly: lockedByItems,
       textDirection: TextDirection.ltr,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       style: const TextStyle(
@@ -641,6 +912,9 @@ class _CreateLedgerEntrySheetState
         ),
         labelText: 'المبلغ',
         hintText: '0.00',
+        helperText: lockedByItems
+            ? 'يُحسب تلقائيًا من مجموع الأصناف'
+            : null,
         prefixIcon: const Icon(Icons.payments_outlined, size: 22),
         suffixText: currSymbol,
         suffixStyle: const TextStyle(
@@ -855,5 +1129,19 @@ class _CreateLedgerEntrySheetState
         ),
       ),
     );
+  }
+}
+
+class _ItemDraftRow {
+  final TextEditingController nameController = TextEditingController();
+  final TextEditingController unitController = TextEditingController();
+  final TextEditingController qtyController = TextEditingController(text: '1');
+  final TextEditingController priceController = TextEditingController();
+
+  void dispose() {
+    nameController.dispose();
+    unitController.dispose();
+    qtyController.dispose();
+    priceController.dispose();
   }
 }

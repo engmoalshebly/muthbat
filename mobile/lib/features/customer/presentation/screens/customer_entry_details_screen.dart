@@ -7,6 +7,8 @@ import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../widgets/customer_dispute_button.dart';
+import '../../../../shared/widgets/ledger_entry_items_section.dart';
+import '../../../merchant/presentation/widgets/amend_entry_sheet.dart';
 
 /// Read-only customer receipt. No merchant mutation controls are exposed.
 class CustomerEntryDetailsScreen extends ConsumerWidget {
@@ -220,6 +222,14 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
                   ),
               ],
             ),
+          ),
+          LedgerEntryItemsSection(
+            entryId: entry['id']?.toString() ?? '',
+            entryType: entry['entry_type']?.toString() ?? '',
+            currencyCode: (entry['currency_code'] ?? 'YER').toString(),
+          ),
+          EntryHistorySection(
+            entryId: entry['id']?.toString() ?? '',
           ),
           CustomerDisputeButton(
             entry: entry,

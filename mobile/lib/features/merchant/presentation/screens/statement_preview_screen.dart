@@ -1,6 +1,7 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../../core/database/app_database.dart';
+import '../../../../core/config/legal_support_config.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/security/cloud_session.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
@@ -23,6 +24,7 @@ import '../../../../shared/widgets/brand_logo.dart';
 import '../../../../shared/widgets/custom_button.dart';
 import '../../../../core/finance/currency_info.dart';
 import '../../data/models/business_customer_model.dart';
+import '../../data/models/ledger_entry_item_model.dart';
 import '../../data/models/statement_model.dart';
 import '../../data/local_statement_pdf.dart';
 import '../../data/statement_period.dart';
@@ -60,10 +62,26 @@ class StatementPreviewScreen extends StatelessWidget {
       } catch (_) {
         businessName = null;
       }
+      final statementsToLoad = statement.combinedStatements.isEmpty
+          ? [statement]
+          : statement.combinedStatements;
+      final entryIds = <String>[
+        for (final s in statementsToLoad)
+          for (final e in s.localEntries)
+            if (e['id'] != null) e['id'].toString(),
+      ];
+      final rawItems = await AppDatabase.instance.getLedgerEntryItemsForEntries(
+        entryIds,
+      );
+      final itemsByEntryId = {
+        for (final kv in rawItems.entries)
+          kv.key: kv.value.map(LedgerEntryItemModel.fromMap).toList(),
+      };
       return localStatementPdf(
         statement,
         customer.localDisplayName,
         businessName: businessName,
+        itemsByEntryId: itemsByEntryId,
       );
     }
     requireCloudSession(
@@ -418,6 +436,7 @@ class StatementPreviewScreen extends StatelessWidget {
                                   ],
                                 ),
                                 IconButton(
+                                  tooltip: 'نسخ رمز التحقق',
                                   icon: const Icon(
                                     AppIcons.copy,
                                     color: AppColors.accentGoldDark,
@@ -433,6 +452,26 @@ class StatementPreviewScreen extends StatelessWidget {
                                       const SnackBar(
                                         content: Text('تم نسخ رمز التحقق'),
                                       ),
+                                    );
+                                  },
+                                ),
+                                IconButton(
+                                  tooltip: 'فتح بوابة التحقق من الكشف',
+                                  icon: const Icon(
+                                    Icons.open_in_new_rounded,
+                                    color: AppColors.accentGoldDark,
+                                    size: 20,
+                                  ),
+                                  onPressed: () async {
+                                    final code = Uri.encodeQueryComponent(
+                                      statement.verificationCode.trim(),
+                                    );
+                                    final uri = Uri.parse(
+                                      '${LegalSupportConfig.statementVerifyUrl}?code=$code',
+                                    );
+                                    await launchUrl(
+                                      uri,
+                                      mode: LaunchMode.externalApplication,
                                     );
                                   },
                                 ),
