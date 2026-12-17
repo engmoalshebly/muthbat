@@ -404,9 +404,12 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
     });
     try {
       final serverId = await _repository.resolveServerId(widget.entry.id);
+      // null keeps the original items on an amount-preserving amendment, so a
+      // merchant who removed every item must send an explicit empty list.
       final rpcItems = validatedItems
-          ?.map((e) => e.toRpcJson(decimalScale: _decimalScale))
-          .toList();
+              ?.map((e) => e.toRpcJson(decimalScale: _decimalScale))
+              .toList() ??
+          (_hadOriginalItems ? const <Map<String, dynamic>>[] : null);
       final result = await _repository.amend(
         entryId: serverId,
         amount: amount,

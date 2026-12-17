@@ -191,15 +191,22 @@ class ShopRequestRepository {
     return row == null ? null : ShopRequest.fromMap(row);
   }
 
+  /// Most recent messages a thread loads; older ones are not shown.
+  static const int messageWindow = 500;
+
+  /// Returns the newest [messageWindow] messages, oldest first for display.
+  /// Fetching newest-first keeps long threads current instead of freezing on
+  /// their first [messageWindow] messages.
   Future<List<ShopMessage>> messages(String requestId) async {
     final rows = await _client
         .from('shop_request_messages')
         .select()
         .eq('request_id', requestId)
-        .order('created_at')
-        .limit(500)
+        .order('created_at', ascending: false)
+        .order('id', ascending: false)
+        .limit(messageWindow)
         .timeout(_timeout);
-    return rows.map(ShopMessage.fromMap).toList();
+    return rows.reversed.map(ShopMessage.fromMap).toList();
   }
 
   Future<Map<String, ShopLinkedEntry>> entriesByIds(Iterable<String> ids) async {
