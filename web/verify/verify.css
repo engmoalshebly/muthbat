@@ -1,0 +1,54 @@
+.verify-badge {
+  display: inline-block;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  margin-bottom: 0.75rem;
+}
+
+.verify-badge-ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.verify-badge-missing {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.verify-grid {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.75rem;
+}
+
+.verify-grid th,
+.verify-grid td {
+  text-align: right;
+  padding: 0.55rem 0.4rem;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 0.92rem;
+}
+
+.verify-grid th {
+  color: #475569;
+  width: 38%;
+  font-weight: 700;
+}
+
+.verify-hash {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  word-break: break-all;
+  direction: ltr;
+  text-align: left;
+}
+
+.code-input {
+  direction: ltr;
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}

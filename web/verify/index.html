@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src https://voiquyauuitfqwgssmek.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="التحقق العام من موثوقية كشف حساب صادر عبر منصة مُثبَت (MUTHBAT).">
+<title>التحقق من كشف الحساب | مُثبَت MUTHBAT</title>
+<link rel="stylesheet" href="../account-deletion/styles.css">
+<link rel="stylesheet" href="./verify.css">
+</head>
+<body>
+<header>
+  <h1>التحقق من كشف الحساب</h1>
+  <p>MUTHBAT — Statement Verification</p>
+</header>
+<main>
+  <form id="verify-form" novalidate>
+    <section>
+      <h2>أدخل رمز التحقق</h2>
+      <p class="muted">أدخل رمز التحقق الرقمي المطبوع أعلى كشف الحساب الصادر من منصة مُثبَت للتأكد من أصالته وسلامة بياناته.</p>
+
+      <label for="code">رمز التحقق</label>
+      <input id="code" class="code-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="مثال: MTH-2026-ABCD1234" required>
+
+      <button id="submit" type="submit">تحقق من الكشف</button>
+      <p id="status" class="status" role="alert" hidden></p>
+    </section>
+  </form>
+
+  <section id="result" tabindex="-1" hidden>
+    <span id="result-badge" class="verify-badge"></span>
+    <h2 id="result-title"></h2>
+    <p id="result-message"></p>
+    <table id="result-table" class="verify-grid" hidden>
+      <tbody>
+        <tr><th>تاريخ الإصدار</th><td id="res-generated"></td></tr>
+        <tr><th>فترة الكشف</th><td id="res-period"></td></tr>
+        <tr><th>الرصيد الختامي</th><td id="res-balance"></td></tr>
+        <tr><th>حالة المستند</th><td id="res-document"></td></tr>
+        <tr><th>البصمة الرقمية (SHA-256)</th><td id="res-hash" class="verify-hash"></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section lang="en">
+    <h2>Public Statement Verification</h2>
+    <p>Enter the verification code printed on a MUTHBAT account statement to confirm it was officially issued and check its closing balance and SHA-256 digest.</p>
+  </section>
+
+  <noscript><section><p>تحتاج هذه الصفحة إلى تفعيل JavaScript للتحقق من الرمز عبر الخادم.</p></section></noscript>
+
+  <section class="muted">
+    <p>روابط أخرى: <a href="../">الرئيسية</a> · <a href="../privacy/">سياسة الخصوصية</a> · <a href="../terms/">شروط الاستخدام</a></p>
+  </section>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
