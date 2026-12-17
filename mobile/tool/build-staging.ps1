@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-  [switch]$AllowDirectSignup
+  [switch]$AllowDirectSignup,
+  [switch]$Universal
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,12 +26,19 @@ New-Item -ItemType Directory -Path $socketTemp -Force | Out-Null
 $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=$socketTemp"
 
 Set-Location $projectRoot
+& dart tool/prepare_release_plugin_registrant.dart
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 $flutterArgs = @(
   'build', 'apk', '--release', '--no-pub',
+  '--obfuscate', '--split-debug-info=build/symbols',
   "--dart-define=SUPABASE_URL=$($env:SUPABASE_URL.TrimEnd('/'))",
   "--dart-define=SUPABASE_ANON_KEY=$env:SUPABASE_ANON_KEY",
   '--dart-define=APP_ENV=staging'
 )
+if (-not $Universal) {
+  $flutterArgs += '--split-per-abi'
+}
 if ($AllowDirectSignup) {
   Write-Warning 'Direct signup bypass is enabled in this build. Never distribute it.'
   $flutterArgs += '--dart-define=ALLOW_STAGING_DIRECT_AUTH=true'

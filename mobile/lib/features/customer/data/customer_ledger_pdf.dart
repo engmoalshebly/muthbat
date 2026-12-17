@@ -3,6 +3,7 @@ import '../../../app/theme/app_document_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import '../../merchant/data/models/ledger_entry_item_model.dart';
 import 'models/customer_summary_model.dart';
 
 /// Exports a single account/currency. Complete exports require a server snapshot.
@@ -11,6 +12,7 @@ Future<Uint8List> customerLedgerPdf({
   required List<Map<String, dynamic>> entries,
   required String updatedAt,
   bool isComplete = false,
+  Map<String, List<LedgerEntryItemModel>> itemsByEntryId = const {},
 }) async {
   if (entries.isEmpty) throw ArgumentError('لا توجد حركات محمّلة للتصدير');
   if (entries.any(
@@ -72,11 +74,21 @@ Future<Uint8List> customerLedgerPdf({
                 : e['dispute_status'] == 'open'
                 ? 'اعتراض مفتوح'
                 : 'مسجلة';
+            final items = itemsByEntryId[e['id']?.toString() ?? ''] ?? const [];
+            final itemLines = items
+                .map(
+                  (it) =>
+                      '• ${it.itemName}: ${LedgerEntryItemModel.formatTrimmedDecimal(it.quantity, 3)}'
+                      '${it.unit != null ? ' ${it.unit}' : ''} × ${it.unitPrice} = ${it.lineTotal}',
+                )
+                .join('\n');
+            final baseDesc =
+                '${labels[entry.entryType] ?? entry.entryType}: ${entry.description}';
             return [
               status,
               entry.direction == 'credit' ? '${entry.amount}' : '-',
               entry.direction == 'debit' ? '${entry.amount}' : '-',
-              '${labels[entry.entryType] ?? entry.entryType}: ${entry.description}',
+              itemLines.isEmpty ? baseDesc : '$baseDesc\n$itemLines',
               date,
             ];
           }).toList(),

@@ -23,6 +23,8 @@ import '../../features/merchant/presentation/screens/disputes_list_screen.dart';
 import '../../features/merchant/presentation/screens/merchant_home_screen.dart';
 import '../../features/merchant/presentation/screens/merchant_profile_screen.dart';
 import '../../features/merchant/presentation/screens/statement_preview_screen.dart';
+import '../../features/merchant/presentation/screens/automation_settings_screen.dart';
+import '../../features/merchant/presentation/screens/advanced_accounting_screen.dart';
 import '../../features/splash/presentation/screens/splash_screen.dart';
 import '../../features/sync/presentation/rejected_operations_screen.dart';
 import '../../features/support/data/darai_chat_client.dart';
@@ -55,6 +57,8 @@ class AppRoutes {
   static const String rejectedOperations = '/rejected-operations';
   static const String daraiChat = '/darai-chat';
   static const String notifications = '/notifications';
+  static const String automationSettings = '/automation-settings';
+  static const String advancedAccounting = '/advanced-accounting';
 
   static Route<dynamic> _errorRoute(String message) {
     return MaterialPageRoute(
@@ -228,6 +232,16 @@ class AppRoutes {
       case resetPassword:
         return _guardedRoute(
           builder: (_) => const ResetPasswordScreen(),
+          settings: settings,
+        );
+      case automationSettings:
+        return _guardedRoute(
+          builder: (_) => const AutomationSettingsScreen(),
+          settings: settings,
+        );
+      case advancedAccounting:
+        return _guardedRoute(
+          builder: (_) => const AdvancedAccountingScreen(),
           settings: settings,
         );
       case splash:

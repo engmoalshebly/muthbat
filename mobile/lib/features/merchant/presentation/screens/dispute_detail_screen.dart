@@ -12,6 +12,7 @@ import '../../data/models/dispute_message_model.dart';
 import '../../data/models/dispute_model.dart';
 import '../controllers/merchant_controller.dart';
 import '../widgets/resolve_dispute_sheet.dart';
+import '../../../../shared/widgets/dispute_timeline_section.dart';
 import 'dart:async';
 import 'dart:convert';
 import '../../../../app/router/app_routes.dart';
@@ -420,6 +421,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                     ),
                   ),
                 ],
+                DisputeTimelineSection(disputeId: _dispute.id),
               ],
             ),
           ),

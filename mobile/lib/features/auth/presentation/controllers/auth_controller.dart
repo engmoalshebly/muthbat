@@ -1,5 +1,8 @@
 import 'dart:async';
+import '../../../../core/services/cloud_error_text.dart';
 import '../../../../core/services/push_notification_service.dart';
+import '../../../../core/services/user_avatar_service.dart';
+import '../../../../core/services/user_consent_service.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -72,6 +75,10 @@ class AuthState {
   final String? userId;
   final String? phoneNumber;
   final String? displayName;
+  final String? city;
+  final String? customerDisplayName;
+  final String? customerCity;
+  final String? avatarPath;
   final String userType; // 'merchant' or 'customer'
   /// التاجر لا يدخل لوحة التحكم قبل إنشاء منشأته الأساسية.
   final bool requiresBusinessSetup;
@@ -93,6 +100,10 @@ class AuthState {
     this.userId,
     this.phoneNumber,
     this.displayName,
+    this.city,
+    this.customerDisplayName,
+    this.customerCity,
+    this.avatarPath,
     this.userType = 'merchant',
     this.requiresBusinessSetup = false,
     this.activeBusinessId,
@@ -110,11 +121,23 @@ class AuthState {
   bool get hasLocalAccess =>
       status == AuthStatus.authenticated || status == AuthStatus.localOnly;
 
+  /// Independent customer workspace identity, falling back to account displayName.
+  String get effectiveCustomerName =>
+      customerDisplayName?.trim().isNotEmpty == true
+      ? customerDisplayName!.trim()
+      : displayName?.trim().isNotEmpty == true
+      ? displayName!.trim()
+      : 'حساب العميل';
+
   AuthState copyWith({
     AuthStatus? status,
     String? userId,
     String? phoneNumber,
     String? displayName,
+    String? city,
+    String? customerDisplayName,
+    String? customerCity,
+    String? avatarPath,
     String? userType,
     bool? requiresBusinessSetup,
     String? activeBusinessId,
@@ -134,6 +157,10 @@ class AuthState {
       userId: userId ?? this.userId,
       phoneNumber: phoneNumber ?? this.phoneNumber,
       displayName: displayName ?? this.displayName,
+      city: city ?? this.city,
+      customerDisplayName: customerDisplayName ?? this.customerDisplayName,
+      customerCity: customerCity ?? this.customerCity,
+      avatarPath: avatarPath ?? this.avatarPath,
       userType: userType ?? this.userType,
       requiresBusinessSetup:
           requiresBusinessSetup ?? this.requiresBusinessSetup,
@@ -514,6 +541,11 @@ class AuthController extends StateNotifier<AuthState> {
       throw const AuthException('تعذر إنشاء الحساب. حاول مجددًا.');
     }
     await _signInWithPhoneOrEmail(phone, password);
+    if (_auth.currentUser != null) {
+      unawaited(
+        UserConsentService.recordSignupConsent(_auth.currentUser!.id),
+      );
+    }
     await _loadProfile();
     _requireAuthenticatedAccount();
     state = state.copyWith(
@@ -555,6 +587,11 @@ class AuthController extends StateNotifier<AuthState> {
     }
 
     await _signInWithPhoneOrEmail(phone, password);
+    if (_auth.currentUser != null) {
+      unawaited(
+        UserConsentService.recordSignupConsent(_auth.currentUser!.id),
+      );
+    }
     await _bootstrapUserContact();
     await _loadProfile();
     _requireAuthenticatedAccount();
@@ -633,6 +670,11 @@ class AuthController extends StateNotifier<AuthState> {
         }
       }
 
+      if (_auth.currentUser != null) {
+        unawaited(
+          UserConsentService.recordSignupConsent(_auth.currentUser!.id),
+        );
+      }
       await _bootstrapUserContact();
       await _loadProfile();
 
@@ -802,6 +844,10 @@ class AuthController extends StateNotifier<AuthState> {
       status: AuthStatus.authenticated,
       userId: user.id,
       displayName: profile?['display_name'] as String? ?? 'حسابي',
+      city: profile?['city'] as String?,
+      customerDisplayName: profile?['customer_display_name'] as String?,
+      customerCity: profile?['customer_city'] as String?,
+      avatarPath: profile?['avatar_path'] as String?,
       phoneNumber: user.phone,
       userType: access != null ? 'merchant' : 'customer',
       activeBusinessId: access?.businessId,
@@ -1411,8 +1457,139 @@ class AuthController extends StateNotifier<AuthState> {
     final phone = (profile?['phone'] as String?)?.trim();
     state = state.copyWith(
       displayName: name?.isNotEmpty == true ? name : 'حساب العميل',
+      city: profile?['city'] as String?,
+      customerDisplayName: profile?['customer_display_name'] as String?,
+      customerCity: profile?['customer_city'] as String?,
+      avatarPath: profile?['avatar_path'] as String?,
       phoneNumber: phone?.isNotEmpty == true ? phone : _auth.currentUser?.phone,
     );
+  }
+
+  /// تحديث الاسم والمدينة المستقلين لحساب العميل.
+  Future<String?> updateCustomerProfile({
+    required String customerDisplayName,
+    String? customerCity,
+  }) async {
+    final userId = state.userId ?? _auth.currentUser?.id;
+    if (userId == null) return 'يلزم تسجيل الدخول أولًا.';
+    final trimmedName = customerDisplayName.trim();
+    final trimmedCity = (customerCity ?? '').trim();
+    if (trimmedName.length < 2 || trimmedName.length > 120) {
+      return 'الاسم يجب أن يكون بين حرفين و120 حرفًا.';
+    }
+    if (trimmedCity.length > 120) {
+      return 'اسم المدينة يجب ألا يتجاوز 120 حرفًا.';
+    }
+    try {
+      final cityVal = trimmedCity.isEmpty ? null : trimmedCity;
+      await Supabase.instance.client
+          .from('profiles')
+          .update({
+            'customer_display_name': trimmedName,
+            'customer_city': cityVal,
+          })
+          .eq('id', userId)
+          .timeout(const Duration(seconds: 15));
+      if (AppDatabase.instance.accountId == userId) {
+        final existing = await AppDatabase.instance.getProfile(userId) ?? {};
+        await AppDatabase.instance.saveProfile({
+          'id': userId,
+          'display_name':
+              existing['display_name'] ?? state.displayName ?? 'مستخدم',
+          'avatar_path': existing['avatar_path'] ?? state.avatarPath,
+          'city': existing['city'] ?? state.city,
+          'customer_display_name': trimmedName,
+          'customer_city': cityVal,
+          'user_type': existing['user_type'] ?? state.userType,
+          'phone': existing['phone'] ?? state.phoneNumber,
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+      }
+      state = state.copyWith(
+        customerDisplayName: trimmedName,
+        customerCity: cityVal,
+      );
+      return null;
+    } catch (e) {
+      return cloudErrorText(e);
+    }
+  }
+
+  /// تحديث الاسم والمدينة الشخصيين للحساب (مساحة التاجر).
+  Future<String?> updateMerchantPersonalProfile({
+    required String displayName,
+    String? city,
+  }) async {
+    final userId = state.userId ?? _auth.currentUser?.id;
+    if (userId == null) return 'يلزم تسجيل الدخول أولًا.';
+    final trimmedName = displayName.trim();
+    final trimmedCity = (city ?? '').trim();
+    if (trimmedName.length < 2 || trimmedName.length > 120) {
+      return 'الاسم يجب أن يكون بين حرفين و120 حرفًا.';
+    }
+    if (trimmedCity.length > 120) {
+      return 'اسم المدينة يجب ألا يتجاوز 120 حرفًا.';
+    }
+    try {
+      final cityVal = trimmedCity.isEmpty ? null : trimmedCity;
+      await Supabase.instance.client
+          .from('profiles')
+          .update({'display_name': trimmedName, 'city': cityVal})
+          .eq('id', userId)
+          .timeout(const Duration(seconds: 15));
+      if (AppDatabase.instance.accountId == userId) {
+        final existing = await AppDatabase.instance.getProfile(userId) ?? {};
+        await AppDatabase.instance.saveProfile({
+          'id': userId,
+          'display_name': trimmedName,
+          'avatar_path': existing['avatar_path'] ?? state.avatarPath,
+          'city': cityVal,
+          'customer_display_name':
+              existing['customer_display_name'] ?? state.customerDisplayName,
+          'customer_city': existing['customer_city'] ?? state.customerCity,
+          'user_type': existing['user_type'] ?? state.userType,
+          'phone': existing['phone'] ?? state.phoneNumber,
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+      }
+      state = state.copyWith(displayName: trimmedName, city: cityVal);
+      return null;
+    } catch (e) {
+      return cloudErrorText(e);
+    }
+  }
+
+  /// رفع وتحديث الصورة الشخصية للمستخدم في مخزن `avatars`.
+  Future<String?> updateAvatar(Uint8List bytes, String extension) async {
+    final userId = state.userId ?? _auth.currentUser?.id;
+    if (userId == null) return 'يلزم تسجيل الدخول أولًا.';
+    try {
+      final path = await UserAvatarService.uploadAvatar(
+        userId: userId,
+        bytes: bytes,
+        extension: extension,
+      );
+      if (AppDatabase.instance.accountId == userId) {
+        final existing = await AppDatabase.instance.getProfile(userId) ?? {};
+        await AppDatabase.instance.saveProfile({
+          'id': userId,
+          'display_name':
+              existing['display_name'] ?? state.displayName ?? 'مستخدم',
+          'avatar_path': path,
+          'city': existing['city'] ?? state.city,
+          'customer_display_name':
+              existing['customer_display_name'] ?? state.customerDisplayName,
+          'customer_city': existing['customer_city'] ?? state.customerCity,
+          'user_type': existing['user_type'] ?? state.userType,
+          'phone': existing['phone'] ?? state.phoneNumber,
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+      }
+      state = state.copyWith(avatarPath: path);
+      return null;
+    } catch (e) {
+      return cloudErrorText(e);
+    }
   }
 
   /// Select the exact imported workspace only after server membership checks.
@@ -1465,6 +1642,10 @@ class AuthController extends StateNotifier<AuthState> {
           cached?['display_name'] ??
           user.userMetadata?['display_name'] ??
           'مستخدم',
+      'avatar_path': cached?['avatar_path'],
+      'city': cached?['city'],
+      'customer_display_name': cached?['customer_display_name'],
+      'customer_city': cached?['customer_city'],
       'user_type': type == 'merchant' ? 'merchant' : 'customer',
       'phone': user.phone ?? cached?['phone'],
       'updated_at': cached?['updated_at'] ?? DateTime.now().toIso8601String(),
@@ -1503,6 +1684,11 @@ class AuthController extends StateNotifier<AuthState> {
     if (!current()) return;
     final localProfile = await AppDatabase.instance.getProfile(user.id);
     String? displayName = localProfile?['display_name'] as String?;
+    String? city = localProfile?['city'] as String?;
+    String? customerDisplayName =
+        localProfile?['customer_display_name'] as String?;
+    String? customerCity = localProfile?['customer_city'] as String?;
+    String? avatarPath = localProfile?['avatar_path'] as String?;
     String userType = (localProfile?['user_type'] as String?) ?? 'customer';
     final now = DateTime.now().toIso8601String();
 
@@ -1510,19 +1696,29 @@ class AuthController extends StateNotifier<AuthState> {
       try {
         final row = await Supabase.instance.client
             .from('profiles')
-            .select('display_name, user_type')
+            .select(
+              'display_name, city, customer_display_name, customer_city, avatar_path, user_type',
+            )
             .eq('id', user.id)
             .maybeSingle()
             .timeout(const Duration(seconds: 8));
         if (!current() || AppDatabase.instance.accountId != user.id) return;
         if (row != null) {
           displayName = row['display_name'] as String?;
+          city = row['city'] as String?;
+          customerDisplayName = row['customer_display_name'] as String?;
+          customerCity = row['customer_city'] as String?;
+          avatarPath = row['avatar_path'] as String?;
           userType = (row['user_type'] as String?) ?? userType;
 
           // حفظ في الكاش المحلي (SQLite) لتمكين فتح التطبيق أوفلاين
           await AppDatabase.instance.saveProfile({
             'id': user.id,
             'display_name': displayName ?? 'مستخدم',
+            'city': city,
+            'customer_display_name': customerDisplayName,
+            'customer_city': customerCity,
+            'avatar_path': avatarPath,
             'user_type': userType,
             'phone': user.phone ?? state.phoneNumber,
             'updated_at': now,
@@ -1539,6 +1735,10 @@ class AuthController extends StateNotifier<AuthState> {
           final cached = await AppDatabase.instance.getProfile(user.id);
           if (cached != null) {
             displayName = cached['display_name'] as String?;
+            city = cached['city'] as String?;
+            customerDisplayName = cached['customer_display_name'] as String?;
+            customerCity = cached['customer_city'] as String?;
+            avatarPath = cached['avatar_path'] as String?;
             userType = (cached['user_type'] as String?) ?? userType;
           }
         } catch (_) {}
@@ -1595,6 +1795,10 @@ class AuthController extends StateNotifier<AuthState> {
     await AppDatabase.instance.saveProfile({
       'id': user.id,
       'display_name': displayName ?? 'مستخدم',
+      'city': city,
+      'customer_display_name': customerDisplayName,
+      'customer_city': customerCity,
+      'avatar_path': avatarPath,
       'user_type': userType,
       'phone': user.phone,
       'updated_at': now,
@@ -1608,6 +1812,10 @@ class AuthController extends StateNotifier<AuthState> {
       userId: user.id,
       phoneNumber: user.phone ?? state.phoneNumber,
       displayName: displayName ?? state.displayName,
+      city: city ?? state.city,
+      customerDisplayName: customerDisplayName ?? state.customerDisplayName,
+      customerCity: customerCity ?? state.customerCity,
+      avatarPath: avatarPath ?? state.avatarPath,
       userType: userType,
       requiresBusinessSetup: requiresBusinessSetup,
       activeBusinessId: access?.businessId,

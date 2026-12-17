@@ -19,12 +19,19 @@ import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_icons.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../core/config/supabase_config.dart';
+import '../../../../core/database/app_database.dart';
 import '../../../../core/sync/sync_engine.dart';
 import '../../../../core/finance/currency_info.dart';
 import '../../../../core/finance/money.dart';
 import '../../data/period_activity.dart';
 import '../../../../shared/widgets/muthbat_bottom_nav.dart';
+import '../../../../shared/widgets/legal_consent_gate.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../auth/presentation/widgets/personal_profile_sheet.dart';
+import '../../../support/presentation/account_services_screen.dart';
+import '../../../shop_requests/data/shop_request_repository.dart';
+import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import '../../data/models/business_customer_model.dart';
 import '../controllers/merchant_controller.dart';
 import '../widgets/create_ledger_entry_sheet.dart';
@@ -57,6 +64,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   String? _reportsError;
   int _analyticsDays = 30;
   String? _analyticsCurrency;
+  int _openShopRequestsCount = 0;
 
   @override
   void initState() {
@@ -82,12 +90,48 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             .read(merchantControllerProvider.notifier)
             .loadDashboard(silent: true);
       }
+      _refreshShopRequestsCount();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_currentTab == 2) {
         _refreshReports();
       }
+      _refreshShopRequestsCount();
+      if (SupabaseConfig.cloudReady) {
+        final auth = ref.read(authControllerProvider);
+        if (auth.status == AuthStatus.authenticated && auth.userId != null) {
+          unawaited(checkAndPromptLegalConsent(context, userId: auth.userId!));
+        }
+      }
     });
+  }
+
+  Future<void> _refreshShopRequestsCount() async {
+    if (!SupabaseConfig.cloudReady || AppDatabase.instance.accountId == null) {
+      return;
+    }
+    try {
+      final repo = ShopRequestRepository();
+      if (repo.userId == null) return;
+      final bizId = ref.read(merchantControllerProvider).businessId;
+      if (bizId.isEmpty) return;
+      final serverBizId = await AppDatabase.instance.getServerId(bizId) ?? bizId;
+      final count = await repo.merchantOpenCount(serverBizId);
+      if (mounted) setState(() => _openShopRequestsCount = count);
+    } catch (_) {
+      // Best-effort badge count; offline mode leaves it hidden.
+    }
+  }
+
+  Future<void> _openShopRequestsInbox() async {
+    final bizId = ref.read(merchantControllerProvider).businessId;
+    if (bizId.isEmpty) return;
+    final serverBizId = AppDatabase.instance.accountId != null
+        ? (await AppDatabase.instance.getServerId(bizId) ?? bizId)
+        : bizId;
+    if (!mounted) return;
+    await ShopRequestsScreen.openMerchant(context, businessId: serverBizId);
+    if (mounted) _refreshShopRequestsCount();
   }
 
   Future<void> _refreshReports({bool silent = false}) async {
@@ -588,6 +632,21 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                           : null,
                       onTap: () =>
                           Navigator.pushNamed(context, AppRoutes.disputesList),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _buildSecondaryToolCard(
+                      title: 'طلبات العملاء',
+                      subtitle: 'الطلبات والمراسلة',
+                      icon: Icons.forum_outlined,
+                      accentColor: AppColors.secondary,
+                      bgColor: AppColors.secondary.withValues(alpha: 0.08),
+                      borderColor: AppColors.secondary.withValues(alpha: 0.2),
+                      badge: _openShopRequestsCount > 0
+                          ? '$_openShopRequestsCount'
+                          : null,
+                      onTap: _openShopRequestsInbox,
                     ),
                   ),
                 ],
@@ -2198,6 +2257,14 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                       }).toList(),
                     ),
             ),
+            const SizedBox(height: 12),
+            AccountOption(
+              icon: Icons.account_balance_outlined,
+              title: 'المحاسبة المتقدمة وميزان المراجعة',
+              subtitle: 'ميزان المراجعة، القيود اليومية، القيد اليدوي وإقفال الفترات',
+              onTap: () =>
+                  Navigator.pushNamed(context, AppRoutes.advancedAccounting),
+            ),
           ],
         ),
       ),
@@ -2287,6 +2354,26 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                       Navigator.pushNamed(context, AppRoutes.currencySettings),
                 ),
               _profileSettingsTile(
+                icon: Icons.forum_outlined,
+                title: 'طلبات العملاء والمراسلة',
+                subtitle: 'استعراض طلبات العملاء والرد عليها',
+                onTap: _openShopRequestsInbox,
+              ),
+              _profileSettingsTile(
+                icon: Icons.schedule_send_outlined,
+                title: 'التذكير التلقائي والمواعيد',
+                subtitle: 'تذكيرات الاستحقاق والتأخير ومهلة الاعتراضات',
+                onTap: () =>
+                    Navigator.pushNamed(context, AppRoutes.automationSettings),
+              ),
+              _profileSettingsTile(
+                icon: Icons.account_balance_outlined,
+                title: 'المحاسبة المتقدمة وميزان المراجعة',
+                subtitle: 'دليل الحسابات، القيود اليومية، وإقفال الفترات',
+                onTap: () =>
+                    Navigator.pushNamed(context, AppRoutes.advancedAccounting),
+              ),
+              _profileSettingsTile(
                 icon: Icons.notifications_active_outlined,
                 title: 'الإشعارات والتنبيهات',
                 subtitle: 'اختيار التنبيهات التي تصلك',
@@ -2302,6 +2389,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           _profileSettingsGroup(
             title: 'الحساب والحماية',
             children: [
+              _profileSettingsTile(
+                icon: Icons.badge_outlined,
+                title: 'الملف الشخصي والصورة',
+                subtitle: 'تعديل اسمك الشخصي والمدينة والصورة الرمزية',
+                onTap: () =>
+                    PersonalProfileSheet.open(context, customerWorkspace: false),
+              ),
               _profileSettingsTile(
                 icon: Icons.phonelink_lock_outlined,
                 title: 'قفل التطبيق والبصمة',
@@ -2333,6 +2427,12 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 title: 'التواصل مع الدعم',
                 subtitle: 'المساعدة الفنية والاستفسارات',
                 onTap: () => openSupportSheet(context),
+              ),
+              _profileSettingsTile(
+                icon: Icons.confirmation_number_outlined,
+                title: 'طلبات الدعم وتصدير البيانات',
+                subtitle: 'إرسال تذكرة دعم أو طلب تصدير بياناتك ومتابعة الرد',
+                onTap: () => AccountServicesScreen.open(context),
               ),
               _profileSettingsTile(
                 icon: Icons.privacy_tip_outlined,

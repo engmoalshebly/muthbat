@@ -13,6 +13,10 @@ import '../../../../shared/widgets/top_notice.dart';
 import '../../data/customer_repository.dart';
 import '../../data/customer_cache.dart';
 import '../../data/customer_local_store.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../core/config/supabase_config.dart';
+import '../../../merchant/data/models/ledger_entry_item_model.dart';
+import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import 'customer_entry_details_screen.dart';
 import '../../data/models/customer_summary_model.dart';
 
@@ -62,11 +66,41 @@ class _CustomerAccountLedgerScreenState
           );
       if (!_current) return;
       final summary = snapshot.summaries.single;
+      final itemsByEntryId = <String, List<LedgerEntryItemModel>>{};
+      if (SupabaseConfig.cloudReady &&
+          Supabase.instance.client.auth.currentUser != null) {
+        try {
+          final ids = [
+            for (final e in snapshot.entries)
+              if (e['entry_type'] == 'debt' && e['id'] != null)
+                e['id'].toString(),
+          ];
+          if (ids.isNotEmpty) {
+            final rows = await Supabase.instance.client
+                .from('ledger_entry_items')
+                .select(
+                  'entry_id, line_no, item_name, unit, quantity, unit_price, line_total',
+                )
+                .inFilter('entry_id', ids)
+                .order('line_no')
+                .timeout(const Duration(seconds: 8));
+            for (final row in rows) {
+              final eid = row['entry_id'].toString();
+              itemsByEntryId
+                  .putIfAbsent(eid, () => [])
+                  .add(LedgerEntryItemModel.fromMap(row));
+            }
+          }
+        } catch (_) {
+          // Offline export proceeds smoothly without blocking on items lookup.
+        }
+      }
       final bytes = await customerLedgerPdf(
         summary: summary,
         entries: snapshot.entries,
         updatedAt: snapshot.updatedAt,
         isComplete: true,
+        itemsByEntryId: itemsByEntryId,
       );
       if (!mounted || !_current) return;
       final box = context.findRenderObject() as RenderBox?;
@@ -348,6 +382,20 @@ class _CustomerAccountLedgerScreenState
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'طلبات ومراسلات المحل',
+            onPressed: () => ShopRequestsScreen.openCustomer(
+              context,
+              targets: [
+                ShopRequestTarget(
+                  businessCustomerId: widget.summary.businessCustomerId,
+                  name: widget.summary.businessName,
+                ),
+              ],
+              businessCustomerId: widget.summary.businessCustomerId,
+            ),
+            icon: const Icon(Icons.forum_outlined, size: 22),
+          ),
           IconButton(
             tooltip: _exporting ? 'جارٍ تجهيز الكشف' : 'تصدير الكشف الكامل PDF',
             onPressed: _busy || _exporting ? null : _exportPdf,

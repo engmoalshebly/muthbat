@@ -31,6 +31,11 @@ void main() {
         values.accountDeletionUrl,
         'https://engmoalshebly.github.io/muthbat/account-deletion/',
       );
+      expect(
+        values.statementVerifyUrl,
+        'https://engmoalshebly.github.io/muthbat/verify/',
+      );
+      expect(LegalSupportConfig.legalDocumentVersion, isNotEmpty);
       expect(values.supportEmail, 'support@muthbat.app');
       expect(values.supportWhatsApp, isEmpty);
     });
@@ -48,6 +53,10 @@ void main() {
       expect(
         values.accountDeletionUrl,
         'https://muthbat.example.com/account-deletion/',
+      );
+      expect(
+        values.statementVerifyUrl,
+        'https://muthbat.example.com/verify/',
       );
       expect(values.supportEmail, 'care@muthbat.example.com');
       expect(values.supportWhatsApp, '967777000111');

@@ -74,6 +74,7 @@ class RpcContract {
     String? externalReference,
     String? sourceDeviceId,
     String? currencyCode,
+    List<Map<String, dynamic>>? items,
   }) {
     return {
       'p_business_customer_id': businessCustomerId,
@@ -91,6 +92,7 @@ class RpcContract {
       'p_client_request_id': clientRequestId,
       'p_source_device_id': sourceDeviceId,
       'p_currency_code': currencyCode?.toUpperCase(),
+      if (items != null && items.isNotEmpty) 'p_items': items,
     };
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/router/app_routes.dart';
@@ -8,8 +9,19 @@ import '../../app/theme/app_decorations.dart';
 import '../../app/theme/app_scale.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/config/legal_support_config.dart';
+import '../../core/config/supabase_config.dart';
 import '../../features/support/data/darai_chat_client.dart';
+import '../../features/support/presentation/account_services_screen.dart';
 import 'account_components.dart';
+
+bool _hasActiveCloudUser() {
+  if (!SupabaseConfig.cloudReady) return false;
+  try {
+    return Supabase.instance.client.auth.currentUser != null;
+  } catch (_) {
+    return false;
+  }
+}
 
 class _LegalSection {
   const _LegalSection(this.heading, this.body);
@@ -158,6 +170,26 @@ Future<void> openSupportSheet(BuildContext context) {
                 onClose: () => Navigator.pop(sheetContext),
               ),
               const SizedBox(height: 10),
+              if (_hasActiveCloudUser()) ...[
+                AccountOption(
+                  icon: Icons.confirmation_number_outlined,
+                  title: 'تذكرة دعم فني ومتابعة الرد',
+                  subtitle: 'أرسل استفسارك وتابع رد فريق مُثبَت داخل التطبيق',
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    AccountServicesScreen.open(context, kind: 'support');
+                  },
+                ),
+                AccountOption(
+                  icon: Icons.download_for_offline_outlined,
+                  title: 'طلب تصدير بياناتي',
+                  subtitle: 'احصل على نسخة من بياناتك وسجلاتك المحفوظة',
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    AccountServicesScreen.open(context, kind: 'data_export');
+                  },
+                ),
+              ],
               if (daraiConfig != null)
                 AccountOption(
                   icon: Icons.forum_outlined,

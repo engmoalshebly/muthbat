@@ -1,0 +1,40 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Converts server/network failures of online-only features to Arabic text.
+///
+/// [known] maps a fragment of the server's exception message to the Arabic
+/// explanation shown to the user; the first matching fragment wins.
+String cloudErrorText(
+  Object error, {
+  Map<String, String> known = const {},
+  String fallback = 'تعذر إتمام العملية. أعد المحاولة.',
+}) {
+  if (error is SocketException ||
+      error is TimeoutException ||
+      error is HttpException) {
+    return 'تعذر الاتصال بالخادم. تحقق من الإنترنت وأعد المحاولة.';
+  }
+  final message = switch (error) {
+    PostgrestException e => '${e.message} ${e.details ?? ''} ${e.hint ?? ''}',
+    AuthException e => e.message,
+    _ => error.toString(),
+  };
+  for (final item in known.entries) {
+    if (message.contains(item.key)) return item.value;
+  }
+  if (message.contains('Authentication required') ||
+      message.contains('JWT') ||
+      message.contains('42501') ||
+      message.contains('Not authorized')) {
+    return 'لا تملك صلاحية تنفيذ هذا الإجراء، أو انتهت الجلسة. أعد تسجيل الدخول.';
+  }
+  if (message.contains('Failed host lookup') ||
+      message.contains('ClientException') ||
+      message.contains('Connection')) {
+    return 'تعذر الاتصال بالخادم. تحقق من الإنترنت وأعد المحاولة.';
+  }
+  return fallback;
+}

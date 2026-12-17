@@ -56,6 +56,30 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        val splitPerAbi = providers.gradleProperty("split-per-abi").orNull == "true"
+        val targetPlatforms = providers.gradleProperty("target-platform").orNull
+        if (!splitPerAbi && !targetPlatforms.isNullOrBlank()) {
+            val mappedAbis = targetPlatforms.split(",").mapNotNull {
+                when (it.trim()) {
+                    "android-arm64" -> "arm64-v8a"
+                    "android-arm" -> "armeabi-v7a"
+                    "android-x64" -> "x86_64"
+                    else -> null
+                }
+            }
+            if (mappedAbis.isNotEmpty()) {
+                ndk {
+                    abiFilters.addAll(mappedAbis)
+                }
+            }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 
     signingConfigs {

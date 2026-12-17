@@ -136,7 +136,7 @@ class AppDatabase {
   static final AppDatabase instance = AppDatabase._();
 
   static const String _dbName = 'muthbat_offline_ledger.db';
-  static const int _dbVersion = 13;
+  static const int _dbVersion = 14;
 
   static const _uuid = Uuid();
   final DbEncryptionKeyStore _keyStore = DbEncryptionKeyStore();
@@ -525,6 +525,35 @@ class AppDatabase {
     if (oldVersion < 11) await _migrateToV11(db);
     if (oldVersion < 12) await _migrateToV12(db);
     if (oldVersion < 13) await _migrateToV13(db, existingQueue: true);
+    if (oldVersion < 14) await _migrateToV14(db);
+  }
+
+  /// v14: independent customer profile fields + itemized debt lines.
+  Future<void> _migrateToV14(Database db) async {
+    await _addColumnIfMissing(
+      db,
+      'local_profiles',
+      'customer_display_name',
+      'customer_display_name TEXT',
+    );
+    await _addColumnIfMissing(
+      db,
+      'local_profiles',
+      'customer_city',
+      'customer_city TEXT',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS local_ledger_entry_items (
+        entry_id TEXT NOT NULL,
+        line_no INTEGER NOT NULL,
+        item_name TEXT NOT NULL,
+        unit TEXT,
+        quantity REAL NOT NULL,
+        unit_price REAL NOT NULL,
+        line_total REAL NOT NULL,
+        PRIMARY KEY (entry_id, line_no)
+      )
+    ''');
   }
 
   /// v13: `dispatched_at` records the first time a command was handed to the
@@ -920,6 +949,8 @@ class AppDatabase {
         display_name TEXT NOT NULL,
         avatar_path TEXT,
         city TEXT,
+        customer_display_name TEXT,
+        customer_city TEXT,
         preferred_language TEXT DEFAULT 'ar',
         user_type TEXT DEFAULT 'merchant',
         phone TEXT,
@@ -1110,6 +1141,81 @@ class AppDatabase {
       )
     ''');
     await _migrateToV10(db);
+    await _migrateToV14(db);
+  }
+
+  Future<void> saveLedgerEntryItems(
+    String entryId,
+    List<Map<String, dynamic>> items, {
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await database;
+    await _writeTransaction(db, (txn) async {
+      await txn.delete(
+        'local_ledger_entry_items',
+        where: 'entry_id = ?',
+        whereArgs: [entryId],
+      );
+      for (var i = 0; i < items.length; i++) {
+        final item = items[i];
+        await txn.insert(
+          'local_ledger_entry_items',
+          {
+            'entry_id': entryId,
+            'line_no': (item['line_no'] as num?)?.toInt() ?? (i + 1),
+            'item_name': (item['item_name'] ?? '').toString(),
+            'unit': item['unit'],
+            'quantity': (item['quantity'] as num).toDouble(),
+            'unit_price': (item['unit_price'] as num).toDouble(),
+            'line_total': (item['line_total'] as num).toDouble(),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getLedgerEntryItems(String entryId) async {
+    final db = await database;
+    var rows = await db.query(
+      'local_ledger_entry_items',
+      where: 'entry_id = ?',
+      whereArgs: [entryId],
+      orderBy: 'line_no ASC',
+    );
+    if (rows.isEmpty) {
+      final mapped = await getServerId(entryId);
+      if (mapped != null && mapped != entryId) {
+        rows = await db.query(
+          'local_ledger_entry_items',
+          where: 'entry_id = ?',
+          whereArgs: [mapped],
+          orderBy: 'line_no ASC',
+        );
+      }
+    }
+    return rows;
+  }
+
+  Future<Map<String, List<Map<String, dynamic>>>> getLedgerEntryItemsForEntries(
+    Iterable<String> entryIds,
+  ) async {
+    final unique = entryIds.toSet().toList();
+    if (unique.isEmpty) return const {};
+    final db = await database;
+    final marks = List.filled(unique.length, '?').join(',');
+    final rows = await db.rawQuery(
+      'SELECT entry_id, line_no, item_name, unit, quantity, unit_price, line_total '
+      'FROM local_ledger_entry_items WHERE entry_id IN ($marks) '
+      'ORDER BY entry_id ASC, line_no ASC',
+      unique,
+    );
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    for (final row in rows) {
+      final id = row['entry_id'] as String;
+      grouped.putIfAbsent(id, () => []).add(row);
+    }
+    return grouped;
   }
 
   Future<List<Map<String, dynamic>>> getContactsNeedingRefresh(
@@ -1722,6 +1828,7 @@ class AppDatabase {
     String? dependsOnClientRequestId,
     Map<String, dynamic>? dependentMutation,
     String? reversalOfEntryId,
+    List<Map<String, dynamic>>? items,
   }) async {
     final db = await database;
     await db.transaction((txn) async {
@@ -1797,6 +1904,26 @@ class AppDatabase {
         entry,
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
+      if (items != null && items.isNotEmpty) {
+        final eid = entry['id'] as String;
+        await txn.delete(
+          'local_ledger_entry_items',
+          where: 'entry_id = ?',
+          whereArgs: [eid],
+        );
+        for (var i = 0; i < items.length; i++) {
+          final item = items[i];
+          await txn.insert('local_ledger_entry_items', {
+            'entry_id': eid,
+            'line_no': (item['line_no'] as num?)?.toInt() ?? (i + 1),
+            'item_name': (item['item_name'] ?? '').toString(),
+            'unit': item['unit'],
+            'quantity': (item['quantity'] as num).toDouble(),
+            'unit_price': (item['unit_price'] as num).toDouble(),
+            'line_total': (item['line_total'] as num).toDouble(),
+          }, conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
 
       final double amount = (entry['amount'] as num).toDouble();
       final money = Money.fromNum(amount);
@@ -2243,6 +2370,11 @@ class AppDatabase {
             if (path != null) attachments.add(path);
           } catch (_) {}
         }
+        await txn.rawDelete(
+          'DELETE FROM local_ledger_entry_items WHERE entry_id IN ('
+          'SELECT id FROM local_ledger_entries WHERE client_request_id = ?)',
+          [request],
+        );
         await _withdrawOptimisticLedgerEntry(txn, request);
         await txn.delete(
           'local_dispute_messages',
@@ -3381,6 +3513,27 @@ class AppDatabase {
         where: 'entry_id = ?',
         whereArgs: [localId],
       );
+      final existingServerItems = await txn.query(
+        'local_ledger_entry_items',
+        columns: ['entry_id'],
+        where: 'entry_id = ?',
+        whereArgs: [serverId],
+        limit: 1,
+      );
+      if (existingServerItems.isNotEmpty) {
+        await txn.delete(
+          'local_ledger_entry_items',
+          where: 'entry_id = ?',
+          whereArgs: [localId],
+        );
+      } else {
+        await txn.update(
+          'local_ledger_entry_items',
+          {'entry_id': serverId},
+          where: 'entry_id = ?',
+          whereArgs: [localId],
+        );
+      }
       await _rewritePayloadsForReconciledId(txn, localId, serverId);
     });
   }
