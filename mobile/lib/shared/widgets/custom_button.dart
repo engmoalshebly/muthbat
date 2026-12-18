@@ -22,7 +22,7 @@ class CustomButton extends StatelessWidget {
     this.isLoading = false,
     this.icon,
     this.width,
-    this.height = 50.0,
+    this.height = 46.0,
     this.borderRadius,
   });
 
@@ -33,7 +33,7 @@ class CustomButton extends StatelessWidget {
     this.isLoading = false,
     this.icon,
     this.width,
-    this.height = 50.0,
+    this.height = 46.0,
     this.borderRadius,
   }) : variant = ButtonVariant.gold;
 
@@ -44,7 +44,7 @@ class CustomButton extends StatelessWidget {
     this.isLoading = false,
     this.icon,
     this.width,
-    this.height = 50.0,
+    this.height = 46.0,
     this.borderRadius,
   }) : variant = ButtonVariant.secondary;
 
@@ -55,7 +55,7 @@ class CustomButton extends StatelessWidget {
     this.isLoading = false,
     this.icon,
     this.width,
-    this.height = 50.0,
+    this.height = 46.0,
     this.borderRadius,
   }) : variant = ButtonVariant.outline;
 
