@@ -130,7 +130,7 @@ class SyncStatusBanner extends StatelessWidget {
                       text,
                       style: TextStyle(
                         fontSize: AppTypeSize.caption,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         color: fgColor,
                       ),
                       maxLines: 2,

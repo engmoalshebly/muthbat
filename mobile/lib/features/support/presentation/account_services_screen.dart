@@ -291,7 +291,7 @@ class _ServiceCard extends StatelessWidget {
                     Text(
                       'طلب مفتوح • ${open!.statusLabel}',
                       style: AppTypography.caption(color: open!.statusColor).copyWith(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ],
@@ -341,7 +341,7 @@ class _RequestTile extends StatelessWidget {
                 child: Text(
                   request.statusLabel,
                   style: AppTypography.caption(color: request.statusColor).copyWith(
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -365,7 +365,7 @@ class _RequestTile extends StatelessWidget {
                 Text(
                   'رد فريق الدعم',
                   style: AppTypography.caption(color: AppColors.primary).copyWith(
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 if (request.handledAt != null) ...[

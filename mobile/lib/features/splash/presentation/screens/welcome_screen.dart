@@ -103,7 +103,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             ),
             title: Text(
               title,
-              style: const TextStyle(fontWeight: FontWeight.bold),
+              style: const TextStyle(fontWeight: FontWeight.w500),
             ),
             subtitle: Text(subtitle),
             trailing: const Icon(Icons.chevron_left),

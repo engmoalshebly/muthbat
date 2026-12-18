@@ -368,7 +368,7 @@ class _CustomerAccountLedgerScreenState
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: AppTypeSize.body,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(height: 2),
@@ -642,7 +642,7 @@ class _CustomerAccountLedgerScreenState
                               types[entry.entryType] ?? entry.entryType,
                               style: const TextStyle(
                                 fontSize: AppTypeSize.label,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),

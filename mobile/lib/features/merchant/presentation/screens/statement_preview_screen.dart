@@ -344,7 +344,7 @@ class StatementPreviewScreen extends StatelessWidget {
                                 style: const TextStyle(
                                   color: AppColors.accentGold,
                                   fontSize: AppTypeSize.caption,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ],

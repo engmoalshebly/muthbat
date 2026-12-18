@@ -111,7 +111,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
                         style: const TextStyle(
                           color: AppColors.white,
                           fontSize: AppTypeSize.body,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
@@ -212,7 +212,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
                             style: const TextStyle(
                               fontSize: AppTypeSize.caption,
                               height: 1.5,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                               color: AppColors.textPrimary,
                             ),
                           ),

@@ -161,7 +161,7 @@ class _LedgerEntryItemsSectionState extends State<LedgerEntryItemsSection> {
                         _items[i].itemName,
                         style: AppTypography.bodySmall(
                           color: AppColors.textPrimary,
-                        ).copyWith(fontWeight: FontWeight.w700),
+                        ).copyWith(fontWeight: FontWeight.w500),
                       ),
                       const SizedBox(height: 2),
                       Text(

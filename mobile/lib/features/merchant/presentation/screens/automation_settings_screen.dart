@@ -469,7 +469,7 @@ class _AutomationSettingsScreenState
                             : null,
                         title: const Text(
                           'تفعيل التذكير التلقائي',
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                          style: TextStyle(fontWeight: FontWeight.w500),
                         ),
                         subtitle: const Text(
                           'يرسل الخادم إشعارات الاستحقاق والمتأخرات تلقائيًا حسب القواعد النشطة',

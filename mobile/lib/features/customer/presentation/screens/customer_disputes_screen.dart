@@ -210,7 +210,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
         style: TextStyle(
           color: color,
           fontSize: AppTypeSize.caption,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );
@@ -267,7 +267,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
             Text(
               fromCustomer ? 'أنت • الزبون' : 'التاجر',
               style: const TextStyle(
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 color: AppColors.primaryDark,
                 fontSize: AppTypeSize.caption,
               ),
@@ -317,7 +317,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
               Expanded(
                 child: Text(
                   payload['kind'] == 'dispute_reply' ? 'رسالتك' : 'طلبك محفوظ',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  style: const TextStyle(fontWeight: FontWeight.w500),
                 ),
               ),
             ],
@@ -392,7 +392,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                           entry['description']?.toString() ?? 'عملية مسجلة',
                           style: const TextStyle(
                             fontSize: AppTypeSize.label,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                         const SizedBox(height: 3),
@@ -461,7 +461,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                     Text(
                       'المبلغ قبل التصحيح: ${entry['amount']} $currency\nالمبلغ بعد التصحيح: ${dispute['corrected_amount']} $currency',
                       style: const TextStyle(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         height: 1.9,
                       ),
                     ),

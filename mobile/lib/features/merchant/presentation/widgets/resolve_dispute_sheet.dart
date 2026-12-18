@@ -421,7 +421,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
                   Text(
                     title,
                     style: TextStyle(
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w500,
                       fontSize: AppTypeSize.detail,
                       color: isSelected ? color : AppColors.textPrimary,
                     ),

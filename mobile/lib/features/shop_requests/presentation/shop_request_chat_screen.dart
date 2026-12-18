@@ -524,7 +524,7 @@ class _StatusEvent extends StatelessWidget {
             ),
             child: Text(
               '${ShopRequestStatus.label(message.statusEvent!)} بواسطة $by • ${shopTimeLabel(message.createdAt)}',
-              style: AppTypography.caption(color: color).copyWith(fontWeight: FontWeight.w700),
+              style: AppTypography.caption(color: color).copyWith(fontWeight: FontWeight.w500),
             ),
           ),
           if (message.body.isNotEmpty)

@@ -735,7 +735,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                               style: TextStyle(
                                 color: accentColor,
                                 fontSize: AppTypeSize.caption,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
@@ -1156,7 +1156,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 'لا يوجد عملاء مسجلين بعد',
                 style: AppTypography.titleSmall(
                   color: AppColors.textPrimary,
-                ).copyWith(fontWeight: FontWeight.w700),
+                ).copyWith(fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 4),
               Text(
@@ -1246,7 +1246,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                                         AppTypography.titleSmall(
                                           color: AppColors.textPrimary,
                                         ).copyWith(
-                                          fontWeight: FontWeight.w700,
+                                          fontWeight: FontWeight.w500,
                                           fontSize: AppTypeSize.detail,
                                         ),
                                     overflow: TextOverflow.ellipsis,
@@ -1272,7 +1272,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                                       style: TextStyle(
                                         fontSize: AppTypeSize.caption,
                                         color: AppColors.primary,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w500,
                                       ),
                                     ),
                                   ),
@@ -1337,7 +1337,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 : (hasDebt ? 'عليه للتاجر' : 'له دفعة مقدمة'),
             style: TextStyle(
               fontSize: AppTypeSize.caption,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
               color: isZero
                   ? AppColors.settled
                   : (hasDebt ? AppColors.receivable : AppColors.payable),
@@ -1356,7 +1356,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             'خالص (0.00)',
             style: TextStyle(
               fontSize: AppTypeSize.caption,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
               color: AppColors.textMuted,
             ),
           ),
@@ -1383,7 +1383,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             '${hasDebt ? "عليه" : "له"} ${currencyFormatter.format(entry.value.abs())} $symbol',
             style: TextStyle(
               fontSize: AppTypeSize.caption,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
               color: hasDebt ? AppColors.receivable : AppColors.payable,
             ),
           ),
@@ -1632,7 +1632,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                                               color: AppColors.textPrimary,
                                             ).copyWith(
                                               fontSize: AppTypeSize.detail,
-                                              fontWeight: FontWeight.w700,
+                                              fontWeight: FontWeight.w500,
                                             ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -1712,7 +1712,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                                               style: TextStyle(
                                                 fontSize: AppTypeSize.caption,
                                                 color: AppColors.debtRed,
-                                                fontWeight: FontWeight.bold,
+                                                fontWeight: FontWeight.w500,
                                               ),
                                             ),
                                           ),
@@ -1744,7 +1744,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                                               style: TextStyle(
                                                 fontSize: AppTypeSize.caption,
                                                 color: AppColors.paymentGreen,
-                                                fontWeight: FontWeight.bold,
+                                                fontWeight: FontWeight.w500,
                                               ),
                                             ),
                                           ),
@@ -2068,7 +2068,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           title,
           style: const TextStyle(
             color: AppColors.textPrimary,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w500,
             fontSize: AppTypeSize.label,
           ),
         ),
@@ -2456,7 +2456,7 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
                   ),
                   title: Text(
                     customer.localDisplayName,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    style: const TextStyle(fontWeight: FontWeight.w500),
                   ),
                   subtitle: Text(
                     customer.phone ?? 'بدون رقم',

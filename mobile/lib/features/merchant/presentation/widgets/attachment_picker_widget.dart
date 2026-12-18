@@ -108,7 +108,7 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                           Text(
                             'التقاط بالكاميرا',
                             style: TextStyle(
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w500,
                               fontSize: AppTypeSize.detail,
                               color: AppColors.primary,
                             ),
@@ -150,7 +150,7 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                           Text(
                             'اختيار من المعرض',
                             style: TextStyle(
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w500,
                               fontSize: AppTypeSize.detail,
                               color: AppColors.secondary,
                             ),
@@ -212,7 +212,7 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                       Text(
                         'تم اختيار المرفق بنجاح',
                         style: TextStyle(
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w500,
                           fontSize: AppTypeSize.caption,
                           color: AppColors.success,
                         ),
@@ -277,7 +277,7 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
                 'إضافة',
                 style: TextStyle(
                   fontSize: AppTypeSize.caption,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.primary,
                 ),
               ),

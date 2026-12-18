@@ -192,7 +192,7 @@ class AuthMessageBanner extends StatelessWidget {
                     action.label,
                     style: const TextStyle(
                       fontSize: AppTypeSize.caption,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 );

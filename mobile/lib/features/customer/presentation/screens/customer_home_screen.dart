@@ -521,7 +521,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 style: TextStyle(
                   color: color,
                   fontSize: AppTypeSize.caption,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -1606,7 +1606,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: AppTypeSize.body,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                             color: AppColors.textPrimary,
                           ),
                         ),

@@ -272,7 +272,7 @@ class _DisputeDialogState extends State<_DisputeDialog> {
                   children: [
                     Text(
                       widget.businessName ?? 'العملية المحددة',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontWeight: FontWeight.w500),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -322,7 +322,7 @@ class _DisputeDialogState extends State<_DisputeDialog> {
             if (_describe) ...[
               Text(
                 _reasons[_reason]!,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+                style: const TextStyle(fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 12),
               TextFormField(

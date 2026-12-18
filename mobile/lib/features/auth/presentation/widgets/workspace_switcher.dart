@@ -151,7 +151,7 @@ class WorkspaceSwitcherButton extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: AppTypeSize.caption,
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w500,
                                     color: AppColors.primary,
                                     height: 1.3,
                                   ),
@@ -418,7 +418,7 @@ class WorkspaceChoiceList extends StatelessWidget {
               leading: Icon(choice.icon, color: AppColors.primaryDark),
               title: Text(
                 choice.title,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+                style: const TextStyle(fontWeight: FontWeight.w500),
               ),
               subtitle: Text(
                 choice.matches(currentKind, notebookId)

@@ -322,7 +322,7 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                             item.statusLocalized,
                             style: TextStyle(
                               fontSize: AppTypeSize.caption,
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w500,
                               color: statusColor,
                             ),
                           ),
@@ -355,7 +355,7 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                               Text(
                                 'السبب: ${item.reasonLocalized}',
                                 style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w500,
                                   fontSize: AppTypeSize.caption,
                                   color: AppColors.textPrimary,
                                 ),
@@ -386,7 +386,7 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                           Text(
                             'المبلغ المعترض عليه: ${currencyFormatter.format(item.entryAmount)} $currency',
                             style: const TextStyle(
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                               fontSize: AppTypeSize.detail,
                               color: AppColors.primary,
                             ),

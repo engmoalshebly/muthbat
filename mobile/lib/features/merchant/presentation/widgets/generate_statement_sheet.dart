@@ -300,7 +300,7 @@ class _GenerateStatementSheetState
                             Text(
                               dateFormat.format(_fromDate),
                               style: const TextStyle(
-                                fontWeight: FontWeight.bold,
+                                fontWeight: FontWeight.w500,
                                 fontSize: AppTypeSize.detail,
                               ),
                             ),
@@ -357,7 +357,7 @@ class _GenerateStatementSheetState
                             Text(
                               dateFormat.format(_toDate),
                               style: const TextStyle(
-                                fontWeight: FontWeight.bold,
+                                fontWeight: FontWeight.w500,
                                 fontSize: AppTypeSize.detail,
                               ),
                             ),
@@ -409,7 +409,7 @@ class _GenerateStatementSheetState
               label,
               style: TextStyle(
                 fontSize: AppTypeSize.caption,
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w500,
                 color: isSelected ? AppColors.white : AppColors.textPrimary,
               ),
             ),

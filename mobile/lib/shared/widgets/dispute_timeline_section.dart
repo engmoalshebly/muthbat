@@ -137,7 +137,7 @@ class _DisputeTimelineSectionState extends State<DisputeTimelineSection> {
             'سجل أحداث الاعتراض (${_events!.length})',
             style: AppTypography.caption(
               color: AppColors.textPrimary,
-            ).copyWith(fontWeight: FontWeight.w700),
+            ).copyWith(fontWeight: FontWeight.w500),
           ),
           children: [
             for (final ev in _events!)
@@ -156,7 +156,7 @@ class _DisputeTimelineSectionState extends State<DisputeTimelineSection> {
                             ev.label,
                             style: AppTypography.caption(
                               color: AppColors.textPrimary,
-                            ).copyWith(fontWeight: FontWeight.w700),
+                            ).copyWith(fontWeight: FontWeight.w500),
                           ),
                           if (ev.note?.trim().isNotEmpty == true)
                             Text(

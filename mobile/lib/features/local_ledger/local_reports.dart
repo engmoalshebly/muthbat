@@ -495,7 +495,7 @@ class _LocalReportsState extends State<LocalReports> {
                         style: const TextStyle(
                           color: AppColors.white,
                           fontSize: AppTypeSize.label,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
@@ -664,7 +664,7 @@ class _LocalReportsState extends State<LocalReports> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                 ),
@@ -720,7 +720,7 @@ class _LocalReportsState extends State<LocalReports> {
                                 Text(
                                   c.key,
                                   style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
+                                    fontWeight: FontWeight.w500,
                                     color: AppColors.textPrimary,
                                   ),
                                 ),
@@ -766,7 +766,7 @@ class _LocalReportsState extends State<LocalReports> {
                 'كيف تُحسب أرقام التقرير؟',
                 style: TextStyle(
                   fontSize: AppTypeSize.detail,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.textSecondary,
                 ),
               ),

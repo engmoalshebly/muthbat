@@ -99,7 +99,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: AppTypeSize.label,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
                 color: AppColors.textPrimary,
               ),
             ),
@@ -284,7 +284,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     'دفاتر الحساب',
                     style: TextStyle(
                       fontSize: AppTypeSize.action,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.primaryDark,
                     ),
                   ),
@@ -369,7 +369,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     'النسخ الاحتياطي والاستعادة',
                     style: TextStyle(
                       fontSize: AppTypeSize.action,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.primaryDark,
                     ),
                   ),
@@ -408,7 +408,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     'الأمان',
                     style: TextStyle(
                       fontSize: AppTypeSize.action,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.primaryDark,
                     ),
                   ),
@@ -429,7 +429,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     'المساعدة والمعلومات القانونية',
                     style: TextStyle(
                       fontSize: AppTypeSize.action,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: AppColors.primaryDark,
                     ),
                   ),
@@ -1485,7 +1485,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontSize: AppTypeSize.body,
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                   Text(

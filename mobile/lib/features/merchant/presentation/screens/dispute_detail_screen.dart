@@ -348,7 +348,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                             : _dispute.statusLocalized,
                         style: TextStyle(
                           fontSize: AppTypeSize.caption,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w500,
                           color: statusColor,
                         ),
                       ),
@@ -372,7 +372,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                       Text(
                         'المبلغ الأصلي: ${currencyFormatter.format(_dispute.entryAmount)} ${_dispute.currencyCode ?? ref.read(merchantControllerProvider).currency}',
                         style: const TextStyle(
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                           color: AppColors.primary,
                         ),
                       ),
@@ -406,7 +406,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                           'قرار المعالجة (${_dispute.statusLocalized}):',
                           style: TextStyle(
                             fontSize: AppTypeSize.caption,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w500,
                             color: statusColor,
                           ),
                         ),
@@ -508,7 +508,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                                   msg.senderName!,
                                   style: TextStyle(
                                     fontSize: AppTypeSize.caption,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w500,
                                     color: AppColors.accentGoldDark,
                                   ),
                                 ),
