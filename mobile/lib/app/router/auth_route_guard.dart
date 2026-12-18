@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/env.dart';
 import '../../core/config/supabase_config.dart';
+import '../../core/database/app_database.dart';
 import '../../features/auth/presentation/controllers/auth_controller.dart';
 import '../../features/merchant/data/models/business_customer_model.dart';
 import '../../features/merchant/data/models/dispute_model.dart';
@@ -18,6 +19,12 @@ class AuthRouteGuard extends ConsumerStatefulWidget {
   });
   final RouteSettings settings;
   final WidgetBuilder builder;
+
+  /// A business created offline carries a provisional `biz-` id until sync
+  /// returns its server id. Only that one-way change can be the same business.
+  @visibleForTesting
+  static bool isProvisionalPromotion(String from, String to) =>
+      from.startsWith('biz-') && !to.startsWith('biz-');
 
   @override
   ConsumerState<AuthRouteGuard> createState() => _AuthRouteGuardState();
@@ -62,6 +69,36 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
     AppRoutes.businessSetup,
     '/account-screen',
   };
+
+  String? _promoting;
+
+  void _confirmPromotion(String localId, String serverId, String account) {
+    if (_promoting == serverId) return;
+    _promoting = serverId;
+    final db = AppDatabase.instance;
+    db
+        .getServerId(localId)
+        .then(
+          (mapped) {
+            if (!mounted || _promoting != serverId) return;
+            setState(() {
+              _promoting = null;
+              if (mapped == serverId && db.accountId == account) {
+                _business = serverId;
+              } else {
+                _invalidated = true;
+              }
+            });
+          },
+          onError: (Object _) {
+            if (!mounted || _promoting != serverId) return;
+            setState(() {
+              _promoting = null;
+              _invalidated = true;
+            });
+          },
+        );
+  }
 
   Widget _blocked(String message, {bool login = false, bool setup = false}) =>
       Scaffold(
@@ -192,8 +229,14 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
       }
       _business ??= auth.activeBusinessId;
       if (_business != auth.activeBusinessId) {
-        _invalidated = true;
-        return _blocked('تغير النشاط. أعد فتح الشاشة.');
+        final next = auth.activeBusinessId!;
+        if (!AuthRouteGuard.isProvisionalPromotion(_business!, next)) {
+          _invalidated = true;
+          return _blocked('تغير النشاط. أعد فتح الشاشة.');
+        }
+        // The same business got its server id after sync. Keep the screen
+        // while the device's id map confirms it; any mismatch closes it.
+        _confirmPromotion(_business!, next, auth.userId!);
       }
       if (auth.businessRole != 'owner' &&
           auth.status != AuthStatus.authenticated) {
