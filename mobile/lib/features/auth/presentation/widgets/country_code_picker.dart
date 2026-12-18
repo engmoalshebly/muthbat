@@ -130,7 +130,7 @@ class CountryCodePickerButton extends StatelessWidget {
                                     : AppColors.textPrimary,
                               ).copyWith(
                                 fontWeight: isSelected
-                                    ? FontWeight.w700
+                                    ? FontWeight.w500
                                     : FontWeight.w400,
                               ),
                         ),
@@ -142,7 +142,7 @@ class CountryCodePickerButton extends StatelessWidget {
                             color: isSelected
                                 ? AppColors.secondary
                                 : AppColors.textSecondary,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       );
@@ -182,7 +182,7 @@ class CountryCodePickerButton extends StatelessWidget {
               style: AppTypography.financialAmount(
                 fontSize: AppTypeSize.label,
                 color: AppColors.primary,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
             const SizedBox(width: 4),

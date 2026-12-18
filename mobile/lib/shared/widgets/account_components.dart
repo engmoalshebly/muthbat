@@ -214,7 +214,7 @@ class MovementChart extends StatelessWidget {
                   format(line.$2),
                   style: AppTypography.bodySmall(
                     color: AppColors.textPrimary,
-                  ).copyWith(fontWeight: FontWeight.w700),
+                  ).copyWith(fontWeight: FontWeight.w500),
                 ),
               ],
             ),

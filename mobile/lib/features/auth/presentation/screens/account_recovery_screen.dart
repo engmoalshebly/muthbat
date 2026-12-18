@@ -150,7 +150,7 @@ class _AccountRecoveryScreenState extends ConsumerState<AccountRecoveryScreen> {
                             'استعادة الحساب عبر واتساب',
                             style: TextStyle(
                               fontSize: AppTypeSize.detail,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                               color: AppColors.messagingInk,
                             ),
                           ),
@@ -200,7 +200,7 @@ class _AccountRecoveryScreenState extends ConsumerState<AccountRecoveryScreen> {
                           'رقم الهاتف المحمول المسجل',
                           style: AppTypography.titleSmall(
                             color: AppColors.textPrimary,
-                          ).copyWith(fontWeight: FontWeight.w700),
+                          ).copyWith(fontWeight: FontWeight.w500),
                         ),
                         const SizedBox(height: 10),
                         AuthTextField(
@@ -289,7 +289,7 @@ class _AccountRecoveryScreenState extends ConsumerState<AccountRecoveryScreen> {
                     'العودة إلى تسجيل الدخول',
                     style: AppTypography.titleSmall(
                       color: AppColors.secondary,
-                    ).copyWith(fontWeight: FontWeight.w700),
+                    ).copyWith(fontWeight: FontWeight.w500),
                   ),
                 ),
               ),

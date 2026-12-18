@@ -233,7 +233,7 @@ class _CreateLedgerEntrySheetState
                     _entryType == 'debt'
                         ? 'تم تسجيل دين جديد: $formattedAmount $currSymbol على ${widget.customer.localDisplayName}'
                         : 'تم تسجيل دفعة مستلمة: $formattedAmount $currSymbol من ${widget.customer.localDisplayName}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    style: const TextStyle(fontWeight: FontWeight.w500),
                   ),
                 ),
               ],
@@ -480,7 +480,7 @@ class _CreateLedgerEntrySheetState
                       'تفاصيل إضافية',
                       style: TextStyle(
                         fontSize: AppTypeSize.body,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     subtitle: Text(
@@ -574,7 +574,7 @@ class _CreateLedgerEntrySheetState
                     fontFamilyFallback: ['Arial'],
                     fontSize: AppTypeSize.action,
                     height: 1.35,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.textPrimary,
                   ),
                 ),
@@ -600,7 +600,7 @@ class _CreateLedgerEntrySheetState
                   : 'له: ${NumberFormat('#,##0').format(bal.abs())} ${ref.read(merchantControllerProvider).currency}'),
         style: TextStyle(
           fontSize: AppTypeSize.detail,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
           color: AppColors.balanceColor(bal),
         ),
       );
@@ -631,7 +631,7 @@ class _CreateLedgerEntrySheetState
       balanceStrings.join(' | '),
       style: const TextStyle(
         fontSize: AppTypeSize.detail,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w500,
         color: AppColors.secondary,
       ),
       maxLines: 2,
@@ -652,7 +652,7 @@ class _CreateLedgerEntrySheetState
       padding: const EdgeInsets.symmetric(vertical: 8),
       textStyle: const TextStyle(
         fontSize: AppTypeSize.body,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w500,
       ),
     ),
     segments: const [
@@ -743,7 +743,7 @@ class _CreateLedgerEntrySheetState
                   'تفصيل الأصناف (فاتورة مفصلة · اختياري)',
                   style: TextStyle(
                     fontSize: AppTypeSize.body,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.textPrimary,
                   ),
                 ),
@@ -879,7 +879,7 @@ class _CreateLedgerEntrySheetState
               style: const TextStyle(
                 color: AppColors.error,
                 fontSize: AppTypeSize.caption,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ],
@@ -919,7 +919,7 @@ class _CreateLedgerEntrySheetState
         suffixText: currSymbol,
         suffixStyle: const TextStyle(
           fontSize: AppTypeSize.label,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
           color: AppColors.primary,
         ),
         filled: true,
@@ -1108,7 +1108,7 @@ class _CreateLedgerEntrySheetState
                 style: TextStyle(
                   fontSize: AppTypeSize.label,
                   fontWeight: _dueDate != null
-                      ? FontWeight.w700
+                      ? FontWeight.w500
                       : FontWeight.w400,
                   color: _dueDate != null
                       ? AppColors.textPrimary

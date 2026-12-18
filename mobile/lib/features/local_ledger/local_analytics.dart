@@ -66,7 +66,7 @@ class LocalAnalytics extends StatelessWidget {
                         style: TextStyle(
                           color: AppColors.textWhite,
                           fontSize: AppTypeSize.detail,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
@@ -142,7 +142,7 @@ class LocalAnalytics extends StatelessWidget {
                       'أرصدة للعملاء: ${LocalLedgerStore.money(credit)} ${document['currency']}',
                       style: const TextStyle(
                         color: AppColors.payable,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         fontSize: AppTypeSize.label,
                       ),
                     ),

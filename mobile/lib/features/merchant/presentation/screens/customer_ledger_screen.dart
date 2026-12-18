@@ -470,7 +470,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 ),
                 title: const Text(
                   'إلغاء القيد (لم يُرسل بعد)',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                  style: TextStyle(fontWeight: FontWeight.w500),
                 ),
                 subtitle: const Text(
                   'حذف القيد من هذا الجهاز قبل وصوله إلى الخادم',
@@ -498,7 +498,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                   ),
                   title: const Text(
                     'تعديل القيد (المبلغ أو البيان)',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                    style: TextStyle(fontWeight: FontWeight.w500),
                   ),
                   subtitle: const Text(
                     'تصحيح القيد بعكس تلقائي وقيد بديل مع حفظ سجل التعديل',
@@ -526,7 +526,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 ),
                 title: const Text(
                   'عكس القيد (إلغاء العملية)',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                  style: TextStyle(fontWeight: FontWeight.w500),
                 ),
                 subtitle: const Text(
                   'إدراج قيد تسوية معاكس للحفاظ على تدقيق السجل',
@@ -555,7 +555,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 ),
                 title: const Text(
                   'مشاركة سند مالي عبر واتساب',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                  style: TextStyle(fontWeight: FontWeight.w500),
                 ),
                 subtitle: const Text(
                   'إرسال سند موثق بتفاصيل القيد والرصيد المتبقي للعميل',
@@ -800,7 +800,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                       : 'حساب محلي غير مربوط',
                                   style: TextStyle(
                                     fontSize: AppTypeSize.caption,
-                                    fontWeight: FontWeight.bold,
+                                    fontWeight: FontWeight.w500,
                                     color: _customer.linkStatus == 'linked'
                                         ? AppColors.paymentGreen
                                         : AppColors.accentGold,
@@ -1017,7 +1017,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                                       ? AppColors.textSecondary
                                                       : AppColors.textPrimary,
                                                 ).copyWith(
-                                                  fontWeight: FontWeight.w700,
+                                                  fontWeight: FontWeight.w500,
                                                   fontSize: AppTypeSize.detail,
                                                 ),
                                             maxLines: 2,
@@ -1061,7 +1061,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                                         : 'خصم'),
                                               style: TextStyle(
                                                 fontSize: AppTypeSize.caption,
-                                                fontWeight: FontWeight.bold,
+                                                fontWeight: FontWeight.w500,
                                                 color: isReversed || isReversal
                                                     ? AppColors.warning
                                                     : AppColors.accentGold,
@@ -1098,7 +1098,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                               style: const TextStyle(
                                                 fontSize: AppTypeSize.caption,
                                                 color: AppColors.badgeGoodsText,
-                                                fontWeight: FontWeight.w700,
+                                                fontWeight: FontWeight.w500,
                                               ),
                                             ),
                                           ),
@@ -1120,7 +1120,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                               style: const TextStyle(
                                                 fontSize: AppTypeSize.caption,
                                                 color: AppColors.badgeCashText,
-                                                fontWeight: FontWeight.w700,
+                                                fontWeight: FontWeight.w500,
                                               ),
                                             ),
                                           ),
@@ -1176,7 +1176,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                                     fontSize:
                                                         AppTypeSize.caption,
                                                     color: AppColors.primary,
-                                                    fontWeight: FontWeight.w700,
+                                                    fontWeight: FontWeight.w500,
                                                   ),
                                                 ),
                                               ],
@@ -1243,7 +1243,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                     currSymbol,
                                     style: TextStyle(
                                       fontSize: AppTypeSize.caption,
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w500,
                                       color: entryColor,
                                     ),
                                   ),
@@ -1268,7 +1268,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                         style: const TextStyle(
                                           fontSize: AppTypeSize.caption,
                                           color: AppColors.error,
-                                          fontWeight: FontWeight.bold,
+                                          fontWeight: FontWeight.w500,
                                         ),
                                       ),
                                     )
@@ -1300,7 +1300,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                             style: TextStyle(
                                               fontSize: AppTypeSize.caption,
                                               color: AppColors.textMuted,
-                                              fontWeight: FontWeight.bold,
+                                              fontWeight: FontWeight.w500,
                                             ),
                                           ),
                                         ],
@@ -1332,7 +1332,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                             style: TextStyle(
                                               fontSize: AppTypeSize.caption,
                                               color: AppColors.success,
-                                              fontWeight: FontWeight.bold,
+                                              fontWeight: FontWeight.w500,
                                             ),
                                           ),
                                         ],
@@ -1398,7 +1398,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                       style: const TextStyle(
                         color: AppColors.white70,
                         fontSize: AppTypeSize.caption,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -1443,7 +1443,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
               style: const TextStyle(
                 color: AppColors.white,
                 fontSize: AppTypeSize.detail,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
             const Spacer(),
@@ -1460,7 +1460,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 style: const TextStyle(
                   color: AppColors.accentGold,
                   fontSize: AppTypeSize.caption,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),
@@ -1486,7 +1486,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 style: const TextStyle(
                   color: AppColors.white70,
                   fontSize: AppTypeSize.detail,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
               const Spacer(),
@@ -1495,7 +1495,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 style: const TextStyle(
                   color: AppColors.white70,
                   fontSize: AppTypeSize.caption,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -1541,7 +1541,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
             style: const TextStyle(
               color: AppColors.white70,
               fontSize: AppTypeSize.caption,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w500,
             ),
           ),
       ],
@@ -1568,7 +1568,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           label,
           style: TextStyle(
             fontSize: AppTypeSize.caption,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w700,
+            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
             color: isSelected ? AppColors.white : AppColors.textPrimary,
           ),
         ),
@@ -1682,7 +1682,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
               style: const TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: AppTypeSize.detail,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),
@@ -1692,7 +1692,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
             style: const TextStyle(
               color: AppColors.textSecondary,
               fontSize: AppTypeSize.caption,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ],
@@ -1746,7 +1746,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                   style: TextStyle(
                     color: AppColors.white,
                     fontSize: AppTypeSize.caption,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -1785,7 +1785,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
               style: const TextStyle(
                 color: AppColors.textPrimary,
                 fontSize: AppTypeSize.caption,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),
@@ -1974,7 +1974,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                       style: TextStyle(
                         color: _accentColor,
                         fontSize: AppTypeSize.detail,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -2113,7 +2113,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
             style: TextStyle(
               color: color,
               fontSize: AppTypeSize.caption,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ],

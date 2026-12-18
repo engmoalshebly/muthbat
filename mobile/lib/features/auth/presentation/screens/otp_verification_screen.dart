@@ -372,7 +372,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                             'تم إرسال رمز التحقق عبر واتساب',
                             style: TextStyle(
                               fontSize: AppTypeSize.detail,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                               color: AppColors.messagingInk,
                             ),
                           ),
@@ -418,7 +418,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                         style: AppTypography.financialAmount(
                           fontSize: AppTypeSize.action,
                           color: AppColors.primary,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -506,7 +506,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                           'صلاحية الرمز: ${_formatTtl(_ttlSeconds)}',
                           style: TextStyle(
                             fontSize: AppTypeSize.caption,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                             color: _ttlSeconds > 60
                                 ? AppColors.textSecondary
                                 : AppColors.error,
@@ -561,7 +561,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                             'يمكنك طلب رمز جديد بعد $_cooldownSeconds ثانية',
                             style: AppTypography.bodySmall(
                               color: AppColors.textSecondary,
-                            ).copyWith(fontWeight: FontWeight.w700),
+                            ).copyWith(fontWeight: FontWeight.w500),
                           ),
                         ],
                       )

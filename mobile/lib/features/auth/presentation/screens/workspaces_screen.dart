@@ -101,7 +101,7 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: Icon(icon, color: AppColors.primary),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
         subtitle: Text(subtitle),
         trailing: const Icon(Icons.chevron_left_rounded),
         onTap: busy ? null : action,

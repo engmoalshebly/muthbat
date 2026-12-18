@@ -169,7 +169,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                           'كلمة السر الجديدة',
                           style: AppTypography.titleSmall(
                             color: AppColors.textPrimary,
-                          ).copyWith(fontWeight: FontWeight.w700),
+                          ).copyWith(fontWeight: FontWeight.w500),
                         ),
                         const SizedBox(height: 10),
                         AuthTextField(
@@ -212,7 +212,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                           'تأكيد كلمة المرور',
                           style: AppTypography.titleSmall(
                             color: AppColors.textPrimary,
-                          ).copyWith(fontWeight: FontWeight.w700),
+                          ).copyWith(fontWeight: FontWeight.w500),
                         ),
                         const SizedBox(height: 10),
                         AuthTextField(

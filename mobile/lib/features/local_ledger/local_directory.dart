@@ -95,7 +95,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: AppTypeSize.action,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                               color: AppColors.textPrimary,
                             ),
                           ),
@@ -164,7 +164,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                             : '${amount > 0 ? 'مديون' : 'له رصيد مقدم'}  ${LocalLedgerStore.money(amount.abs())} $currency',
                         style: TextStyle(
                           fontSize: AppTypeSize.label,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                           color: color,
                         ),
                       ),
@@ -190,7 +190,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
       style: TextStyle(
         color: color,
         fontSize: AppTypeSize.detail,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w500,
       ),
     ),
   );
@@ -300,7 +300,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                     : 'الحساب مسدد',
                                 style: const TextStyle(
                                   fontSize: AppTypeSize.label,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w500,
                                   color: AppColors.white,
                                 ),
                               ),
@@ -327,7 +327,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                 'عرض التقرير',
                                 style: TextStyle(
                                   fontSize: AppTypeSize.caption,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
@@ -506,7 +506,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                       child: Text(
                         detail ? 'سجل الحركات · $count' : '$count عميل',
                         style: const TextStyle(
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                           color: LocalPalette.secondaryText,
                         ),
                       ),
@@ -649,7 +649,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontSize: AppTypeSize.body,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w500,
                                         color: AppColors.textPrimary,
                                       ),
                                     ),

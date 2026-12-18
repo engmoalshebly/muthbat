@@ -30,7 +30,7 @@ class ShopStatusChip extends StatelessWidget {
       child: Text(
         ShopRequestStatus.label(status),
         style: AppTypography.caption(color: color).copyWith(
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );
@@ -73,7 +73,7 @@ class ShopEntryCard extends StatelessWidget {
                 Text(
                   '${entry.typeLabel} • \u2066$amount\u2069 ${entry.currencyCode}',
                   style: AppTypography.bodySmall(color: color).copyWith(
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 if (entry.description.isNotEmpty)

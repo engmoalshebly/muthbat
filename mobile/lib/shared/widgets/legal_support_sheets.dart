@@ -345,7 +345,7 @@ class TermsConsentCheckbox extends StatelessWidget {
               style: const TextStyle(
                 color: AppColors.error,
                 fontSize: AppTypeSize.caption,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ),

@@ -532,7 +532,7 @@ class _AdvancedAccountingScreenState
                           '${r['account_code']}',
                           style: AppTypography.caption(
                             color: AppColors.primary,
-                          ).copyWith(fontWeight: FontWeight.w700),
+                          ).copyWith(fontWeight: FontWeight.w500),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -572,7 +572,7 @@ class _AdvancedAccountingScreenState
                         'الرصيد: ${fmt.format((r['normal_balance_amount'] as num?) ?? 0)}',
                         style: AppTypography.bodySmall(
                           color: AppColors.primaryDark,
-                        ).copyWith(fontWeight: FontWeight.w700),
+                        ).copyWith(fontWeight: FontWeight.w500),
                       ),
                     ],
                   ),
@@ -654,7 +654,7 @@ class _AdvancedAccountingScreenState
                             color: ((l['debit_amount'] as num?) ?? 0) > 0
                                 ? AppColors.debtRed
                                 : AppColors.paymentGreen,
-                          ).copyWith(fontWeight: FontWeight.w700),
+                          ).copyWith(fontWeight: FontWeight.w500),
                         ),
                       ],
                     ),

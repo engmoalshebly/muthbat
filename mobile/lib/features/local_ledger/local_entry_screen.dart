@@ -259,7 +259,7 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                   'إضافة عميل',
                   style: TextStyle(
                     fontSize: AppTypeSize.detail,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -352,7 +352,7 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                                               option.$2,
                                               style: TextStyle(
                                                 fontSize: AppTypeSize.label,
-                                                fontWeight: FontWeight.w700,
+                                                fontWeight: FontWeight.w500,
                                                 color: type == option.$1
                                                     ? AppColors.white
                                                     : AppColors.transactionColor(

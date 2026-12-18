@@ -150,7 +150,7 @@ class _CurrencySettingsScreenState
                         currency.symbol,
                         style: const TextStyle(
                           color: AppColors.primary,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),

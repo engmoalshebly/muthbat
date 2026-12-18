@@ -97,7 +97,7 @@ class SyncStatusIndicator extends StatelessWidget {
             Text(
               label,
               style: AppTypography.bodySmall(color: badgeColor).copyWith(
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w500,
                 fontSize: AppTypeSize.caption,
               ),
             ),
@@ -176,7 +176,7 @@ class SyncStatusIndicator extends StatelessWidget {
               child: Text(
                 message,
                 style: AppTypography.bodySmall(color: textColor).copyWith(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   fontSize: AppTypeSize.caption,
                 ),
               ),
@@ -317,7 +317,7 @@ class _SyncDetailsSheet extends StatelessWidget {
           value,
           style: AppTypography.bodyMedium(
             color: valueColor,
-          ).copyWith(fontWeight: FontWeight.bold),
+          ).copyWith(fontWeight: FontWeight.w500),
         ),
       ],
     );

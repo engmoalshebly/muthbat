@@ -41,7 +41,7 @@ class AuthTextField extends StatelessWidget {
             label!,
             style: AppTypography.titleSmall(
               color: AppColors.textPrimary,
-            ).copyWith(fontWeight: FontWeight.w700),
+            ).copyWith(fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 8),
         ],

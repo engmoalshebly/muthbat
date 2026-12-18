@@ -143,7 +143,7 @@ class _RejectedOperationCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     _label(command),
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: const TextStyle(fontWeight: FontWeight.w500),
                   ),
                 ),
                 if (amount != null)
@@ -152,7 +152,7 @@ class _RejectedOperationCard extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             if (name != null)
-              Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(name, style: const TextStyle(fontWeight: FontWeight.w500)),
             Text(error, maxLines: 4, overflow: TextOverflow.ellipsis),
             if (dependents > 0)
               Text(
