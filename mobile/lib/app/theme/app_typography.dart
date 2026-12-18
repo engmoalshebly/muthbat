@@ -19,7 +19,7 @@ class AppTypography {
       TextStyle(
         fontFamily: fontFamily,
         fontSize: AppTypeSize.display,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
         color: color,
         height: 1.25,
       );
@@ -66,7 +66,7 @@ class AppTypography {
       TextStyle(
         fontFamily: fontFamily,
         fontSize: AppTypeSize.body,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w500,
         color: color,
         height: 1.4,
       );
@@ -76,7 +76,7 @@ class AppTypography {
       TextStyle(
         fontFamily: fontFamily,
         fontSize: AppTypeSize.action,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w400,
         color: color,
         height: 1.5,
       );
@@ -104,8 +104,8 @@ class AppTypography {
   /// الأرقام والمبالغ المالية (Financial Currency Typography)
   static TextStyle financialAmount({
     Color color = AppColors.textPrimary,
-    double fontSize = 24,
-    FontWeight fontWeight = FontWeight.w800,
+    double fontSize = AppTypeSize.amount,
+    FontWeight fontWeight = FontWeight.w700,
   }) => TextStyle(
     fontFamily: fontFamily,
     fontSize: fontSize,
@@ -132,7 +132,7 @@ class AppTypography {
       TextStyle(
         fontFamily: fontFamily,
         fontSize: AppTypeSize.label,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w500,
         letterSpacing: 0.3,
         color: color,
       );

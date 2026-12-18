@@ -498,190 +498,26 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
 
             const SizedBox(height: 18),
 
-            // --- 4. عنوان قسم العمليات السريعة ---
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  Container(
-                    width: 4,
-                    height: 16,
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusLine,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'العمليات والخدمات',
-                    style:
-                        AppTypography.titleMedium(
-                          color: AppColors.textPrimary,
-                        ).copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontSize: AppTypeSize.body,
-                        ),
-                  ),
-                ],
-              ),
-            ),
-
+            // --- 4. شبكة الخدمات (3 أعمدة) ---
+            _buildSectionTitle('الخدمات', AppColors.primary),
             const SizedBox(height: 10),
-
-            // --- 5. الإجراءات المالية الرئيسية (بطاقتي تسجيل دين وتسجيل سداد البارزة) ---
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Row(
-                children: [
-                  // بطاقة تسجيل دَين الكبيرة
-                  Expanded(
-                    child: _buildPrimaryActionCard(
-                      title: 'تسجيل دَين',
-                      subtitle: 'إضافة قيد ذمة',
-                      icon: AppIcons.debt,
-                      bgGradient: LinearGradient(
-                        begin: Alignment.topRight,
-                        colors: [
-                          AppColors.debtRed.withValues(alpha: 0.06),
-                          AppColors.debtRed.withValues(alpha: 0.04),
-                        ],
-                      ),
-                      borderColor: AppColors.debtRed.withValues(alpha: 0.2),
-                      accentColor: AppColors.debtRed,
-                      onTap: () => _openCreateEntry(type: 'debt'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  // بطاقة تسجيل سداد الكبيرة
-                  Expanded(
-                    child: _buildPrimaryActionCard(
-                      title: 'تسجيل سداد',
-                      subtitle: 'توثيق دفعة مالية',
-                      icon: AppIcons.payment,
-                      bgGradient: LinearGradient(
-                        begin: Alignment.topRight,
-                        end: Alignment.bottomLeft,
-                        colors: [
-                          AppColors.paymentGreen.withValues(alpha: 0.06),
-                          AppColors.paymentGreen.withValues(alpha: 0.04),
-                        ],
-                      ),
-                      borderColor: AppColors.paymentGreen.withValues(
-                        alpha: 0.2,
-                      ),
-                      accentColor: AppColors.paymentGreen,
-                      onTap: () => _openCreateEntry(type: 'payment'),
-                    ),
-                  ),
-                ],
-              ),
+            _buildServicesGrid(
+              state,
             ).animate().fadeIn(delay: 200.ms, duration: 400.ms),
-
-            const SizedBox(height: 10),
-
-            // --- 6. شبكة الأدوات الإدارية الذكية (4 بطاقات 2×2 عصرية) ---
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _buildSecondaryToolCard(
-                      title: 'عميل جديد',
-                      subtitle: 'فتح حساب زبون',
-                      icon: AppIcons.customers,
-                      accentColor: AppColors.secondary,
-                      bgColor: AppColors.secondary.withValues(alpha: 0.08),
-                      borderColor: AppColors.secondary.withValues(alpha: 0.2),
-                      onTap: _openAddCustomer,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildSecondaryToolCard(
-                      title: 'كشف حساب',
-                      subtitle: 'تصدير ومشاركة',
-                      icon: AppIcons.statement,
-                      accentColor: AppColors.primary,
-                      bgColor: AppColors.primary.withValues(alpha: 0.08),
-                      borderColor: AppColors.primary.withValues(alpha: 0.2),
-                      onTap: () => _switchTab(1),
-                    ),
-                  ),
-                ],
-              ),
-            ).animate().fadeIn(delay: 250.ms, duration: 400.ms),
-
-            const SizedBox(height: 10),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _buildSecondaryToolCard(
-                      title: 'النزاعات والطلبات',
-                      subtitle: 'الاعتراضات المباشرة',
-                      icon: AppIcons.dispute,
-                      accentColor: AppColors.warning,
-                      bgColor: AppColors.warningLight,
-                      borderColor: AppColors.warning.withValues(alpha: 0.2),
-                      badge: state.openDisputesCount > 0
-                          ? '${state.openDisputesCount}'
-                          : null,
-                      onTap: () =>
-                          Navigator.pushNamed(context, AppRoutes.disputesList),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildSecondaryToolCard(
-                      title: 'طلبات العملاء',
-                      subtitle: 'الطلبات والمراسلة',
-                      icon: Icons.forum_outlined,
-                      accentColor: AppColors.secondary,
-                      bgColor: AppColors.secondary.withValues(alpha: 0.08),
-                      borderColor: AppColors.secondary.withValues(alpha: 0.2),
-                      badge: _openShopRequestsCount > 0
-                          ? '$_openShopRequestsCount'
-                          : null,
-                      onTap: _openShopRequestsInbox,
-                    ),
-                  ),
-                ],
-              ),
-            ).animate().fadeIn(delay: 300.ms, duration: 400.ms),
 
             const SizedBox(height: 22),
 
             // --- 7. آخر القيود المالية الفعلية ---
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+              padding: const EdgeInsets.only(left: 12),
               child: Row(
                 children: [
-                  Container(
-                    width: 4,
-                    height: 16,
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary,
-                      borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusLine,
-                      ),
+                  Expanded(
+                    child: _buildSectionTitle(
+                      'العمليات الأخيرة',
+                      AppColors.secondary,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'العمليات الأخيرة',
-                    style:
-                        AppTypography.titleMedium(
-                          color: AppColors.textPrimary,
-                        ).copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontSize: AppTypeSize.body,
-                        ),
-                  ),
-                  const Spacer(),
                   TextButton(
                     onPressed: () => _switchTab(1),
                     style: TextButton.styleFrom(
@@ -696,13 +532,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                       children: [
                         Text(
                           'كل العملاء (${state.totalCustomerCount})',
-                          style:
-                              AppTypography.bodySmall(
-                                color: AppColors.secondary,
-                              ).copyWith(
-                                fontWeight: FontWeight.w700,
-                                fontSize: AppTypeSize.caption,
-                              ),
+                          style: AppTypography.bodySmall(
+                            color: AppColors.secondary,
+                          ).copyWith(fontWeight: FontWeight.w500),
                         ),
                         const Icon(
                           AppIcons.chevronEnd,
@@ -837,24 +669,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   }) {
     return Container(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.centerRight,
-          end: Alignment.centerLeft,
-          colors: [
-            AppColors.white,
-            AppColors.white,
-            accentColor.withValues(alpha: 0.14),
-          ],
-        ),
+        color: AppColors.white,
         borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        border: Border.all(color: AppColors.borderLight, width: 1.1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(alpha: 0.025),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(color: AppColors.borderLight),
       ),
       child: Material(
         color: AppColors.transparent,
@@ -952,197 +769,165 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     );
   }
 
-  /// بطاقة الإجراء المالي الرئيسي البارز (تسجيل دين / سداد)
-  Widget _buildPrimaryActionCard({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Gradient bgGradient,
-    required Color borderColor,
-    required Color accentColor,
-    required VoidCallback onTap,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: bgGradient,
-        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        border: Border.all(color: borderColor, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: accentColor.withValues(alpha: 0.08),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Material(
-        color: AppColors.transparent,
-        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-          onTap: onTap,
-          splashColor: accentColor.withValues(alpha: 0.12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    color: accentColor,
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusSmall,
-                    ),
-                  ),
-                  child: Icon(icon, color: AppColors.white, size: 17),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTypeSize.detail,
-                          fontWeight: FontWeight.w700,
-                          color: accentColor,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTypeSize.caption,
-                          fontWeight: FontWeight.w700,
-                          color: accentColor.withValues(alpha: 0.7),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+  Widget _buildSectionTitle(String title, Color accent) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 20),
+    child: Row(
+      children: [
+        Container(
+          width: 3,
+          height: 14,
+          decoration: BoxDecoration(
+            color: accent,
+            borderRadius: BorderRadius.circular(AppDecorations.radiusLine),
           ),
         ),
+        const SizedBox(width: 8),
+        Text(
+          title,
+          style: AppTypography.titleMedium(
+            color: AppColors.textPrimary,
+          ).copyWith(fontSize: AppTypeSize.body),
+        ),
+      ],
+    ),
+  );
+
+  /// شبكة خدمات مدمجة: أيقونة ونص قصير لكل خدمة، ثلاثة في كل صف.
+  Widget _buildServicesGrid(MerchantDashboardState state) {
+    final tiles = [
+      _buildServiceTile(
+        label: 'تسجيل دين',
+        icon: AppIcons.debt,
+        accent: AppColors.debtRed,
+        onTap: () => _openCreateEntry(type: 'debt'),
+      ),
+      _buildServiceTile(
+        label: 'تسجيل سداد',
+        icon: AppIcons.payment,
+        accent: AppColors.paymentGreen,
+        onTap: () => _openCreateEntry(type: 'payment'),
+      ),
+      _buildServiceTile(
+        label: 'عميل جديد',
+        icon: AppIcons.customers,
+        accent: AppColors.secondary,
+        onTap: _openAddCustomer,
+      ),
+      _buildServiceTile(
+        label: 'كشف حساب',
+        icon: AppIcons.statement,
+        accent: AppColors.primary,
+        onTap: () => _switchTab(1),
+      ),
+      _buildServiceTile(
+        label: 'النزاعات',
+        icon: AppIcons.dispute,
+        accent: AppColors.warning,
+        badge: state.openDisputesCount > 0
+            ? '${state.openDisputesCount}'
+            : null,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.disputesList),
+      ),
+      _buildServiceTile(
+        label: 'طلبات العملاء',
+        icon: Icons.forum_outlined,
+        accent: AppColors.secondary,
+        badge: _openShopRequestsCount > 0 ? '$_openShopRequestsCount' : null,
+        onTap: _openShopRequestsInbox,
+      ),
+    ];
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      child: Column(
+        children: [
+          for (var row = 0; row < tiles.length; row += 3)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final tile in tiles.skip(row).take(3))
+                  Expanded(child: tile),
+              ],
+            ),
+        ],
       ),
     );
   }
 
-  /// بطاقة الأداة الإدارية الذكية (عميل، كشف حساب، نزاعات، فريق)
-  Widget _buildSecondaryToolCard({
-    required String title,
-    required String subtitle,
+  Widget _buildServiceTile({
+    required String label,
     required IconData icon,
-    required Color accentColor,
-    required Color bgColor,
-    required Color borderColor,
+    required Color accent,
     required VoidCallback onTap,
     String? badge,
   }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        border: Border.all(color: AppColors.borderLight, width: 1.1),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.black.withValues(alpha: 0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: AppColors.transparent,
-        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-          onTap: onTap,
-          splashColor: accentColor.withValues(alpha: 0.08),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            child: Row(
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
               children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(9),
-                      decoration: BoxDecoration(
-                        color: bgColor,
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusControl,
-                        ),
-                        border: Border.all(color: borderColor),
-                      ),
-                      child: Icon(icon, color: accentColor, size: 20),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
                     ),
-                    if (badge != null)
-                      Positioned(
-                        top: -4,
-                        left: -4,
-                        child: Container(
-                          padding: const EdgeInsets.all(AppSpace.xs),
-                          decoration: const BoxDecoration(
-                            color: AppColors.debtRed,
-                            shape: BoxShape.circle,
-                          ),
-                          constraints: const BoxConstraints(
-                            minWidth: 14,
-                            minHeight: 14,
-                          ),
-                          child: Text(
-                            badge,
-                            style: const TextStyle(
-                              color: AppColors.white,
-                              fontSize: AppTypeSize.caption,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: AppTypeSize.caption,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: const TextStyle(
-                          fontSize: AppTypeSize.caption,
-                          fontWeight: FontWeight.w400,
-                          color: AppColors.textSecondary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
                   ),
+                  child: Icon(icon, color: accent, size: 22),
                 ),
+                if (badge != null)
+                  PositionedDirectional(
+                    top: -4,
+                    end: -6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                      constraints: const BoxConstraints(
+                        minWidth: 18,
+                        minHeight: 18,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.debtRed,
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: AppColors.white, width: 1.5),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        badge,
+                        style: const TextStyle(
+                          color: AppColors.white,
+                          fontSize: AppTypeSize.caption - 1,
+                          fontWeight: FontWeight.w700,
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
-          ),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.bodySmall(
+                color: AppColors.textPrimary,
+              ).copyWith(fontWeight: FontWeight.w500, height: 1.25),
+            ),
+          ],
         ),
       ),
     );
@@ -1178,7 +963,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 'لا توجد عمليات مالية بعد',
                 style: TextStyle(
                   color: AppColors.textPrimary,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
               SizedBox(height: 4),
@@ -1196,145 +981,139 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      child: Column(
-        children: entries.map((entry) {
-          final customer = customersById[entry.businessCustomerId];
-          final isCredit = entry.direction == 'credit';
-          final color = AppColors.transactionColor(entry.entryType);
-          final symbol = CurrencyCatalog.forCode(entry.currencyCode).symbol;
-          final amount = NumberFormat('#,##0.##', 'ar').format(entry.amount);
-          final occurred = DateTime.tryParse(entry.occurredAt)?.toLocal();
-          final date = occurred == null
-              ? entry.occurredAt
-              : DateFormat('yyyy/MM/dd - HH:mm', 'ar').format(occurred);
-          final typeLabel = switch (entry.entryType) {
-            'debt' => 'إضافة دين',
-            'payment' => 'تسجيل سداد',
-            'discount' => 'خصم للعميل',
-            'fee' => 'إضافة رسوم',
-            'reversal' => 'عكس عملية',
-            'opening_balance' => 'رصيد افتتاحي',
-            _ => 'عملية مالية',
-          };
-          final icon = AppIcons.transaction(entry.entryType);
-          final pending = entry.syncStatus != 'synced';
-
-          return Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-              border: Border.all(color: AppColors.borderLight),
-            ),
-            child: Material(
-              color: AppColors.transparent,
-              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(
-                  AppDecorations.radiusMedium,
+    final rows = <Widget>[];
+    for (final entry in entries) {
+      final customer = customersById[entry.businessCustomerId];
+      final isCredit = entry.direction == 'credit';
+      final color = AppColors.transactionColor(entry.entryType);
+      final symbol = CurrencyCatalog.forCode(entry.currencyCode).symbol;
+      final amount = NumberFormat('#,##0.##', 'ar').format(entry.amount);
+      final occurred = DateTime.tryParse(entry.occurredAt)?.toLocal();
+      final date = occurred == null
+          ? entry.occurredAt
+          : DateFormat('d MMM، HH:mm', 'ar').format(occurred);
+      final typeLabel = switch (entry.entryType) {
+        'debt' => 'دين',
+        'payment' => 'سداد',
+        'discount' => 'خصم',
+        'fee' => 'رسوم',
+        'reversal' => 'عكس عملية',
+        'opening_balance' => 'رصيد افتتاحي',
+        _ => 'عملية مالية',
+      };
+      final pending = entry.syncStatus != 'synced';
+      final details = [
+        typeLabel,
+        if (entry.description.isNotEmpty) entry.description,
+        date,
+      ].join(' • ');
+      if (rows.isNotEmpty) {
+        rows.add(
+          const Divider(height: 1, indent: 64, color: AppColors.borderLight),
+        );
+      }
+      rows.add(
+        InkWell(
+          onTap: customer == null
+              ? null
+              : () => Navigator.pushNamed(
+                  context,
+                  AppRoutes.customerLedger,
+                  arguments: customer,
                 ),
-                onTap: customer == null
-                    ? null
-                    : () => Navigator.pushNamed(
-                        context,
-                        AppRoutes.customerLedger,
-                        arguments: customer,
-                      ),
-                child: Padding(
-                  padding: const EdgeInsets.all(13),
-                  child: Row(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.10),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    AppIcons.transaction(entry.entryType),
+                    color: color,
+                    size: 19,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(
-                            AppDecorations.radiusControl,
-                          ),
-                        ),
-                        child: Icon(icon, color: color, size: 20),
+                      Text(
+                        customer?.localDisplayName ?? 'عميل غير متاح',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.bodyMedium(
+                          color: AppColors.textPrimary,
+                        ).copyWith(fontWeight: FontWeight.w500, height: 1.3),
                       ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    typeLabel,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.textPrimary,
-                                      fontSize: AppTypeSize.detail,
-                                    ),
-                                  ),
-                                ),
-                                if (pending)
-                                  const Icon(
-                                    Icons.cloud_upload_outlined,
-                                    size: 15,
-                                    color: AppColors.warning,
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              customer?.localDisplayName ?? 'عميل غير متاح',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: AppTypeSize.caption,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${entry.description.isEmpty ? 'بدون تفاصيل' : entry.description} • $date',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: AppColors.textMuted,
-                                fontSize: AppTypeSize.caption,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            '${isCredit ? '-' : '+'}$amount $symbol',
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.w700,
-                              fontSize: AppTypeSize.detail,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            pending ? 'محفوظة على الجهاز' : 'محفوظة',
-                            style: TextStyle(
-                              color: AppColors.textMuted,
-                              fontSize: AppTypeSize.caption,
-                            ),
-                          ),
-                        ],
+                      const SizedBox(height: 2),
+                      Text(
+                        details,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.bodySmall(
+                          color: AppColors.textMuted,
+                        ).copyWith(fontSize: AppTypeSize.caption),
                       ),
                     ],
                   ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${isCredit ? '-' : '+'}$amount $symbol',
+                      style: AppTypography.financialAmount(
+                        color: color,
+                        fontSize: AppTypeSize.body,
+                      ),
+                    ),
+                    if (pending) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.cloud_upload_outlined,
+                            size: 13,
+                            color: AppColors.warning,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            'على الجهاز',
+                            style: AppTypography.bodySmall(
+                              color: AppColors.warning,
+                            ).copyWith(fontSize: AppTypeSize.caption - 1),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ],
             ),
-          );
-        }).toList(),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      child: Material(
+        color: AppColors.transparent,
+        child: Column(children: rows),
       ),
     );
   }

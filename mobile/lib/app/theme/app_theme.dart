@@ -101,7 +101,7 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(48, 50),
+          minimumSize: const Size(48, 46),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           ),
@@ -112,7 +112,7 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(48, 50),
+          minimumSize: const Size(48, 46),
           side: const BorderSide(color: AppColors.borderLight),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
@@ -166,7 +166,9 @@ class AppTheme {
           (states) => TextStyle(
             fontFamily: AppTypography.arabicFontFamily,
             fontSize: AppTypeSize.caption,
-            fontWeight: FontWeight.w700,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w700
+                : FontWeight.w500,
             color: states.contains(WidgetState.selected)
                 ? AppColors.primary
                 : AppColors.navInactive,
@@ -191,7 +193,7 @@ class AppTheme {
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.textWhite,
           elevation: 0,
-          minimumSize: const Size(48, 50),
+          minimumSize: const Size(48, 46),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           ),

@@ -3,17 +3,17 @@ abstract final class AppTypeSize {
   static const double caption = 12;
   static const double detail = 13;
   static const double label = 14;
-  static const double body = 15;
-  static const double action = 16;
-  static const double subtitle = 17;
-  static const double section = 18;
-  static const double title = 20;
-  static const double amount = 24;
-  static const double heading = 26;
-  static const double display = 32;
-  static const double hero = 46;
-  static const double pageTitle = 22;
-  static const double headline = 28;
+  static const double body = 14;
+  static const double action = 15;
+  static const double subtitle = 16;
+  static const double section = 17;
+  static const double title = 18;
+  static const double amount = 22;
+  static const double heading = 22;
+  static const double display = 28;
+  static const double hero = 38;
+  static const double pageTitle = 20;
+  static const double headline = 24;
 }
 
 abstract final class AppSpace {
