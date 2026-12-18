@@ -2028,7 +2028,7 @@ class AppDatabase {
           'total_credits_minor': creditsMinor,
           'entry_count': count + 1,
           'last_entry_at':
-              entry['occurred_at'] ?? DateTime.now().toIso8601String(),
+              entry['occurred_at'] ?? DateTime.now().toUtc().toIso8601String(),
           'updated_at': DateTime.now().toIso8601String(),
         },
         conflictAlgorithm: ConflictAlgorithm.replace,

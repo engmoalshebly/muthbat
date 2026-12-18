@@ -380,7 +380,7 @@ class MerchantRepository {
     required String contactPhone,
     required String timezone,
   }) async {
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     final serverValues = <String, dynamic>{
       'name': name.trim(),
       'business_type': businessType.trim(),
@@ -547,7 +547,7 @@ class MerchantRepository {
         );
       }
     }
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     // Local-first دائماً: لا تنتظر الشاشة الشبكة. يتولى SyncEngine الإرسال.
     final localId = 'cust-${_uuid.v4()}';
     final customer = BusinessCustomerModel(
@@ -622,7 +622,7 @@ class MerchantRepository {
     String? linkStatus,
   }) async {
     final db = await AppDatabase.instance.database;
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
 
     await db.transaction((txn) async {
       // 1) صف العميل نفسه
@@ -785,7 +785,7 @@ class MerchantRepository {
     }
     final clientRequestId = _uuid.v4();
     final entryId = 'entry-$clientRequestId';
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     final direction = entryType == 'debt' ? 'debit' : 'credit';
 
     final entry = LedgerEntryModel(
@@ -977,7 +977,7 @@ class MerchantRepository {
     currencyCode = currencyCode.trim().toUpperCase();
     final clientRequestId = _uuid.v4();
     final entryId = 'entry-$clientRequestId';
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
 
     final entry = LedgerEntryModel(
       id: entryId,
@@ -1055,7 +1055,7 @@ class MerchantRepository {
     }
     final clientRequestId = _uuid.v4();
     final entryId = 'entry-$clientRequestId';
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
 
     // الاتجاه المعاكس للقيد الأصلي
     final reverseDirection = originalDirection == 'debit' ? 'credit' : 'debit';
@@ -1440,7 +1440,7 @@ class MerchantRepository {
       totalCredits: totals.credits.toDouble(),
       closingBalance: totals.closing.toDouble(),
       verificationCode: 'LOCAL-PENDING',
-      createdAt: DateTime.now().toIso8601String(),
+      createdAt: DateTime.now().toUtc().toIso8601String(),
       // Chronological, so the document reads like a ledger and its running
       // balance accumulates from the opening balance.
       localEntries:

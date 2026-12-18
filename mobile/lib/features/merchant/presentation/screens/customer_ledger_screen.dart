@@ -1191,7 +1191,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                         'yyyy/MM/dd - hh:mm a',
                                         'ar',
                                       ).format(
-                                        DateTime.parse(entry.occurredAt),
+                                        DateTime.parse(entry.occurredAt).toLocal(),
                                       ),
                                       style: AppTypography.caption(
                                         color: AppColors.textSecondary,
@@ -1659,7 +1659,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
   String _formatDate(String raw) {
     final date = DateTime.tryParse(raw);
     if (date == null) return raw;
-    return DateFormat('yyyy/MM/dd - hh:mm a', 'ar').format(date);
+    return DateFormat('yyyy/MM/dd - hh:mm a', 'ar').format(date.toLocal());
   }
 
   String _fileName() {

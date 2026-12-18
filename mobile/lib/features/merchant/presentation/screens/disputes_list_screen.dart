@@ -397,7 +397,7 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                           Text(
                             DateFormat(
                               'yyyy/MM/dd',
-                            ).format(DateTime.parse(item.createdAt!)),
+                            ).format(DateTime.parse(item.createdAt!).toLocal()),
                             style: AppTypography.caption(
                               color: AppColors.textSecondary,
                             ),

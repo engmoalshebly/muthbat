@@ -201,7 +201,7 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
                               const SizedBox(height: 4),
                               Text(
                                 DateFormat('yyyy/MM/dd - hh:mm a').format(
-                                  DateTime.parse(widget.entry.occurredAt),
+                                  DateTime.parse(widget.entry.occurredAt).toLocal(),
                                 ),
                                 style: AppTypography.caption(
                                   color: AppColors.textSecondary,

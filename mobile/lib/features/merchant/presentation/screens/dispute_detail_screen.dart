@@ -378,7 +378,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                       ),
                     if (_dispute.createdAt != null)
                       Text(
-                        'تاريخ الفتح: ${DateFormat('yyyy/MM/dd - hh:mm a').format(DateTime.parse(_dispute.createdAt!))}',
+                        'تاريخ الفتح: ${DateFormat('yyyy/MM/dd - hh:mm a').format(DateTime.parse(_dispute.createdAt!).toLocal())}',
                         style: AppTypography.caption(
                           color: AppColors.textSecondary,
                         ),
@@ -527,7 +527,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                               Text(
                                 DateFormat(
                                   'hh:mm a',
-                                ).format(DateTime.parse(msg.createdAt)),
+                                ).format(DateTime.parse(msg.createdAt).toLocal()),
                                 style: TextStyle(
                                   color: isMine
                                       ? AppColors.white60

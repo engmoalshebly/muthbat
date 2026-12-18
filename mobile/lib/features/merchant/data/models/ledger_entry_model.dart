@@ -71,7 +71,7 @@ class LedgerEntryModel {
           (map['attachment_path'] ?? map['attachment_url']) as String?,
       description: map['description'] as String? ?? '',
       occurredAt:
-          map['occurred_at'] as String? ?? DateTime.now().toIso8601String(),
+          map['occurred_at'] as String? ?? DateTime.now().toUtc().toIso8601String(),
       dueDate: map['due_date'] as String?,
       externalReference: map['external_reference'] as String?,
       clientRequestId: map['client_request_id'] as String? ?? '',

@@ -20,7 +20,7 @@ class StatementSharingService {
         ? '🔴 قيد دين جديد (عليك)'
         : '🟢 سند قبض وسداد (لك)';
     final formattedDate = _formatDateTime(
-      DateTime.tryParse(entry.occurredAt) ?? DateTime.now(),
+      DateTime.tryParse(entry.occurredAt)?.toLocal() ?? DateTime.now(),
     );
     final numberFormat = NumberFormat('#,##0.##', 'ar');
 
@@ -90,7 +90,7 @@ class StatementSharingService {
         final itemDate = DateFormat(
           'yyyy/MM/dd',
           'ar',
-        ).format(DateTime.tryParse(item.occurredAt) ?? DateTime.now());
+        ).format(DateTime.tryParse(item.occurredAt)?.toLocal() ?? DateTime.now());
         message.writeln(
           '▫️ $itemDate: ${numberFormat.format(item.amount)} $sym $sign — ${item.description}',
         );
