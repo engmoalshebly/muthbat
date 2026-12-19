@@ -65,11 +65,15 @@ class AccountOption extends StatelessWidget {
     required this.subtitle,
     required this.onTap,
     this.destructive = false,
+    this.leading,
   });
   final String title, subtitle;
   final IconData icon;
   final VoidCallback? onTap;
   final bool destructive;
+
+  /// Replaces the icon box, e.g. with the person's own photo.
+  final Widget? leading;
   @override
   Widget build(BuildContext context) {
     final color = destructive ? AppColors.error : AppColors.primary;
@@ -89,14 +93,18 @@ class AccountOption extends StatelessWidget {
             horizontal: 12,
             vertical: 5,
           ),
-          leading: Container(
-            padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: .09),
-              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
+          leading:
+              leading ??
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: .09),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
+                ),
+                child: Icon(icon, color: color, size: 20),
+              ),
           title: Text(
             title,
             style: AppTypography.titleSmall(
@@ -177,6 +185,22 @@ ButtonStyle get accountActionStyle => IconButton.styleFrom(
   iconSize: 21,
   foregroundColor: AppColors.primaryDark,
   backgroundColor: AppColors.primaryContainer,
+  shape: RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+  ),
+);
+
+/// Actions in the bar of an inner page (export, messages, menu): the same
+/// soft square as [accountActionStyle], a little smaller.
+ButtonStyle get pageActionStyle => IconButton.styleFrom(
+  minimumSize: const Size(38, 38),
+  fixedSize: const Size(38, 38),
+  padding: EdgeInsets.zero,
+  iconSize: 19,
+  foregroundColor: AppColors.primaryDark,
+  backgroundColor: AppColors.primaryContainer,
+  disabledBackgroundColor: AppColors.primaryContainer.withValues(alpha: .45),
+  disabledForegroundColor: AppColors.textMuted,
   shape: RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
   ),

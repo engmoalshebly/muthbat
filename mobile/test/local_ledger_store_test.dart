@@ -456,4 +456,151 @@ void main() {
       'advance_balance_count': 1,
     });
   });
+  group('multi-currency notebooks', () {
+    test('balances are kept per currency and never added together', () async {
+      final id = await store.record(
+        customerName: 'عميل العملات',
+        type: 'debt',
+        amount: '1000',
+        description: 'دين بالريال اليمني',
+      );
+      await store.record(
+        customerId: id,
+        type: 'debt',
+        amount: '50.25',
+        currency: 'SAR',
+        description: 'دين بالريال السعودي',
+      );
+      await store.record(
+        customerId: id,
+        type: 'payment',
+        amount: '20',
+        currency: 'SAR',
+        description: 'دفعة بالسعودي',
+      );
+      await store.record(
+        customerId: id,
+        type: 'debt',
+        amount: '10',
+        currency: 'USD',
+        description: 'دين بالدولار',
+      );
+      final doc = (await store.current())!;
+      expect(doc['version'], 2);
+      expect(LocalLedgerStore.isMultiCurrency(doc), isTrue);
+      expect(LocalLedgerStore.currenciesIn(doc), ['YER', 'SAR', 'USD']);
+      expect(LocalLedgerStore.balance(doc, id), 10000000);
+      expect(LocalLedgerStore.balance(doc, id, currency: 'SAR'), 302500);
+      expect(LocalLedgerStore.balance(doc, id, currency: 'USD'), 100000);
+      expect(LocalLedgerStore.balances(doc, id), {
+        'YER': 10000000,
+        'SAR': 302500,
+        'USD': 100000,
+      });
+      expect(
+        LocalLedgerStore.categoryTotals(doc, currency: 'SAR').values.single,
+        {'debt': 502500, 'payment': 200000, 'discount': 0},
+      );
+      // The notebook's own totals ignore the other currencies.
+      expect(
+        LocalLedgerStore.categoryTotals(doc).values.single['debt'],
+        10000000,
+      );
+      LocalLedgerStore.validate(doc);
+    });
+
+    test('a discount is limited by the debt in its own currency', () async {
+      final id = await store.record(
+        customerName: 'خصم بالعملة',
+        type: 'debt',
+        amount: '5000',
+        description: 'دين يمني كبير',
+      );
+      await store.record(
+        customerId: id,
+        type: 'debt',
+        amount: '10',
+        currency: 'USD',
+        description: 'دين بالدولار',
+      );
+      await expectLater(
+        store.record(
+          customerId: id,
+          type: 'discount',
+          amount: '11',
+          currency: 'USD',
+          description: 'خصم أكبر من الدين',
+        ),
+        throwsFormatException,
+      );
+      await store.record(
+        customerId: id,
+        type: 'discount',
+        amount: '10',
+        currency: 'USD',
+        description: 'خصم كامل',
+      );
+      final doc = (await store.current())!;
+      expect(LocalLedgerStore.balance(doc, id, currency: 'USD'), 0);
+      expect(LocalLedgerStore.balances(doc, id), {'YER': 50000000});
+    });
+
+    test('more than two decimals and unknown currencies are refused', () async {
+      await expectLater(
+        store.record(
+          customerName: 'كسور',
+          type: 'debt',
+          amount: '10.555',
+          description: 'مبلغ بكسور',
+        ),
+        throwsFormatException,
+      );
+      await expectLater(
+        store.record(
+          customerName: 'يورو',
+          type: 'debt',
+          amount: '10',
+          currency: 'EUR',
+          description: 'عملة غير مدعومة',
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('a reversal keeps the currency of the entry it reverses', () async {
+      final id = await store.record(
+        customerName: 'عكس بالدولار',
+        type: 'debt',
+        amount: '15',
+        currency: 'USD',
+        description: 'دين بالدولار',
+      );
+      final entry = ((await store.current())!['entries'] as List).last;
+      await store.reverse(entry['id'], 'تسجيل خاطئ');
+      final doc = (await store.current())!;
+      expect((doc['entries'] as List).last['currency'], 'USD');
+      expect(LocalLedgerStore.balance(doc, id, currency: 'USD'), 0);
+      LocalLedgerStore.validate(doc);
+    });
+
+    test('older notebooks without entry currencies stay version 1', () async {
+      final id = await store.record(
+        customerName: 'دفتر قديم',
+        type: 'debt',
+        amount: '100',
+        description: 'دين عادي',
+      );
+      final doc = (await store.current())!;
+      expect(doc['version'], 1);
+      expect(
+        ((doc['entries'] as List).last as Map).containsKey('currency'),
+        isFalse,
+      );
+      expect(LocalLedgerStore.balances(doc, id), {'YER': 1000000});
+      // A version-1 notebook may not carry entry currencies.
+      final forged = jsonDecode(jsonEncode(doc)) as Map<String, dynamic>;
+      ((forged['entries'] as List).last as Map)['currency'] = 'SAR';
+      expect(() => LocalLedgerStore.validate(forged), throwsFormatException);
+    });
+  });
 }

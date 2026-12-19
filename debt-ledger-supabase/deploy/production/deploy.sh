@@ -87,7 +87,7 @@ for unverified_signup in phone-password-signup staging-direct-signup; do
 done
 
 functions=(
-  delete-account bootstrap-user-contact combine-statements customer-directory customer-contacts local-notebook-import
+  delete-account change-password bootstrap-user-contact combine-statements customer-directory customer-contacts local-notebook-import
   finalize-document-upload generate-statement member-invite
   process-automation-rules process-notification-outbox send-whatsapp-otp
   signed-document-upload verify-statement verify-whatsapp-otp

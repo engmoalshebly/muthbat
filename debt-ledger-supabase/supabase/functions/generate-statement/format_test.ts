@@ -1,8 +1,12 @@
 import {
   closingSummary,
+  currencyLabel,
+  documentAmount,
   formatDateInZone,
   formatDateTimeInZone,
   formatPeriodEnd,
+  signedDocumentAmount,
+  slashDate,
 } from "./format.ts";
 
 function assertEquals<T>(actual: T, expected: T) {
@@ -39,4 +43,23 @@ Deno.test("a customer credit is never printed as an amount due", () => {
     owedByCustomer: true,
   });
   assertEquals(closingSummary(0).owedByCustomer, true);
+});
+
+Deno.test("documents print dates with slashes", () => {
+  assertEquals(slashDate(formatDateInZone("2026-12-05T22:30:00Z", "Asia/Aden")), "2026/12/06");
+});
+
+Deno.test("amounts are grouped with at least two decimals", () => {
+  assertEquals(documentAmount(129750), "129,750.00");
+  assertEquals(documentAmount(1250.5), "1,250.50");
+  // A third stored decimal (KWD, BHD, OMR) is never dropped.
+  assertEquals(documentAmount(0.125), "0.125");
+  assertEquals(documentAmount(-40), "40.00");
+  assertEquals(signedDocumentAmount(-250.5), "250.50 له");
+  assertEquals(signedDocumentAmount(1200), "1,200.00");
+});
+
+Deno.test("currencies are named in Arabic, unknown codes as themselves", () => {
+  assertEquals(currencyLabel("YER"), { name: "ريال يمني", symbol: "ر.ي" });
+  assertEquals(currencyLabel("xyz"), { name: "XYZ", symbol: "XYZ" });
 });

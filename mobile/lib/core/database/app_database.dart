@@ -158,6 +158,69 @@ class AppDatabase {
     return rows.isNotEmpty;
   }
 
+  /// Removes this device's copy of a store the account no longer belongs to
+  /// (a member removed by the owner, or a closed store): its customers with
+  /// their phones, entries, balances and disputes. Never a store the account
+  /// owns. Queued operations stay, so the reason they fail stays visible.
+  Future<void> purgeRevokedBusiness(String businessId) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final store = await txn.query(
+        'local_businesses',
+        columns: ['owner_user_id'],
+        where: 'id=?',
+        whereArgs: [businessId],
+        limit: 1,
+      );
+      if (store.isNotEmpty && store.first['owner_user_id'] == _accountId) {
+        return;
+      }
+      await txn.rawDelete(
+        'DELETE FROM local_dispute_messages WHERE dispute_id IN '
+        '(SELECT id FROM local_disputes WHERE business_id=?)',
+        [businessId],
+      );
+      await txn.rawDelete(
+        'DELETE FROM local_ledger_entry_items WHERE entry_id IN '
+        '(SELECT id FROM local_ledger_entries WHERE business_id=?)',
+        [businessId],
+      );
+      for (final table in const [
+        'local_disputes',
+        'local_ledger_entries',
+        'local_customer_currency_balances',
+        'local_business_customers',
+        'local_sync_checkpoints',
+      ]) {
+        await txn.delete(
+          table,
+          where: 'business_id=?',
+          whereArgs: [businessId],
+        );
+      }
+      await txn.delete(
+        'local_businesses',
+        where: 'id=?',
+        whereArgs: [businessId],
+      );
+    });
+  }
+
+  /// Whether a currency change recorded before queue row [queueId] has not
+  /// reached the server yet. An entry in a newly enabled currency must not
+  /// overtake it, or the server refuses the entry for good.
+  Future<bool> hasEarlierUnsentCurrencyChange(int queueId) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      '''SELECT id FROM offline_mutations_queue
+      WHERE id<? AND command_type='update_business_currencies_idempotent'
+        AND status IN ('pending','failed','syncing')
+      LIMIT 1''',
+      [queueId],
+    );
+    return rows.isNotEmpty;
+  }
+
   AppDatabase._();
   static final AppDatabase instance = AppDatabase._();
 
@@ -1184,19 +1247,15 @@ class AppDatabase {
       );
       for (var i = 0; i < items.length; i++) {
         final item = items[i];
-        await txn.insert(
-          'local_ledger_entry_items',
-          {
-            'entry_id': entryId,
-            'line_no': (item['line_no'] as num?)?.toInt() ?? (i + 1),
-            'item_name': (item['item_name'] ?? '').toString(),
-            'unit': item['unit'],
-            'quantity': (item['quantity'] as num).toDouble(),
-            'unit_price': (item['unit_price'] as num).toDouble(),
-            'line_total': (item['line_total'] as num).toDouble(),
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert('local_ledger_entry_items', {
+          'entry_id': entryId,
+          'line_no': (item['line_no'] as num?)?.toInt() ?? (i + 1),
+          'item_name': (item['item_name'] ?? '').toString(),
+          'unit': item['unit'],
+          'quantity': (item['quantity'] as num).toDouble(),
+          'unit_price': (item['unit_price'] as num).toDouble(),
+          'line_total': (item['line_total'] as num).toDouble(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
   }
@@ -1323,7 +1382,11 @@ class AppDatabase {
       final pending = await txn.query(
         'offline_mutations_queue',
         columns: ['id'],
-        where: "local_ref_id=? AND command_type='update_business_profile'",
+        // A refused edit (dead letter) must not keep hiding the server's
+        // values; only an edit still on its way does.
+        where:
+            "local_ref_id=? AND command_type='update_business_profile' "
+            "AND status!='dead_letter'",
         whereArgs: [business['id']],
         limit: 1,
       );
@@ -1753,32 +1816,28 @@ class AppDatabase {
         ).toDouble();
         final serverDebits = (row['total_debits'] as num?)?.toDouble() ?? 0.0;
         final serverCredits = (row['total_credits'] as num?)?.toDouble() ?? 0.0;
-        await txn.insert(
-          'local_customer_currency_balances',
-          {
-            'id': 'bal-$custId-$currency',
-            'business_id': businessId,
-            'business_customer_id': custId,
-            'currency_code': currency,
-            'current_balance': serverBalance,
-            'current_balance_minor': Money.fromNum(serverBalance).minorUnits,
-            'total_debits': Money.fromMinorUnits(
+        await txn.insert('local_customer_currency_balances', {
+          'id': 'bal-$custId-$currency',
+          'business_id': businessId,
+          'business_customer_id': custId,
+          'currency_code': currency,
+          'current_balance': serverBalance,
+          'current_balance_minor': Money.fromNum(serverBalance).minorUnits,
+          'total_debits': Money.fromMinorUnits(
+            Money.fromNum(serverDebits).minorUnits + delta.$2,
+          ).toDouble(),
+          'total_debits_minor':
               Money.fromNum(serverDebits).minorUnits + delta.$2,
-            ).toDouble(),
-            'total_debits_minor':
-                Money.fromNum(serverDebits).minorUnits + delta.$2,
-            'total_credits': Money.fromMinorUnits(
+          'total_credits': Money.fromMinorUnits(
+            Money.fromNum(serverCredits).minorUnits + delta.$3,
+          ).toDouble(),
+          'total_credits_minor':
               Money.fromNum(serverCredits).minorUnits + delta.$3,
-            ).toDouble(),
-            'total_credits_minor':
-                Money.fromNum(serverCredits).minorUnits + delta.$3,
-            'entry_count':
-                ((row['entry_count'] as num?)?.toInt() ?? 0) + delta.$4,
-            'last_entry_at': row['last_entry_at'],
-            'updated_at': DateTime.now().toIso8601String(),
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+          'entry_count':
+              ((row['entry_count'] as num?)?.toInt() ?? 0) + delta.$4,
+          'last_entry_at': row['last_entry_at'],
+          'updated_at': DateTime.now().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
   }
@@ -2039,26 +2098,22 @@ class AppDatabase {
         }
       }
 
-      await txn.insert(
-        'local_customer_currency_balances',
-        {
-          'id': 'bal-$custId-$currency',
-          'business_id': businessId,
-          'business_customer_id': custId,
-          'currency_code': currency,
-          'current_balance': Money.fromMinorUnits(currBalMinor).toDouble(),
-          'current_balance_minor': currBalMinor,
-          'total_debits': Money.fromMinorUnits(debitsMinor).toDouble(),
-          'total_debits_minor': debitsMinor,
-          'total_credits': Money.fromMinorUnits(creditsMinor).toDouble(),
-          'total_credits_minor': creditsMinor,
-          'entry_count': count + 1,
-          'last_entry_at':
-              entry['occurred_at'] ?? DateTime.now().toUtc().toIso8601String(),
-          'updated_at': DateTime.now().toIso8601String(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await txn.insert('local_customer_currency_balances', {
+        'id': 'bal-$custId-$currency',
+        'business_id': businessId,
+        'business_customer_id': custId,
+        'currency_code': currency,
+        'current_balance': Money.fromMinorUnits(currBalMinor).toDouble(),
+        'current_balance_minor': currBalMinor,
+        'total_debits': Money.fromMinorUnits(debitsMinor).toDouble(),
+        'total_debits_minor': debitsMinor,
+        'total_credits': Money.fromMinorUnits(creditsMinor).toDouble(),
+        'total_credits_minor': creditsMinor,
+        'entry_count': count + 1,
+        'last_entry_at':
+            entry['occurred_at'] ?? DateTime.now().toUtc().toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
 
       // 3. تحديث الرصيد المسطح الافتراضي في جدول العميل (للتوافق القديم)
       final custRows = await txn.query(

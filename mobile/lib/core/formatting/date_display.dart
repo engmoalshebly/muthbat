@@ -17,3 +17,15 @@ String formatDateTime(DateTime value) =>
 /// Time of day only: 09:30 ص.
 String formatTimeOfDay(DateTime value) =>
     _format('hh:mm a').format(value.toLocal());
+
+/// Heading for a group of movements on one day: اليوم، أمس، or the weekday
+/// and date.
+String formatDayHeading(DateTime value, {DateTime? now}) {
+  final local = value.toLocal();
+  final today = (now ?? DateTime.now()).toLocal();
+  final day = DateTime(local.year, local.month, local.day);
+  final diff = DateTime(today.year, today.month, today.day).difference(day);
+  if (diff.inDays == 0) return 'اليوم';
+  if (diff.inDays == 1) return 'أمس';
+  return _format('EEEE yyyy/MM/dd').format(local);
+}

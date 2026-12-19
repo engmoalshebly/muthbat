@@ -187,6 +187,7 @@ class PushNotificationService with WidgetsBindingObserver {
       });
       _initialized = true;
       WidgetsBinding.instance.addObserver(this);
+      unawaited(retryPendingTokenDeletion());
       unawaited(syncDeviceToken());
     } catch (error) {
       debugPrint('[Push] Initialization failed: $error');
@@ -208,7 +209,60 @@ class PushNotificationService with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(syncDeviceToken());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(retryPendingTokenDeletion());
+      unawaited(syncDeviceToken());
+    }
+  }
+
+  /// Whether the phone lets this app show notifications; null when it cannot
+  /// be told (unsupported platform or messaging unavailable).
+  Future<bool?> notificationsAllowed() async {
+    if (!supported) return null;
+    try {
+      final settings = await FirebaseMessaging.instance
+          .getNotificationSettings();
+      return settings.authorizationStatus == AuthorizationStatus.authorized ||
+          settings.authorizationStatus == AuthorizationStatus.provisional;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Asks the phone for permission again; Android shows the prompt only if
+  /// the user has not turned it off for good.
+  Future<bool?> requestNotificationPermission() async {
+    if (!supported) return null;
+    try {
+      final settings = await FirebaseMessaging.instance.requestPermission();
+      final allowed =
+          settings.authorizationStatus == AuthorizationStatus.authorized;
+      if (allowed) unawaited(syncDeviceToken());
+      return allowed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static const _tokenDeletionPendingKey = 'muthbat_push_token_delete_pending';
+
+  /// A sign-out made offline could not delete this device's FCM token, so
+  /// notifications for the signed-out account (with their amounts) kept
+  /// arriving. Deleting the token needs no session: once it succeeds, the
+  /// server's next send fails as unregistered and deactivates the row.
+  Future<void> retryPendingTokenDeletion() async {
+    if (!supported) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_tokenDeletionPendingKey) != true) return;
+    try {
+      // ignore: deprecated_member_use
+      await FirebaseMessaging.instance.deleteToken().timeout(
+        const Duration(seconds: 10),
+      );
+      await prefs.remove(_tokenDeletionPendingKey);
+    } catch (error) {
+      debugPrint('[Push] Pending token deletion still failing: $error');
+    }
   }
 
   Future<String> _deviceId() async {
@@ -226,6 +280,9 @@ class PushNotificationService with WidgetsBindingObserver {
       final client = Supabase.instance.client;
       final user = client.auth.currentUser;
       if (user == null || _signingOut) return;
+      // Drop a token left over from an offline sign-out before this account
+      // registers, so it cannot keep the previous account's registration.
+      await retryPendingTokenDeletion();
       try {
         final permission = await FirebaseMessaging.instance.requestPermission();
         if (permission.authorizationStatus != AuthorizationStatus.authorized) {
@@ -268,13 +325,17 @@ class PushNotificationService with WidgetsBindingObserver {
     } catch (error) {
       debugPrint('[Push] Token deactivation failed: $error');
     }
+    final prefs = await SharedPreferences.getInstance();
     try {
       // ignore: deprecated_member_use
       await FirebaseMessaging.instance.deleteToken().timeout(
         const Duration(seconds: 10),
       );
+      await prefs.remove(_tokenDeletionPendingKey);
     } catch (error) {
       debugPrint('[Push] Token deletion failed: $error');
+      // Retried on the next start, resume and sign-in.
+      await prefs.setBool(_tokenDeletionPendingKey, true);
     }
     _token = null;
     opened.value = null;

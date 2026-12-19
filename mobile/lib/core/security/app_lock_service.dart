@@ -94,6 +94,16 @@ class AppLockService {
     return null;
   }
 
+  /// Why a PIN was refused, for the screen to show: the wait after too many
+  /// wrong attempts (including the attempt that just started it), or a plain
+  /// wrong PIN.
+  Future<String> pinRefusalMessage() async {
+    final until = await lockedOutUntil;
+    if (until == null) return 'رمز القفل غير صحيح';
+    final seconds = until.difference(DateTime.now()).inSeconds.clamp(1, 999);
+    return 'محاولات كثيرة خاطئة، حاول بعد $seconds ثانية';
+  }
+
   Future<bool> verifyPin(String pin) async {
     if (!RegExp(r'^\d{6}$').hasMatch(pin)) return false;
     if (await lockedOutUntil != null) return false;

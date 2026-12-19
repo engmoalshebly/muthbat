@@ -88,6 +88,7 @@ SyncErrorClassification classifySyncError(Object error) {
       '22023', // validation
       '55000', // state
       '23505', // unique_violation
+      '23514', // check_violation (e.g. disabling a currency that has entries)
       '400', '401', '403', '404', '409', '422',
     };
     if (permanentCodes.contains(code)) {
@@ -628,6 +629,13 @@ class SyncEngine with WidgetsBindingObserver {
         continue;
       }
 
+      if (isFinancialSyncCommand(commandType) &&
+          await db.hasEarlierUnsentCurrencyChange(
+            (mutation['id'] as num).toInt(),
+          )) {
+        continue;
+      }
+
       // The merchant may have cancelled this command since it was read.
       if (!await db.markMutationSyncing(clientRequestId)) continue;
 
@@ -794,13 +802,19 @@ class SyncEngine with WidgetsBindingObserver {
         }
         return result as String?;
       case 'upload_business_logo':
-        return uploadBusinessLogo(
+        final businessId = payload['businessId'] as String;
+        final logo = await uploadBusinessLogo(
           client,
-          businessId: payload['businessId'] as String,
+          businessId: businessId,
           requestId: payload['requestId'] as String,
           bytes: base64Decode(payload['bytes'] as String),
           extension: payload['extension'] as String? ?? 'jpg',
         );
+        // The bucket is public: a replaced logo must not stay reachable.
+        unawaited(
+          removeReplacedLogos(client, businessId: businessId, keep: logo),
+        );
+        return logo;
 
       case 'create_ledger_entry':
         // المرفقات تسلك مسار upload_sessions بعد المزامنة (قرار 19) —
@@ -1129,6 +1143,10 @@ class SyncEngine with WidgetsBindingObserver {
           ),
           'country_code': b['country_code'] ?? 'YE',
           'city': b['city'],
+          // Written whole (replace): a column left out here is wiped locally
+          // and the next profile save would push that blank to the server.
+          'address': b['address'],
+          'timezone': b['timezone'] ?? 'Asia/Aden',
           'contact_phone': b['contact_phone_display'],
           'logo_path': b['logo_path'],
           'is_active': 1,

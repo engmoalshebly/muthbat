@@ -61,8 +61,11 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
     final pin = await _askPin(confirm: false, title: 'تحقق من الرمز الحالي');
     if (pin == null) return false;
     final ok = await AppLockService.instance.verifyPin(pin);
-    if (!ok && mounted) {
-      TopNotice.of(context).showSnackBar(const SnackBar(content: Text('رمز القفل غير صحيح')));
+    if (!ok) {
+      final message = await AppLockService.instance.pinRefusalMessage();
+      if (mounted) {
+        TopNotice.of(context).showSnackBar(SnackBar(content: Text(message)));
+      }
     }
     return ok;
   }
@@ -98,10 +101,20 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
     if (!_enabled || !_biometricAvailable) return;
     if (!await _verifyCurrentPin()) return;
     if (value) {
-      final verified = await BiometricAuth.instance.authenticate(
+      final result = await BiometricAuth.instance.attempt(
         reason: 'فعّل فتح مُثبَت بالبصمة',
       );
-      if (!verified) return;
+      if (!result.succeeded) {
+        if (mounted && result.message != null) {
+          TopNotice.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(result.message!)));
+        }
+        // The phone's enrolment may have changed since this screen opened.
+        final available = await BiometricAuth.instance.isAvailable;
+        if (mounted) setState(() => _biometricAvailable = available);
+        return;
+      }
     }
     await AppLockService.instance.setBiometricEnabled(value);
     if (mounted) setState(() => _biometric = value);
@@ -157,7 +170,7 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
                     subtitle: Text(
                       _biometricAvailable
                           ? 'يتطلب التحقق بالرمز قبل التفعيل'
-                          : 'غير متاح أو غير مهيأ على هذا الجهاز',
+                          : 'سجّل بصمة أو وجهًا في إعدادات الهاتف أولًا، ثم ارجع هنا',
                     ),
                   ),
                   ListTile(

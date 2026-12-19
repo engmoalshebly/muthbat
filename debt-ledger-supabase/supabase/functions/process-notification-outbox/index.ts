@@ -3,6 +3,7 @@ import { requireWorkerSecret } from "../_shared/auth.ts";
 import { errorResponse, json, readJson, requirePost } from "../_shared/http.ts";
 import { serviceClient } from "../_shared/supabase.ts";
 import { deliverFcm, permanentFcmFailure } from "../_shared/fcm.ts";
+import { pushAllowed, workspacePreferences } from "../_shared/notification-preferences.ts";
 
 Deno.serve(async (request) => {
   const preflight = optionsResponse(request);
@@ -29,19 +30,13 @@ Deno.serve(async (request) => {
     let completed = 0, retried = 0;
     for (const notice of jobs ?? []) {
       try {
-        const { data: prefs, error: prefError } = await admin.from(
+        const { data: stored, error: prefError } = await admin.from(
           "notification_preferences",
         ).select("*").eq("user_id", notice.user_id).maybeSingle();
         if (prefError) throw prefError;
         const type = notice.notification_type as string;
-        const disabled = prefs && (!prefs.push_enabled ||
-          (["ledger_created", "ledger_confirmed"].includes(type) &&
-            !prefs.financial_enabled) ||
-          (type.startsWith("dispute") || type === "ledger_disputed" ||
-              notice.data?.entity_type === "dispute") &&
-            !prefs.disputes_enabled ||
-          (["reminder", "payment_due"].includes(type) &&
-            !prefs.reminders_enabled));
+        const prefs = workspacePreferences(stored, notice.data?.workspace);
+        const disabled = !pushAllowed(prefs, { type, data: notice.data });
         const { data: tokens, error: tokenError } = await admin.from(
           "device_push_tokens",
         ).select("id,push_token").eq("user_id", notice.user_id).eq(

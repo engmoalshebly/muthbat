@@ -9,6 +9,7 @@ import '../../../../core/sync/sync_engine.dart';
 import '../../../../core/database/app_database.dart';
 
 import 'package:flutter/material.dart';
+import '../../../../shared/widgets/account_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -610,6 +611,72 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     );
   }
 
+  PopupMenuItem<String> _menuItem(
+    String value,
+    IconData icon,
+    String label, {
+    Color color = AppColors.textPrimary,
+  }) => PopupMenuItem<String>(
+    value: value,
+    height: 44,
+    child: Row(
+      children: [
+        Icon(icon, size: 19, color: color == AppColors.textPrimary
+            ? AppColors.primaryDark
+            : color),
+        const SizedBox(width: 12),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: AppTypeSize.label,
+            fontWeight: FontWeight.w500,
+            color: color,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _onHeaderMenu(String value) async {
+    switch (value) {
+      case 'messages':
+        final resolvedCustomerId =
+            await AppDatabase.instance.getServerId(_customer.id) ??
+            _customer.id;
+        final bizId = ref.read(merchantControllerProvider).businessId;
+        final resolvedBizId =
+            await AppDatabase.instance.getServerId(bizId) ?? bizId;
+        if (!mounted) return;
+        await ShopRequestsScreen.openMerchant(
+          context,
+          businessId: resolvedBizId,
+          businessCustomerId: resolvedCustomerId,
+          title: 'طلبات ${_customer.localDisplayName}',
+        );
+      case 'whatsapp':
+        final bizName = ref.read(merchantControllerProvider).businessName;
+        final sent =
+            await StatementSharingService.shareCustomerSummaryViaWhatsApp(
+              businessName: bizName.isNotEmpty ? bizName : 'دفتر الحساب',
+              customer: _customer,
+              recentEntries: _entries,
+            );
+        if (!sent && mounted) {
+          TopNotice.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('تعذر فتح واتساب. تأكد من تثبيته.'),
+              backgroundColor: AppColors.warning,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      case 'edit':
+        _editCustomer();
+      case 'archive':
+        _archiveCustomer();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final formatter = NumberFormat('#,##0.##', 'ar');
@@ -626,18 +693,24 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
       ),
       appBar: AppBar(
         elevation: 0,
+        backgroundColor: AppColors.backgroundLight,
         iconTheme: const IconThemeData(color: AppColors.textPrimary),
+        titleSpacing: 0,
+        toolbarHeight: 62,
         title: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               _customer.localDisplayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: AppTypography.titleMedium(
                 color: AppColors.textPrimary,
               ).copyWith(fontWeight: FontWeight.w700),
             ),
+            const SizedBox(height: 2),
             const Text(
-              'دفتر الحساب والذمم المالية',
+              'دفتر حساب العميل',
               style: TextStyle(
                 fontSize: AppTypeSize.caption,
                 color: AppColors.textSecondary,
@@ -648,63 +721,54 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'طلبات ومراسلات العميل',
-            icon: const Icon(Icons.forum_outlined),
-            onPressed: () async {
-              final resolvedCustomerId =
-                  await AppDatabase.instance.getServerId(_customer.id) ??
-                  _customer.id;
-              final bizId = ref.read(merchantControllerProvider).businessId;
-              final resolvedBizId =
-                  await AppDatabase.instance.getServerId(bizId) ?? bizId;
-              if (!context.mounted) return;
-              await ShopRequestsScreen.openMerchant(
-                context,
-                businessId: resolvedBizId,
-                businessCustomerId: resolvedCustomerId,
-                title: 'طلبات ${_customer.localDisplayName}',
-              );
-            },
-          ),
-          if (ref.watch(merchantControllerProvider).isBusinessOwner)
-            PopupMenuButton<String>(
-              tooltip: 'إدارة العميل',
-              onSelected: (value) =>
-                  value == 'edit' ? _editCustomer() : _archiveCustomer(),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('تحرير العميل')),
-                PopupMenuItem(value: 'archive', child: Text('أرشفة العميل')),
-              ],
-            ),
-          IconButton(
-            icon: const Icon(AppIcons.whatsapp),
-            tooltip: 'مشاركة ملخص الحساب عبر واتساب',
-            onPressed: () async {
-              final bizName = ref.read(merchantControllerProvider).businessName;
-              final sent =
-                  await StatementSharingService.shareCustomerSummaryViaWhatsApp(
-                    businessName: bizName.isNotEmpty ? bizName : 'دفتر الحساب',
-                    customer: _customer,
-                    recentEntries: _entries,
-                  );
-              if (!sent && context.mounted) {
-                TopNotice.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'تعذر فتح تطبيق واتساب. يرجى التأكد من تثبيته على جهازك.',
-                    ),
-                    backgroundColor: AppColors.warning,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.picture_as_pdf_outlined),
+            style: pageActionStyle,
+            icon: const Icon(Icons.file_download_outlined),
             tooltip: 'تصدير كشف حساب',
             onPressed: _openStatement,
           ),
+          const SizedBox(width: 8),
+          PopupMenuButton<String>(
+            tooltip: 'خيارات العميل',
+            position: PopupMenuPosition.under,
+            offset: const Offset(0, 6),
+            color: AppColors.white,
+            elevation: 3,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+              side: const BorderSide(color: AppColors.borderLight),
+            ),
+            onSelected: _onHeaderMenu,
+            itemBuilder: (_) => [
+              _menuItem('messages', Icons.forum_outlined, 'المراسلات والطلبات'),
+              _menuItem('whatsapp', AppIcons.whatsapp, 'مشاركة الملخص بواتساب'),
+              if (ref.read(merchantControllerProvider).isBusinessOwner) ...[
+                const PopupMenuDivider(height: 8),
+                _menuItem('edit', Icons.edit_outlined, 'تعديل بيانات العميل'),
+                _menuItem(
+                  'archive',
+                  Icons.archive_outlined,
+                  'أرشفة العميل',
+                  color: AppColors.error,
+                ),
+              ],
+            ],
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppColors.primaryContainer,
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusControl,
+                ),
+              ),
+              child: const Icon(
+                Icons.more_horiz_rounded,
+                size: 20,
+                color: AppColors.primaryDark,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
         ],
       ),
       body: RefreshIndicator(

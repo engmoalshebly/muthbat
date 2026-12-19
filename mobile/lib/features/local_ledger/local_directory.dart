@@ -6,6 +6,10 @@ import 'local_ledger_store.dart';
 import 'local_palette.dart';
 import 'local_category_filter.dart';
 import '../../app/theme/app_icons.dart';
+import '../../app/theme/app_typography.dart';
+import '../../core/finance/money.dart';
+import '../../shared/widgets/customer_balance_row.dart';
+import '../../shared/widgets/home_components.dart';
 
 /// Local-only directory: filtering never changes the stored ledger.
 class LocalDirectory extends StatefulWidget {
@@ -17,6 +21,8 @@ class LocalDirectory extends StatefulWidget {
     required this.onPdf,
     this.customerId,
     this.busy = false,
+    this.onEntry,
+    this.onAddCustomer,
   });
   final JsonMap document;
   final String? customerId;
@@ -24,6 +30,10 @@ class LocalDirectory extends StatefulWidget {
   final ValueChanged<String> onOpen;
   final ValueChanged<JsonMap> onReverse;
   final VoidCallback onPdf;
+
+  /// Opens the entry form for a customer with a type (debt / payment).
+  final void Function(String customerId, String type)? onEntry;
+  final VoidCallback? onAddCustomer;
   @override
   State<LocalDirectory> createState() => _LocalDirectoryState();
 }
@@ -34,150 +44,22 @@ class _LocalDirectoryState extends State<LocalDirectory> {
   int filter = 0;
   bool largestFirst = false;
   String? expandedMovement;
+  final search = TextEditingController();
 
-  Widget customerCard(
-    JsonMap customer,
-    int amount,
-    int count,
-    String currency,
-  ) {
-    final color = AppColors.customerStatusColor(amount);
-    final name = customer['name'].toString();
-    final phone = customer['phone']?.toString() ?? '';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: Color.alphaBlend(
-          color.withValues(alpha: .045),
-          AppColors.surfaceLight,
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-          side: BorderSide(color: color.withValues(alpha: .22)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => widget.onOpen(customer['id']),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 30,
-                      height: 30,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: .10),
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusControl,
-                        ),
-                      ),
-                      child: Text(
-                        name.isEmpty ? '؟' : name.characters.first,
-                        style: TextStyle(
-                          color: color,
-                          fontSize: AppTypeSize.subtitle,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: AppTypeSize.action,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          if (phone.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Row(
-                              children: [
-                                const Icon(
-                                  AppIcons.phone,
-                                  size: 12,
-                                  color: AppColors.textMuted,
-                                ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    phone,
-                                    textDirection: TextDirection.ltr,
-                                    style: const TextStyle(
-                                      fontSize: AppTypeSize.detail,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Icon(
-                      AppIcons.chevronEnd,
-                      size: 18,
-                      color: AppColors.textMuted,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 5),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 4,
-                  children: [
-                    Text(
-                      '$count عملية',
-                      style: const TextStyle(
-                        fontSize: AppTypeSize.caption,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: .08),
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusControl,
-                        ),
-                      ),
-                      child: Text(
-                        amount == 0
-                            ? '✓ مسدد'
-                            : '${amount > 0 ? 'مديون' : 'له رصيد مقدم'}  ${LocalLedgerStore.display(amount.abs(), currency)}',
-                        style: TextStyle(
-                          fontSize: AppTypeSize.label,
-                          fontWeight: FontWeight.w500,
-                          color: color,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
   }
+
+  /// Positive when the customer owes in any currency, negative when they
+  /// only hold credit, zero when every currency is settled.
+  static int customerState(Map<String, int> balances) =>
+      balances.values.any((v) => v > 0)
+      ? 1
+      : balances.values.any((v) => v < 0)
+      ? -1
+      : 0;
 
   Widget badge(String text, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -200,13 +82,17 @@ class _LocalDirectoryState extends State<LocalDirectory> {
     final d = widget.document;
     final detail = widget.customerId != null;
     final entries = LocalLedgerStore.chronological(d['entries'] as List);
-    final balances = <String, int>{};
+    final notebookCurrency = d['currency'].toString();
+    // Balances are kept per customer and per currency; currencies never mix.
+    final balances = <String, Map<String, int>>{};
     final counts = <String, int>{};
     final reversed = <String>{};
     for (final e in entries) {
       final id = e['customer_id'] as String;
-      balances[id] =
-          (balances[id] ?? 0) +
+      final code = LocalLedgerStore.entryCurrency(d, e);
+      final perCurrency = balances.putIfAbsent(id, () => <String, int>{});
+      perCurrency[code] =
+          (perCurrency[code] ?? 0) +
           (e['direction'] == 'debit'
               ? e['minor'] as int
               : -(e['minor'] as int));
@@ -215,15 +101,17 @@ class _LocalDirectoryState extends State<LocalDirectory> {
     }
     final customers =
         (d['customers'] as List).where((c) {
-          final balance = balances[c['id']] ?? 0;
+          final balance = balances[c['id']] ?? const <String, int>{};
           return LocalLedgerStore.matchesCustomer(c, query) &&
               (filter == 0 ||
-                  filter == 1 && balance > 0 ||
-                  filter == 2 && balance == 0 ||
-                  filter == 3 && balance < 0);
+                  filter == 1 && balance.values.any((v) => v > 0) ||
+                  filter == 2 && balance.values.every((v) => v == 0) ||
+                  filter == 3 && balance.values.any((v) => v < 0));
         }).toList()..sort(
           (a, b) => largestFirst
-              ? (balances[b['id']] ?? 0).compareTo(balances[a['id']] ?? 0)
+              ? (balances[b['id']]?[notebookCurrency] ?? 0).compareTo(
+                  balances[a['id']]?[notebookCurrency] ?? 0,
+                )
               : a['name'].toString().compareTo(b['name'].toString()),
         );
     final movements = entries
@@ -240,7 +128,12 @@ class _LocalDirectoryState extends State<LocalDirectory> {
         .toList()
         .reversed
         .toList();
-    final balance = balances[widget.customerId] ?? 0;
+    final accountBalances = Map.fromEntries(
+      (balances[widget.customerId] ?? const <String, int>{}).entries.where(
+        (b) => b.value != 0,
+      ),
+    );
+    final balance = customerState(accountBalances);
     final accountEntries = entries
         .where((e) => e['customer_id'] == widget.customerId)
         .toList();
@@ -334,18 +227,35 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          LocalLedgerStore.display(
-                            balance.abs(),
-                            d['currency'].toString(),
-                          ),
-                          style: const TextStyle(
-                            fontSize: AppTypeSize.amount,
-                            height: 1.2,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.white,
-                          ),
-                        ),
+                        if (accountBalances.isEmpty)
+                          Text(
+                            LocalLedgerStore.display(0, notebookCurrency),
+                            style: const TextStyle(
+                              fontSize: AppTypeSize.amount,
+                              height: 1.2,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.white,
+                            ),
+                          )
+                        else
+                          for (final b in accountBalances.entries)
+                            Text(
+                              [
+                                // Name the side when the currencies disagree.
+                                if (accountBalances.values.any((v) => v > 0) &&
+                                    accountBalances.values.any((v) => v < 0))
+                                  b.value > 0 ? 'عليه' : 'له',
+                                LocalLedgerStore.display(b.value.abs(), b.key),
+                              ].join(' '),
+                              style: TextStyle(
+                                fontSize: b.key == accountBalances.keys.first
+                                    ? AppTypeSize.amount
+                                    : AppTypeSize.section,
+                                height: 1.25,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.white,
+                              ),
+                            ),
                         const SizedBox(height: 6),
                         Text(
                           '${accountEntries.length} عملية مسجلة',
@@ -358,59 +268,68 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                     ),
                   )
                 else ...[
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppColors.primaryContainer,
-                          borderRadius: BorderRadius.circular(
-                            AppDecorations.radiusMedium,
+                  HomeSectionTitle(
+                    'سجل العملاء',
+                    inset: false,
+                    action: widget.onAddCustomer == null
+                        ? null
+                        : FilledButton.tonalIcon(
+                            onPressed: widget.busy
+                                ? null
+                                : widget.onAddCustomer,
+                            icon: const Icon(
+                              Icons.person_add_alt_1_rounded,
+                              size: 17,
+                            ),
+                            label: const Text('عميل جديد'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              textStyle: AppTypography.caption().copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
-                        ),
-                        child: const Icon(
-                          AppIcons.customers,
-                          size: 20,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          'عملاؤك',
-                          style: TextStyle(
-                            fontSize: AppTypeSize.pageTitle,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                      badge(
-                        '${(d['customers'] as List).length} عميل',
-                        AppColors.primary,
-                      ),
-                    ],
                   ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'تابع الأرصدة وافتح حساب أي عميل بسهولة',
-                    style: TextStyle(color: LocalPalette.secondaryText),
-                  ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 10),
                   TextField(
+                    controller: search,
                     onChanged: (v) => setState(() => query = v),
                     decoration: InputDecoration(
-                      hintText: 'ابحث بالاسم أو رقم الهاتف',
-                      prefixIcon: const Icon(AppIcons.search, size: 19),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 14,
+                      hintText: 'ابحث بالاسم أو رقم الجوال',
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        size: 20,
+                        color: AppColors.textSecondary,
                       ),
+                      suffixIcon: query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'مسح البحث',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () => setState(() {
+                                search.clear();
+                                query = '';
+                              }),
+                            ),
                       filled: true,
                       fillColor: AppColors.white,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 11),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusMedium,
+                          AppDecorations.radiusControl,
+                        ),
+                        borderSide: const BorderSide(
+                          color: AppColors.borderLight,
+                        ),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
                         ),
                         borderSide: const BorderSide(
                           color: AppColors.borderLight,
@@ -431,94 +350,45 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                   ),
                   const SizedBox(height: 10),
                 ],
-                Container(
-                  decoration: const BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: AppColors.borderLight),
-                    ),
-                  ),
-                  child: Row(
-                    children: List.generate(labels.length, (i) {
-                      final selected = filter == i;
-                      final color = detail
-                          ? [
-                              AppColors.primary,
-                              AppColors.debt,
-                              AppColors.payment,
-                              AppColors.discount,
-                            ][i]
-                          : [
-                              AppColors.primary,
-                              AppColors.debt,
-                              AppColors.settled,
-                              AppColors.customerCredit,
-                            ][i];
-                      return Expanded(
-                        child: Semantics(
-                          selected: selected,
-                          button: true,
-                          child: Material(
-                            color: AppColors.transparent,
-                            child: InkWell(
-                              onTap: () => setState(() => filter = i),
-                              borderRadius: BorderRadius.circular(
-                                AppDecorations.radiusSmall,
-                              ),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2,
-                                  vertical: 12,
-                                ),
-                                decoration: BoxDecoration(
-                                  border: Border(
-                                    bottom: BorderSide(
-                                      color: selected
-                                          ? color
-                                          : AppColors.transparent,
-                                      width: 3,
-                                    ),
-                                  ),
-                                ),
-                                child: Text(
-                                  labels[i],
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: AppTypeSize.label,
-                                    fontWeight: selected
-                                        ? FontWeight.w700
-                                        : FontWeight.w400,
-                                    color: selected
-                                        ? color
-                                        : AppColors.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
+                SegmentedPills<int>(
+                  options: [
+                    for (var i = 0; i < labels.length; i++) (i, labels[i]),
+                  ],
+                  selected: filter,
+                  selectedColor: detail
+                      ? [
+                          AppColors.primary,
+                          AppColors.debt,
+                          AppColors.payment,
+                          AppColors.discount,
+                        ][filter]
+                      : AppColors.primary,
+                  onSelected: (i) => setState(() => filter = i),
                 ),
                 const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
                       child: Text(
-                        detail ? 'سجل الحركات · $count' : '$count عميل',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w500,
-                          color: LocalPalette.secondaryText,
-                        ),
+                        detail
+                            ? 'سجل الحركات · $count'
+                            : query.trim().isEmpty
+                            ? '$count عميل'
+                            : '$count نتيجة',
+                        style: AppTypography.caption(),
                       ),
                     ),
                     if (!detail)
                       TextButton.icon(
                         onPressed: () =>
                             setState(() => largestFirst = !largestFirst),
-                        icon: const Icon(AppIcons.filter, size: 16),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          textStyle: AppTypography.caption().copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        icon: const Icon(Icons.swap_vert_rounded, size: 16),
                         label: Text(
                           largestFirst ? 'الأعلى مديونية' : 'حسب الاسم',
                         ),
@@ -537,22 +407,42 @@ class _LocalDirectoryState extends State<LocalDirectory> {
           ),
         ),
         if (count == 0)
-          const SliverToBoxAdapter(
+          SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.all(40),
+              padding: const EdgeInsets.all(AppSpace.section),
               child: Column(
                 children: [
-                  Icon(
-                    Icons.search_off_rounded,
-                    size: 42,
-                    color: AppColors.textMuted,
+                  Container(
+                    width: 72,
+                    height: 72,
+                    decoration: const BoxDecoration(
+                      color: AppColors.primaryContainer,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      !detail && (d['customers'] as List).isEmpty
+                          ? Icons.people_outline_rounded
+                          : Icons.search_off_rounded,
+                      size: 34,
+                      color: AppColors.primary,
+                    ),
                   ),
-                  SizedBox(height: 12),
-                  Text('لا توجد نتائج في هذه القائمة'),
-                  SizedBox(height: 6),
+                  const SizedBox(height: 14),
                   Text(
-                    'جرّب تغيير البحث أو الفلتر',
-                    style: TextStyle(color: LocalPalette.secondaryText),
+                    !detail && (d['customers'] as List).isEmpty
+                        ? 'لا يوجد عملاء بعد'
+                        : 'لا توجد نتائج في هذه القائمة',
+                    style: AppTypography.titleSmall(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    !detail && (d['customers'] as List).isEmpty
+                        ? 'أضف أول عميل لتبدأ تسجيل الديون والدفعات.'
+                        : 'جرّب تغيير البحث أو الفلتر',
+                    style: AppTypography.caption(),
+                    textAlign: TextAlign.center,
                   ),
                 ],
               ),
@@ -563,17 +453,37 @@ class _LocalDirectoryState extends State<LocalDirectory> {
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate((context, index) {
               final item = detail ? movements[index] : customers[index];
-              final amount = detail
-                  ? item['minor'] as int
-                  : balances[item['id']] ?? 0;
               if (!detail) {
-                return customerCard(
-                  JsonMap.from(item),
-                  amount,
-                  counts[item['id']] ?? 0,
-                  d['currency'].toString(),
+                final id = item['id'] as String;
+                final perCurrency = balances[id] ?? const <String, int>{};
+                int rank(String c) => c == notebookCurrency
+                    ? -1
+                    : LocalLedgerStore.supportedCurrencies.indexOf(c);
+                final codes = perCurrency.keys.toList()
+                  ..sort((a, b) => rank(a).compareTo(rank(b)));
+                final canWrite = d['transfer_state'] == 'local';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: CustomerBalanceRow(
+                    name: item['name'].toString(),
+                    phone: item['phone']?.toString(),
+                    balances: {
+                      for (final code in codes)
+                        code: Money.fromMinorUnits(
+                          perCurrency[code]!,
+                        ).toDouble(),
+                    },
+                    onTap: () => widget.onOpen(id),
+                    onDebt: widget.onEntry == null || !canWrite
+                        ? null
+                        : () => widget.onEntry!(id, 'debt'),
+                    onPayment: widget.onEntry == null || !canWrite
+                        ? null
+                        : () => widget.onEntry!(id, 'payment'),
+                  ),
                 );
               }
+              final amount = item['minor'] as int;
               final undone = detail && reversed.contains(item['id']);
               final expanded = expandedMovement == item['id'];
               final color = detail
@@ -680,7 +590,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                     Text(
                                       LocalLedgerStore.display(
                                         amount.abs(),
-                                        d['currency'].toString(),
+                                        LocalLedgerStore.entryCurrency(d, item),
                                       ),
                                       textAlign: TextAlign.end,
                                       style: TextStyle(

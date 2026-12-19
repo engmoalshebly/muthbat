@@ -50,6 +50,15 @@ class CurrencyCatalog {
 
   static const allowedCodes = {'YER', 'SAR', 'USD'};
 
+  /// Arabic name of [code], or the code itself when it is not in the catalog.
+  static String nameOf(String code) {
+    final upper = code.toUpperCase();
+    for (final currency in defaults) {
+      if (currency.code == upper) return currency.name;
+    }
+    return upper;
+  }
+
   static const defaults = <CurrencyInfo>[
     CurrencyInfo(
       code: 'YER',
@@ -153,8 +162,9 @@ class CurrencyCatalog {
 /// riyal, three for the Kuwaiti dinar, so 0.001 KWD never shows as 0.
 String formatAmountNumber(num value, String currencyCode) {
   final scale = CurrencyCatalog.forCode(currencyCode).decimalScale.clamp(0, 4);
-  return NumberFormat(scale == 0 ? '#,##0' : '#,##0.${'#' * scale}')
-      .format(value);
+  return NumberFormat(
+    scale == 0 ? '#,##0' : '#,##0.${'#' * scale}',
+  ).format(value);
 }
 
 /// The one way to show money on screen: the number kept left-to-right

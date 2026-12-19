@@ -102,10 +102,14 @@ verify_jwt = true
 
 [functions.generate-statement]
 verify_jwt = true
-static_files = ["./functions/generate-statement/fonts/*.ttf"]
+static_files = [
+  "./functions/generate-statement/fonts/*.ttf",
+  "./functions/generate-statement/assets/*.png",
+]
 
 [functions.combine-statements]
 verify_jwt = true
+static_files = ["./functions/combine-statements/fonts/*.ttf"]
 
 [functions.verify-statement]
 verify_jwt = false
@@ -129,4 +133,7 @@ verify_jwt = false
 verify_jwt = true
 
 [functions.delete-account]
+verify_jwt = true
+
+[functions.change-password]
 verify_jwt = true

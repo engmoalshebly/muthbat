@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/finance/money.dart';
-import '../../../../shared/widgets/custom_button.dart';
+import '../../../../shared/widgets/form_sheet_components.dart';
 import '../../data/models/dispute_model.dart';
 import '../controllers/merchant_controller.dart';
 import 'package:muthbat/core/finance/amount_input_formatter.dart';
@@ -48,8 +48,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
     return Money.tryParse(text);
   }
 
-  String _amount(num value) =>
-      formatMoneyAmount(value, _currency);
+  String _amount(num value) => formatMoneyAmount(value, _currency);
 
   String get _decisionLabel => switch (_selectedResolution) {
     'partially_accepted' => 'قبول الاعتراض وتصحيح المبلغ',
@@ -84,27 +83,53 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
     final note = _noteController.text.trim();
     setState(() => _isReviewing = true);
     FocusScope.of(context).unfocus();
+    final color = _decisionColor;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('مراجعة قرار الاعتراض'),
+        backgroundColor: AppColors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppDecorations.radiusLarge),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.fact_check_outlined, color: color),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('مراجعة قرار الاعتراض')),
+          ],
+        ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(_decisionLabel),
-              const SizedBox(height: 12),
-              Text(
-                'مبلغ العملية الأصلي: ${_amount(widget.dispute.entryAmount!)}',
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: .07),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
+                  border: Border.all(color: color.withValues(alpha: .35)),
+                ),
+                child: Text(
+                  _decisionLabel,
+                  style: TextStyle(fontWeight: FontWeight.w600, color: color),
+                ),
               ),
+              const SizedBox(height: 12),
+              _reviewRow(
+                'مبلغ العملية الأصلي',
+                _amount(widget.dispute.entryAmount!),
+              ),
+              _reviewRow('النتيجة', _outcome(correctedAmount)),
+              _reviewRow('سبب القرار', note),
               const SizedBox(height: 8),
-              Text(_outcome(correctedAmount)),
-              const SizedBox(height: 12),
-              Text('سبب القرار: $note'),
-              const SizedBox(height: 12),
-              const Text(
-                'سيُرسل القرار للمزامنة. يتغير الرصيد بعد تأكيد الخادم، ويظل سجل العملية الأصلية محفوظًا.',
+              const FormNote(
+                icon: Icons.lock_outline_rounded,
+                text:
+                    'سيُرسل القرار للمزامنة. يتغير الرصيد بعد تأكيد الخادم، '
+                    'ويظل سجل العملية الأصلية محفوظًا.',
               ),
             ],
           ),
@@ -115,6 +140,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
             child: const Text('العودة للتعديل'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: color),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('تأكيد وحفظ القرار'),
           ),
@@ -167,280 +193,181 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
     }
   }
 
+  Color get _decisionColor => switch (_selectedResolution) {
+    'accepted' => AppColors.success,
+    'partially_accepted' => AppColors.accentGoldDark,
+    _ => AppColors.debtRed,
+  };
+
+  Widget _reviewRow(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: AppTypography.caption(color: AppColors.textMuted)),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: AppTypeSize.detail,
+            color: AppColors.textPrimary,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  String get _noteHint => switch (_selectedResolution) {
+    'accepted' => 'مثال: راجعنا الفاتورة وتبين أنها ليست لك',
+    'partially_accepted' => 'مثال: راجعنا الفاتورة والمبلغ الصحيح 80',
+    'rejected' => 'مثال: العملية صحيحة ولدينا فاتورة موقعة',
+    _ => 'اكتب للعميل سبب قرارك',
+  };
+
   @override
   Widget build(BuildContext context) {
-    final origAmount = widget.dispute.entryAmount ?? 0.0;
+    final dispute = widget.dispute;
+    final origAmount = dispute.entryAmount ?? 0.0;
     final amountAvailable = origAmount.isFinite && origAmount > 0;
+    final busy = _isSubmitting;
+    void choose(String value) {
+      if (!busy) setState(() => _selectedResolution = value);
+    }
 
-    return Container(
-      padding: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      decoration: const BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
-      ),
-      child: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // مقبض النافذة
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.borderMedium,
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusLine,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              Text(
-                'معالجة الاعتراض',
-                style: AppTypography.titleMedium(color: AppColors.textPrimary),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                amountAvailable
-                    ? 'مبلغ العملية الأصلي: ${_amount(origAmount)}'
-                    : 'تعذر قراءة مبلغ العملية. حدّث بيانات الاعتراض قبل اتخاذ القرار.',
-                style: AppTypography.caption(color: AppColors.textSecondary),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 20),
-              const Text(
-                'اختر الإجراء المناسب. قبول الاعتراض لا يعني إلغاء العملية تلقائيًا.',
-              ),
-              const SizedBox(height: 12),
-
-              // خيارات القرار الثلاثة
-              RadioGroup<String>(
-                groupValue: _selectedResolution,
-                onChanged: (value) {
-                  if (value != null && !_isSubmitting) {
-                    setState(() => _selectedResolution = value);
-                  }
-                },
-                child: Column(
-                  children: [
-                    _buildResolutionOption(
-                      value: 'accepted',
-                      title: 'قبول الاعتراض وإلغاء العملية',
-                      subtitle: 'إلغاء أثر العملية بالكامل مع الاحتفاظ بسجلها.',
-                      icon: Icons.check_circle_outline_rounded,
-                      color: AppColors.success,
-                    ),
-                    const SizedBox(height: 8),
-                    _buildResolutionOption(
-                      value: 'partially_accepted',
-                      title: 'قبول الاعتراض وتصحيح المبلغ',
-                      subtitle:
-                          'إدخال المبلغ الصحيح للعملية بدل المبلغ المسجل.',
-                      icon: Icons.published_with_changes_rounded,
-                      color: AppColors.accentGoldDark,
-                    ),
-                    const SizedBox(height: 8),
-                    _buildResolutionOption(
-                      value: 'rejected',
-                      title: 'رفض الاعتراض والإبقاء على العملية',
-                      subtitle: 'الإبقاء على القيد كما هو مسجل دون تعديل.',
-                      icon: Icons.cancel_outlined,
-                      color: AppColors.debtRed,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // حقل المبلغ المصحح (إذا اختار قبول جزئي)
-              if (_selectedResolution == 'partially_accepted') ...[
-                TextFormField(
-                  key: const Key('dispute-corrected-amount'),
-                  controller: _correctedAmountController,
-                  readOnly: _isSubmitting,
-                  onChanged: (_) => setState(() {}),
-                  inputFormatters: const [AmountInputFormatter()],
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: AppTypeSize.amount,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.accentGoldDark,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'المبلغ الصحيح للعملية *',
-                    hintText: 'أدخل المبلغ المتفق عليه',
-                    suffixText: CurrencyCatalog.forCode(_currency).symbol,
-                    filled: true,
-                    fillColor: AppColors.backgroundLight,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusMedium,
-                      ),
-                      borderSide: const BorderSide(
-                        color: AppColors.borderLight,
-                      ),
-                    ),
-                  ),
-                  validator: (val) {
-                    if (val == null || val.trim().isEmpty) {
-                      return 'يرجى إدخال المبلغ المصحح';
-                    }
-                    final parsed = _correctedMoney?.toDouble();
-                    if (parsed == null || parsed <= 0) {
-                      return 'المبلغ يجب أن يكون أكبر من 0';
-                    }
-                    if (origAmount > 0 && parsed >= origAmount) {
-                      return 'المبلغ المصحح يجب أن يكون أقل من المبلغ الأصلي ($origAmount)';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-              ],
-              if (_selectedResolution != null && amountAvailable) ...[
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.backgroundLight,
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusControl,
-                    ),
-                  ),
-                  child: Text(_outcome(_correctedMoney?.toDouble())),
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              // حقل ملاحظة القرار
-              TextFormField(
-                key: const Key('dispute-decision-note'),
-                controller: _noteController,
-                readOnly: _isSubmitting,
-                maxLength: 4000,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  labelText: 'ملاحظة القرار / سبب الإجراء *',
-                  hintText: 'اكتب توضيحاً للعميل عن سبب هذا القرار...',
-                  prefixIcon: const Icon(
-                    Icons.note_alt_outlined,
-                    color: AppColors.textSecondary,
-                  ),
-                  filled: true,
-                  fillColor: AppColors.backgroundLight,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusMedium,
-                    ),
-                    borderSide: const BorderSide(color: AppColors.borderLight),
-                  ),
-                ),
-                validator: (val) {
-                  if (val == null || val.trim().isEmpty) {
-                    return 'يرجى كتابة ملاحظة توضيحية للقرار';
-                  }
-                  if (val.trim().length < 3) return 'الملاحظة قصيرة جداً';
-                  if (val.trim().length > 4000) return 'الحد الأقصى 4000 حرف';
-                  return null;
-                },
-              ),
-              const SizedBox(height: 24),
-
-              // زر التثبيت
-              CustomButton(
-                key: const Key('dispute-review'),
-                text: 'مراجعة القرار',
-                isLoading: _isSubmitting,
-                variant: _selectedResolution == 'rejected'
-                    ? ButtonVariant.primary
-                    : ButtonVariant.secondary,
-                onPressed: _selectedResolution == null || !amountAvailable
-                    ? null
-                    : _handleResolve,
-                icon: Icons.gavel_rounded,
-              ),
-            ],
+    return Form(
+      key: _formKey,
+      child: FormSheet(
+        icon: Icons.gavel_rounded,
+        title: 'معالجة الاعتراض',
+        subtitle: amountAvailable
+            ? 'مبلغ العملية الأصلي: ${_amount(origAmount)}'
+            : 'تعذر قراءة مبلغ العملية. حدّث بيانات الاعتراض قبل اتخاذ القرار.',
+        actions: [
+          sheetPrimaryButton(
+            key: const Key('dispute-review'),
+            label: 'مراجعة القرار',
+            icon: Icons.fact_check_outlined,
+            busy: busy,
+            color: _selectedResolution == null
+                ? AppColors.primary
+                : _decisionColor,
+            onPressed: _selectedResolution == null || !amountAvailable
+                ? null
+                : _handleResolve,
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildResolutionOption({
-    required String value,
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-  }) {
-    final isSelected = _selectedResolution == value;
-
-    return GestureDetector(
-      onTap: _isSubmitting
-          ? null
-          : () => setState(() => _selectedResolution = value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? color.withValues(alpha: 0.08)
-              : AppColors.backgroundLight,
-          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-          border: Border.all(
-            color: isSelected ? color : AppColors.borderLight,
-            width: isSelected ? 2 : 1,
+          sheetSecondaryButton(
+            label: 'إلغاء',
+            onPressed: busy ? null : () => Navigator.maybePop(context),
           ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(AppSpace.sm),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
+        ],
+        children: [
+          SubjectSummaryCard(
+            label: dispute.customerDisplayName == null
+                ? 'طلب العميل'
+                : 'طلب ${dispute.customerDisplayName}',
+            title: dispute.reasonLocalized,
+            amount: amountAvailable ? _amount(origAmount) : null,
+            lines: [dispute.description],
+          ),
+          const SizedBox(height: 14),
+          const SheetSectionLabel('قرارك'),
+          ChoiceCard(
+            title: 'قبول الاعتراض وإلغاء العملية',
+            subtitle: 'إلغاء أثر العملية بالكامل مع الاحتفاظ بسجلها.',
+            icon: Icons.check_circle_outline_rounded,
+            color: AppColors.success,
+            selected: _selectedResolution == 'accepted',
+            onTap: busy ? null : () => choose('accepted'),
+          ),
+          const SizedBox(height: 8),
+          ChoiceCard(
+            title: 'قبول الاعتراض وتصحيح المبلغ',
+            subtitle: 'إدخال المبلغ الصحيح للعملية بدل المبلغ المسجل.',
+            icon: Icons.published_with_changes_rounded,
+            color: AppColors.accentGoldDark,
+            selected: _selectedResolution == 'partially_accepted',
+            onTap: busy ? null : () => choose('partially_accepted'),
+          ),
+          const SizedBox(height: 8),
+          ChoiceCard(
+            title: 'رفض الاعتراض والإبقاء على العملية',
+            subtitle: 'الإبقاء على القيد كما هو مسجل دون تعديل.',
+            icon: Icons.cancel_outlined,
+            color: AppColors.debtRed,
+            selected: _selectedResolution == 'rejected',
+            onTap: busy ? null : () => choose('rejected'),
+          ),
+          if (_selectedResolution == 'partially_accepted') ...[
+            const SizedBox(height: 16),
+            const SheetSectionLabel('المبلغ الصحيح'),
+            TextFormField(
+              key: const Key('dispute-corrected-amount'),
+              controller: _correctedAmountController,
+              readOnly: busy,
+              onChanged: (_) => setState(() {}),
+              inputFormatters: const [AmountInputFormatter()],
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
               ),
-              child: Icon(icon, color: color, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w500,
-                      fontSize: AppTypeSize.detail,
-                      color: isSelected ? color : AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: AppTypography.caption(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: AppTypeSize.amount,
+                fontWeight: FontWeight.w700,
+                color: AppColors.accentGoldDark,
               ),
+              decoration: formFieldDecoration(
+                hint: 'أدخل المبلغ المتفق عليه',
+                suffixText: CurrencyCatalog.forCode(_currency).symbol,
+                helper: amountAvailable
+                    ? 'أقل من ${_amount(origAmount)}'
+                    : null,
+              ),
+              validator: (val) {
+                if (val == null || val.trim().isEmpty) {
+                  return 'يرجى إدخال المبلغ المصحح';
+                }
+                final parsed = _correctedMoney?.toDouble();
+                if (parsed == null || parsed <= 0) {
+                  return 'المبلغ يجب أن يكون أكبر من 0';
+                }
+                if (origAmount > 0 && parsed >= origAmount) {
+                  return 'المبلغ المصحح يجب أن يكون أقل من ${_amount(origAmount)}';
+                }
+                return null;
+              },
             ),
-            Radio<String>(value: value, activeColor: color),
           ],
-        ),
+          if (_selectedResolution != null && amountAvailable) ...[
+            const SizedBox(height: 12),
+            FormNote(
+              icon: Icons.account_balance_wallet_outlined,
+              color: _decisionColor,
+              text: _outcome(_correctedMoney?.toDouble()),
+            ),
+          ],
+          const SizedBox(height: 16),
+          const SheetSectionLabel('رسالتك للعميل'),
+          TextFormField(
+            key: const Key('dispute-decision-note'),
+            controller: _noteController,
+            readOnly: busy,
+            maxLength: 4000,
+            minLines: 2,
+            maxLines: 4,
+            decoration: formFieldDecoration(
+              hint: _noteHint,
+              helper: 'تظهر للعميل مع القرار',
+            ),
+            validator: (val) {
+              if (val == null || val.trim().isEmpty) {
+                return 'يرجى كتابة ملاحظة توضيحية للقرار';
+              }
+              if (val.trim().length < 3) return 'الملاحظة قصيرة جداً';
+              if (val.trim().length > 4000) return 'الحد الأقصى 4000 حرف';
+              return null;
+            },
+          ),
+        ],
       ),
     );
   }

@@ -11,29 +11,39 @@ class LocalAnalytics extends StatelessWidget {
     super.key,
     required this.document,
     this.summaryOnly = false,
+    this.onOpenCustomer,
   });
   final JsonMap document;
   final bool summaryOnly;
+  final ValueChanged<String>? onOpenCustomer;
   @override
   Widget build(BuildContext context) {
-    if (!summaryOnly) return LocalReports(document: document);
-    final balances = <String, int>{};
-    final entries = document['entries'] as List;
-    for (final e in entries) {
-      final amount = e['minor'] as int;
-      balances.update(
-        e['customer_id'],
-        (v) => v + (e['direction'] == 'debit' ? amount : -amount),
-        ifAbsent: () => e['direction'] == 'debit' ? amount : -amount,
+    if (!summaryOnly) {
+      return LocalReports(document: document, onOpenCustomer: onOpenCustomer);
+    }
+    final customers = document['customers'] as List;
+    double amount(int minor) => Money.fromMinorUnits(minor).toDouble();
+    BalanceHeroPage page(String code) {
+      // Balances in different currencies are never added together.
+      final balances = [
+        for (final c in customers)
+          LocalLedgerStore.balance(document, c['id'] as String, currency: code),
+      ];
+      final receivables = balances
+          .where((v) => v > 0)
+          .fold<int>(0, (a, b) => a + b);
+      final credit = balances.where((v) => v < 0).fold<int>(0, (a, b) => a - b);
+      return BalanceHeroPage(
+        currencyCode: code,
+        label: 'إجمالي المستحق لك',
+        amount: amount(receivables),
+        stats: [
+          ('أرصدة للعملاء', formatMoneyAmount(amount(credit), code)),
+          ('عملاء مدينون', '${balances.where((v) => v > 0).length}'),
+        ],
       );
     }
-    final receivables = balances.values
-        .where((v) => v > 0)
-        .fold<int>(0, (a, b) => a + b);
-    final credit = balances.values
-        .where((v) => v < 0)
-        .fold<int>(0, (a, b) => a - b);
-    double amount(int minor) => Money.fromMinorUnits(minor).toDouble();
+
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: BalanceHeroCarousel(
@@ -41,21 +51,8 @@ class LocalAnalytics extends StatelessWidget {
         title: 'ملخص الدفتر',
         icon: Icons.menu_book_rounded,
         pages: [
-          BalanceHeroPage(
-            currencyCode: document['currency'] as String,
-            label: 'إجمالي المستحق لك',
-            amount: amount(receivables),
-            stats: [
-              (
-                'أرصدة للعملاء',
-                formatMoneyAmount(
-                  amount(credit),
-                  document['currency'] as String,
-                ),
-              ),
-              ('العملاء', '${(document['customers'] as List).length}'),
-            ],
-          ),
+          for (final code in LocalLedgerStore.currenciesIn(document))
+            page(code),
         ],
       ),
     );

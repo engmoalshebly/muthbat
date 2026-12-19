@@ -164,7 +164,7 @@ class StatementPreviewScreen extends StatelessWidget {
       ..showSnackBar(
         const SnackBar(
           content: Text(
-            'تعذر الحصول على ملف PDF. تحقق من الشبكة ثم أنشئ التقرير مجدداً إذا انتهت صلاحية الرابط.',
+            'تعذر تجهيز الملف. تحقق من الاتصال وحاول مجددًا.',
           ),
           backgroundColor: AppColors.error,
         ),
@@ -172,7 +172,7 @@ class StatementPreviewScreen extends StatelessWidget {
   }
 
   Future<void> _sharePdf(BuildContext context) async {
-    _showWorking(context, 'جاري تجهيز ملف PDF للمشاركة...');
+    _showWorking(context, 'جارٍ تجهيز الملف…');
     try {
       final bytes = await _downloadPdfBytes();
       final tempDir = await getTemporaryDirectory();
@@ -204,10 +204,10 @@ class StatementPreviewScreen extends StatelessWidget {
   }
 
   Future<void> _savePdf(BuildContext context) async {
-    _showWorking(context, 'جاري تنزيل ملف PDF...');
+    _showWorking(context, 'جارٍ تنزيل الكشف…');
     try {
       final bytes = await _downloadPdfBytes();
-      final savedPath = await FileSaver.instance.saveFile(
+      await FileSaver.instance.saveFile(
         name: _pdfFileName,
         bytes: bytes,
         fileExtension: 'pdf',
@@ -218,7 +218,7 @@ class StatementPreviewScreen extends StatelessWidget {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text('تم تنزيل ملف PDF بنجاح\n$savedPath'),
+            content: Text('تم حفظ الكشف في التنزيلات'),
             backgroundColor: AppColors.success,
           ),
         );
@@ -678,73 +678,251 @@ ${isLocalPending ? 'الحالة: نسخة من بيانات الجهاز' : 'ر
 
   Widget _buildCombinedPreview(BuildContext context) {
     final dateFormat = DateFormat('yyyy/MM/dd');
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(title: const Text('كشف كل العملات')),
-      body: ListView(
-        padding: const EdgeInsets.all(AppSpace.lg),
+    final items = statement.combinedStatements;
+    final from = dateFormat.format(
+      StatementPeriod.firstDayOf(statement.periodFrom),
+    );
+    final to = dateFormat.format(StatementPeriod.lastDayOf(statement.periodTo));
+    Widget metric(String label, String value, {Color? color}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
         children: [
-          Text(
-            customer.localDisplayName,
-            style: AppTypography.titleLarge(color: AppColors.textPrimary),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'من ${dateFormat.format(StatementPeriod.firstDayOf(statement.periodFrom))} إلى ${dateFormat.format(StatementPeriod.lastDayOf(statement.periodTo))}',
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'كل عملة في صفحة مستقلة من ملف PDF، دون جمع أرصدة العملات المختلفة.',
-          ),
-          const SizedBox(height: 16),
-          for (final item in statement.combinedStatements) ...[
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      CurrencyCatalog.forCode(item.currencyCode).name,
-                      style: AppTypography.titleMedium(
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'الرصيد الافتتاحي: ${formatMoneyAmount(item.openingBalance, item.currencyCode)}',
-                    ),
-                    Text(
-                      'الديون: ${formatMoneyAmount(item.totalDebits, item.currencyCode)}',
-                    ),
-                    Text(
-                      'السدادات والخصومات: ${formatMoneyAmount(item.totalCredits, item.currencyCode)}',
-                    ),
-                    Text(
-                      'الرصيد الختامي: ${formatMoneyAmount(item.closingBalance, item.currencyCode)}',
-                    ),
-                    Text(
-                      item.id.startsWith('statement-local-')
-                          ? 'نسخة من بيانات الجهاز'
-                          : 'رمز التحقق: ${item.verificationCode}',
-                    ),
-                  ],
-                ),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: AppTypeSize.caption,
+                color: AppColors.textSecondary,
               ),
             ),
-            const SizedBox(height: 8),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: AppTypeSize.label,
+              fontWeight: FontWeight.w600,
+              color: color ?? AppColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+    return Scaffold(
+      backgroundColor: AppColors.backgroundLight,
+      appBar: AppBar(
+        backgroundColor: AppColors.backgroundLight,
+        elevation: 0,
+        titleSpacing: 0,
+        toolbarHeight: 62,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'كشف كل العملات',
+              style: TextStyle(
+                fontSize: AppTypeSize.body,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              customer.localDisplayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: AppTypeSize.caption,
+                color: AppColors.textSecondary,
+              ),
+            ),
           ],
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: () => _savePdf(context),
-            icon: const Icon(Icons.download_rounded),
-            label: const Text('تنزيل PDF لكل العملات'),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          decoration: const BoxDecoration(
+            color: AppColors.white,
+            border: Border(top: BorderSide(color: AppColors.borderLight)),
           ),
-          OutlinedButton.icon(
-            onPressed: () => _sharePdf(context),
-            icon: const Icon(Icons.share_rounded),
-            label: const Text('مشاركة PDF'),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => _savePdf(context),
+                  icon: const Icon(Icons.file_download_outlined, size: 19),
+                  label: const Text('تنزيل PDF'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _sharePdf(context),
+                  icon: const Icon(Icons.ios_share_rounded, size: 18),
+                  label: const Text('مشاركة'),
+                ),
+              ),
+            ],
           ),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.primaryContainer,
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.date_range_rounded,
+                  size: 20,
+                  color: AppColors.primaryDark,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'من \u2066$from\u2069 إلى \u2066$to\u2069',
+                        style: const TextStyle(
+                          fontSize: AppTypeSize.label,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primaryDark,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${items.length} عملات • كل عملة في صفحة مستقلة',
+                        style: const TextStyle(
+                          fontSize: AppTypeSize.caption,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final item in items) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+              decoration: BoxDecoration(
+                color: AppColors.white,
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusMedium,
+                ),
+                border: Border.all(color: AppColors.borderLight),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryContainer,
+                          borderRadius: BorderRadius.circular(
+                            AppDecorations.radiusPill,
+                          ),
+                        ),
+                        child: Text(
+                          CurrencyCatalog.forCode(item.currencyCode).name,
+                          style: const TextStyle(
+                            fontSize: AppTypeSize.caption,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryDark,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            formatMoneyAmount(
+                              item.closingBalance.abs(),
+                              item.currencyCode,
+                            ),
+                            style: TextStyle(
+                              fontSize: AppTypeSize.action,
+                              fontWeight: FontWeight.w700,
+                              color: item.closingBalance == 0
+                                  ? AppColors.textMuted
+                                  : AppColors.balanceColor(
+                                      item.closingBalance,
+                                    ),
+                            ),
+                          ),
+                          Text(
+                            item.closingBalance == 0
+                                ? 'الرصيد الختامي • خالص'
+                                : item.closingBalance > 0
+                                ? 'الرصيد الختامي • عليه'
+                                : 'الرصيد الختامي • له',
+                            style: const TextStyle(
+                              fontSize: AppTypeSize.caption - 1,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 18, color: AppColors.borderLight),
+                  metric(
+                    'الرصيد الافتتاحي',
+                    formatMoneyAmount(item.openingBalance, item.currencyCode),
+                  ),
+                  metric(
+                    'الديون',
+                    formatMoneyAmount(item.totalDebits, item.currencyCode),
+                    color: AppColors.debtRed,
+                  ),
+                  metric(
+                    'السداد والخصومات',
+                    formatMoneyAmount(item.totalCredits, item.currencyCode),
+                    color: AppColors.paymentGreen,
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(
+                        item.id.startsWith('statement-local-')
+                            ? Icons.phone_android_rounded
+                            : Icons.verified_outlined,
+                        size: 14,
+                        color: AppColors.textMuted,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          item.id.startsWith('statement-local-')
+                              ? 'من بيانات الجهاز'
+                              : 'رمز التحقق: ${item.verificationCode}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: AppTypeSize.caption - 1,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

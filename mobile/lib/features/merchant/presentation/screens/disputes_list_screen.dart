@@ -1,17 +1,28 @@
-import 'package:muthbat/app/theme/app_decorations.dart';
-import 'package:muthbat/core/finance/currency_info.dart';
-import 'package:muthbat/app/theme/app_scale.dart';
-import 'package:flutter/material.dart';
 import 'dart:async';
-import '../../../../core/sync/sync_engine.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../core/finance/currency_info.dart';
+import '../../../../core/sync/sync_engine.dart';
+import '../../../../shared/widgets/account_components.dart';
+import '../../../../shared/widgets/home_components.dart';
+import '../../../../shared/widgets/thread_components.dart';
 import '../../data/models/dispute_model.dart';
 import '../controllers/merchant_controller.dart';
+
+/// Colour and icon for a dispute status, shared by the list and the detail.
+(Color, IconData) merchantDisputeStyle(String status) => switch (status) {
+  'awaiting_merchant' || 'open' => (AppColors.error, Icons.priority_high_rounded),
+  'awaiting_customer' => (AppColors.warning, Icons.hourglass_top_rounded),
+  'accepted' => (AppColors.success, Icons.check_circle_outline_rounded),
+  'partially_accepted' => (AppColors.success, Icons.price_check_rounded),
+  'rejected' => (AppColors.textMuted, Icons.cancel_outlined),
+  _ => (AppColors.textMuted, Icons.info_outline_rounded),
+};
 
 class DisputesListScreen extends ConsumerStatefulWidget {
   const DisputesListScreen({super.key});
@@ -20,23 +31,27 @@ class DisputesListScreen extends ConsumerStatefulWidget {
   ConsumerState<DisputesListScreen> createState() => _DisputesListScreenState();
 }
 
-class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
+class _DisputesListScreenState extends ConsumerState<DisputesListScreen> {
   StreamSubscription<SyncProgress>? _syncSubscription;
+  bool _showResolved = false, _refreshing = false;
 
   Future<void> _refresh() async {
-    await ref.read(merchantControllerProvider.notifier).loadDisputes();
-    await SyncEngine.instance.triggerSync();
-    if (mounted) {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
       await ref.read(merchantControllerProvider.notifier).loadDisputes();
+      await SyncEngine.instance.triggerSync();
+      if (mounted) {
+        await ref.read(merchantControllerProvider.notifier).loadDisputes();
+      }
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
     }
   }
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
     _syncSubscription = SyncEngine.instance.progressStream.listen((progress) {
       if (mounted &&
           (progress.dataChanged ||
@@ -52,365 +67,118 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
   @override
   void dispose() {
     _syncSubscription?.cancel();
-    _tabController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(merchantControllerProvider);
-    final openDisputes = state.disputes.where((d) => d.isOpen).toList();
-    final resolvedDisputes = state.disputes.where((d) => d.isResolved).toList();
+    final open = state.disputes.where((d) => d.isOpen).toList();
+    final resolved = state.disputes.where((d) => d.isResolved).toList();
+    final waiting = open.where((d) => d.status == 'awaiting_merchant').length;
+    final shown = _showResolved ? resolved : open;
 
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         elevation: 0,
-        title: Text(
-          'الاعتراضات والنزاعات',
-          style: AppTypography.titleMedium(),
-        ),
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: AppColors.primary,
-          indicatorWeight: 3,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textMuted,
-          dividerColor: AppColors.borderLight,
-          tabs: [
-            Tab(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text(
-                    'قيد المعالجة',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  if (openDisputes.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.debtRed,
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusControl,
-                        ),
-                      ),
-                      child: Text(
-                        '${openDisputes.length}',
-                        style: const TextStyle(
-                          color: AppColors.white,
-                          fontSize: AppTypeSize.caption,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+        scrolledUnderElevation: 0,
+        backgroundColor: AppColors.backgroundLight,
+        centerTitle: false,
+        titleSpacing: 4,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'الاعتراضات والنزاعات',
+              style: AppTypography.titleMedium(color: AppColors.textPrimary),
             ),
-            Tab(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Text(
-                    'المكتملة',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  if (resolvedDisputes.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.white24,
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusControl,
-                        ),
-                      ),
-                      child: Text(
-                        '${resolvedDisputes.length}',
-                        style: const TextStyle(
-                          color: AppColors.white,
-                          fontSize: AppTypeSize.caption,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+            Text(
+              waiting == 0
+                  ? 'لا اعتراضات تنتظر ردك'
+                  : '$waiting بانتظار ردك',
+              style: AppTypography.caption(
+                color: waiting == 0 ? AppColors.textMuted : AppColors.error,
               ),
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'تحديث',
+            style: pageActionStyle,
+            onPressed: _refreshing ? null : _refresh,
+            icon: _refreshing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh_rounded),
+          ),
+          const SizedBox(width: 12),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
         color: AppColors.primary,
-        child: TabBarView(
-          controller: _tabController,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
-            _buildDisputesList(openDisputes, isOpenTab: true),
-            _buildDisputesList(resolvedDisputes, isOpenTab: false),
+            SegmentedPills<bool>(
+              options: [
+                (false, 'قيد المعالجة (${open.length})'),
+                (true, 'المكتملة (${resolved.length})'),
+              ],
+              selected: _showResolved,
+              onSelected: (value) => setState(() => _showResolved = value),
+            ),
+            const SizedBox(height: 12),
+            if (shown.isEmpty)
+              ThreadEmptyState(
+                icon: _showResolved
+                    ? Icons.inbox_outlined
+                    : Icons.verified_user_outlined,
+                color: _showResolved ? AppColors.textMuted : AppColors.success,
+                title: _showResolved
+                    ? 'لا توجد اعتراضات مكتملة'
+                    : 'لا توجد اعتراضات مفتوحة',
+                message: _showResolved
+                    ? 'تظهر هنا الاعتراضات بعد اتخاذ قرار بشأنها.'
+                    : 'لم يعترض أي عميل على عملياتك حاليًا.',
+              )
+            else
+              for (final item in shown) _row(item, state.currency),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildDisputesList(
-    List<DisputeModel> list, {
-    required bool isOpenTab,
-  }) {
-    final currency = ref.read(merchantControllerProvider).currency;
-    if (list.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpace.section),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(AppSpace.xl),
-                decoration: BoxDecoration(
-                  color: isOpenTab
-                      ? AppColors.successLight
-                      : AppColors.backgroundLight,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  isOpenTab
-                      ? Icons.verified_user_outlined
-                      : Icons.inbox_outlined,
-                  size: 48,
-                  color: isOpenTab
-                      ? AppColors.success
-                      : AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                isOpenTab
-                    ? 'لا توجد اعتراضات مفتوحة'
-                    : 'لا توجد اعتراضات مكتملة',
-                style: AppTypography.titleMedium(color: AppColors.textPrimary),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                isOpenTab
-                    ? 'جميع القيود المالية متفق عليها ولم يتقدم أي عميل باعتراض حالياً.'
-                    : 'سجل النزاعات المعالجة يظهر هنا بمجرد اتخاذ قرار بشأنه.',
-                style: AppTypography.caption(color: AppColors.textSecondary),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      itemCount: list.length,
-      itemBuilder: (context, index) {
-        final item = list[index];
-        final isAwaitingMerchant = item.status == 'awaiting_merchant';
-
-        Color statusColor;
-        switch (item.status) {
-          case 'awaiting_merchant':
-            statusColor = AppColors.debtRed;
-            break;
-          case 'awaiting_customer':
-            statusColor = AppColors.warning;
-            break;
-          case 'accepted':
-            statusColor = AppColors.success;
-            break;
-          case 'partially_accepted':
-            statusColor = AppColors.accentGoldDark;
-            break;
-          case 'rejected':
-            statusColor = AppColors.textSecondary;
-            break;
-          default:
-            statusColor = AppColors.info;
-        }
-
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
-            border: Border.all(
-              color: isAwaitingMerchant
-                  ? AppColors.debtRed.withValues(alpha: 0.3)
-                  : AppColors.borderLight,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primary.withValues(alpha: 0.03),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Material(
-            color: AppColors.transparent,
-            borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
-              onTap: () {
-                Navigator.pushNamed(
-                  context,
-                  AppRoutes.disputeDetail,
-                  arguments: item,
-                );
-              },
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // ترويسة الاعتراض: العميل + الحالة
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 16,
-                                backgroundColor: AppColors.primaryLight
-                                    .withValues(alpha: 0.2),
-                                child: const Icon(
-                                  Icons.person_outline_rounded,
-                                  size: 18,
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  item.customerDisplayName ?? 'عميل',
-                                  style: AppTypography.titleSmall(
-                                    color: AppColors.textPrimary,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: statusColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(
-                              AppDecorations.radiusControl,
-                            ),
-                          ),
-                          child: Text(
-                            item.statusLocalized,
-                            style: TextStyle(
-                              fontSize: AppTypeSize.caption,
-                              fontWeight: FontWeight.w500,
-                              color: statusColor,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-
-                    // سبب الاعتراض
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(AppSpace.md),
-                      decoration: BoxDecoration(
-                        color: AppColors.backgroundLight,
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusControl,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.warning_amber_rounded,
-                                size: 16,
-                                color: AppColors.debtRed,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'السبب: ${item.reasonLocalized}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w500,
-                                  fontSize: AppTypeSize.caption,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (item.description.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              item.description,
-                              style: AppTypography.bodySmall(
-                                color: AppColors.textSecondary,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    // بيانات القيد المالي الأصلي
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        if (item.entryAmount != null)
-                          Text(
-                            'المبلغ المعترض عليه: ${formatMoneyAmount(item.entryAmount!, item.currencyCode ?? currency)}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w500,
-                              fontSize: AppTypeSize.detail,
-                              color: AppColors.primary,
-                            ),
-                          )
-                        else
-                          const SizedBox.shrink(),
-                        if (item.createdAt != null)
-                          Text(
-                            DateFormat(
-                              'yyyy/MM/dd',
-                            ).format(DateTime.parse(item.createdAt!).toLocal()),
-                            style: AppTypography.caption(
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ).animate().fadeIn(duration: 150.ms);
-      },
+  Widget _row(DisputeModel item, String currency) {
+    final (color, icon) = merchantDisputeStyle(item.status);
+    final created = item.createdAt == null
+        ? null
+        : DateTime.tryParse(item.createdAt!);
+    return ThreadListCard(
+      icon: Icons.person_outline_rounded,
+      accent: color,
+      highlight: item.status == 'awaiting_merchant',
+      title: item.customerDisplayName ?? 'عميل',
+      subtitle: item.description.isEmpty
+          ? item.reasonLocalized
+          : '${item.reasonLocalized} • ${item.description}',
+      amount: item.entryAmount == null
+          ? null
+          : formatMoneyAmount(item.entryAmount!, item.currencyCode ?? currency),
+      time: created == null ? null : threadTimeLabel(created),
+      status: StatusPill(item.statusLocalized, color: color, icon: icon),
+      onTap: () => Navigator.pushNamed(
+        context,
+        AppRoutes.disputeDetail,
+        arguments: item,
+      ),
     );
   }
 }

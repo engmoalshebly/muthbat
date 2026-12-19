@@ -329,6 +329,7 @@ class LocalLedgerStore {
     DateTime? occurredAt,
     String? category,
     String? requestId,
+    String? currency,
   }) {
     return _edit((doc) {
       final descriptionIssue = descriptionError(description);
@@ -346,6 +347,9 @@ class LocalLedgerStore {
             description.trim(),
             occurredAt?.toUtc().toIso8601String(),
             category?.trim(),
+            // Added with multi-currency notebooks; absent before, so older
+            // saved requests keep matching.
+            ?currency,
           ]);
           if (existing['request_payload'] != fingerprint) {
             throw StateError('تغيّرت بيانات طلب محفوظ؛ افتح عملية جديدة');
@@ -361,7 +365,11 @@ class LocalLedgerStore {
       if (!{'debt', 'payment', 'discount'}.contains(type)) {
         throw const FormatException('نوع العملية غير صالح');
       }
-      final currency = CurrencyCatalog.forCode(doc['currency'] as String);
+      final code = currency ?? doc['currency'] as String;
+      if (!supportedCurrencies.contains(code)) {
+        throw const FormatException('العملة غير مدعومة');
+      }
+      final currencyInfo = CurrencyCatalog.forCode(code);
       final money = Money.tryParse(normalizeDigits(amount));
       if (money == null ||
           money.minorUnits <= 0 ||
@@ -370,9 +378,11 @@ class LocalLedgerStore {
           'أدخل مبلغًا موجبًا صالحًا ضمن الحد المسموح',
         );
       }
-      if (!money.fitsScale(currency.decimalScale)) {
+      if (!money.fitsScale(currencyInfo.decimalScale)) {
         throw FormatException(
-          'أدخل مبلغًا بحد أقصى ${currency.decimalScale} منازل عشرية لعملة ${currency.code}',
+          currencyInfo.decimalScale == 0
+              ? 'أدخل مبلغًا بدون كسور لعملة ${currencyInfo.name}'
+              : 'أدخل مبلغًا بحد أقصى ${currencyInfo.decimalScale} منازل عشرية لعملة ${currencyInfo.name}',
         );
       }
       final customers = doc['customers'] as List;
@@ -391,9 +401,16 @@ class LocalLedgerStore {
       } else if (!customers.any((c) => c['id'] == id)) {
         throw const FormatException('العميل غير موجود');
       }
-      if (type == 'discount' && money.minorUnits > balance(doc, id)) {
-        throw const FormatException('الخصم لا يتجاوز الدين المستحق');
+      if (type == 'discount' &&
+          money.minorUnits > balance(doc, id, currency: code)) {
+        throw FormatException(
+          'الخصم لا يتجاوز الدين المستحق بعملة ${currencyInfo.name}',
+        );
       }
+      final isDefault = code == doc['currency'];
+      // A second currency makes older app versions refuse the notebook
+      // instead of reading its amounts in the wrong currency.
+      if (!isDefault) doc['version'] = 2;
       (doc['entries'] as List).add({
         'id': _uuid.v4(),
         'request_id': ?requestId,
@@ -406,11 +423,13 @@ class LocalLedgerStore {
             description.trim(),
             occurredAt?.toUtc().toIso8601String(),
             category?.trim(),
+            ?currency,
           ]),
         'created_at': DateTime.now().toUtc().toIso8601String(),
         'customer_id': id,
         'type': type,
         'minor': money.minorUnits,
+        if (!isDefault) 'currency': code,
         'direction': type == 'debt' ? 'debit' : 'credit',
         'description': description.trim().isEmpty
             ? labels[type]!
@@ -443,6 +462,7 @@ class LocalLedgerStore {
       'customer_id': original['customer_id'],
       'type': 'reversal',
       'minor': original['minor'],
+      if (original['currency'] != null) 'currency': original['currency'],
       'direction': original['direction'] == 'debit' ? 'credit' : 'debit',
       'description': reason.trim(),
       'occurred_at': DateTime.now().toUtc().toIso8601String(),
@@ -851,8 +871,42 @@ class LocalLedgerStore {
     return null;
   }
 
-  static Map<String, Map<String, int>> categoryTotals(JsonMap doc) {
-    final entries = doc['entries'] as List;
+  /// The currencies a notebook may record, in display order.
+  static const supportedCurrencies = ['YER', 'SAR', 'USD'];
+
+  /// The currency of [entry]; entries without one use the notebook's.
+  static String entryCurrency(JsonMap doc, Map entry) =>
+      entry['currency'] as String? ?? doc['currency'] as String;
+
+  /// The currencies used by [doc], the notebook's own first.
+  static List<String> currenciesIn(JsonMap doc) {
+    final used = {
+      doc['currency'] as String,
+      for (final e in doc['entries'] as List) entryCurrency(doc, e),
+    };
+    return [
+      doc['currency'] as String,
+      ...supportedCurrencies.where(
+        (c) => c != doc['currency'] && used.contains(c),
+      ),
+    ];
+  }
+
+  /// Whether any entry is in a currency other than the notebook's.
+  static bool isMultiCurrency(JsonMap doc) => (doc['entries'] as List).any(
+    (e) => entryCurrency(doc, e) != doc['currency'],
+  );
+
+  /// Totals per category and type for one currency (the notebook's by
+  /// default); amounts in different currencies are never added together.
+  static Map<String, Map<String, int>> categoryTotals(
+    JsonMap doc, {
+    String? currency,
+  }) {
+    final code = currency ?? doc['currency'] as String;
+    final entries = (doc['entries'] as List)
+        .where((e) => entryCurrency(doc, e) == code)
+        .toList();
     final reversed = entries
         .where((e) => e['reverses'] != null)
         .map((e) => e['reverses'])
@@ -893,16 +947,30 @@ class LocalLedgerStore {
     return text.replaceAll('٫', '.').replaceAll('٬', '');
   }
 
-  static int balance(JsonMap doc, String customerId) => (doc['entries'] as List)
-      .where((e) => e['customer_id'] == customerId)
-      .fold<int>(
-        0,
-        (sum, e) =>
-            sum +
-            (e['direction'] == 'debit'
-                ? e['minor'] as int
-                : -(e['minor'] as int)),
-      );
+  /// A customer's balance in one currency (the notebook's by default).
+  static int balance(JsonMap doc, String customerId, {String? currency}) {
+    final code = currency ?? doc['currency'] as String;
+    return (doc['entries'] as List)
+        .where(
+          (e) =>
+              e['customer_id'] == customerId && entryCurrency(doc, e) == code,
+        )
+        .fold<int>(
+          0,
+          (sum, e) =>
+              sum +
+              (e['direction'] == 'debit'
+                  ? e['minor'] as int
+                  : -(e['minor'] as int)),
+        );
+  }
+
+  /// A customer's non-zero balances, one per currency, in display order.
+  static Map<String, int> balances(JsonMap doc, String customerId) => {
+    for (final code in currenciesIn(doc))
+      if (balance(doc, customerId, currency: code) != 0)
+        code: balance(doc, customerId, currency: code),
+  };
 
   static JsonMap transferSummary(JsonMap doc) {
     final customers = doc['customers'] as List;
@@ -930,14 +998,13 @@ class LocalLedgerStore {
       formatMoneyAmount(Money.fromMinorUnits(minor).toDouble(), currency);
 
   // Historical entries retain their original ten-thousandths in backups and imports.
-  static int legacyPrecisionCount(JsonMap doc) {
-    final scale = CurrencyCatalog.forCode(
-      doc['currency'] as String,
-    ).decimalScale;
-    return (doc['entries'] as List)
-        .where((e) => !Money.fromMinorUnits(e['minor'] as int).fitsScale(scale))
-        .length;
-  }
+  static int legacyPrecisionCount(JsonMap doc) => (doc['entries'] as List)
+      .where(
+        (e) => !Money.fromMinorUnits(e['minor'] as int).fitsScale(
+          CurrencyCatalog.forCode(entryCurrency(doc, e)).decimalScale,
+        ),
+      )
+      .length;
 
   static void validate(JsonMap doc) {
     final uuid = RegExp(
@@ -948,7 +1015,7 @@ class LocalLedgerStore {
         value is String && value.trim().length >= 2 && value.length <= max;
     bool date(dynamic value) =>
         value is String && DateTime.tryParse(value) != null;
-    if (doc['version'] != 1 ||
+    if (!{1, 2}.contains(doc['version']) ||
         !id(doc['id']) ||
         !name(doc['name'], 120) ||
         !{'YER', 'SAR', 'USD'}.contains(doc['currency']) ||
@@ -1003,9 +1070,16 @@ class LocalLedgerStore {
           e['minor'] > maxMinor ||
           !name(e['description'], 500) ||
           !date(e['occurred_at']) ||
+          (e['currency'] != null &&
+              !supportedCurrencies.contains(e['currency'])) ||
           (e['category'] != null && !name(e['category'], 80))) {
         throw const FormatException('بيانات القيود غير صالحة');
       }
+      if (e['currency'] != null && doc['version'] != 2) {
+        throw const FormatException('بيانات القيود غير صالحة');
+      }
+      final code = e['currency'] ?? doc['currency'];
+      final key = '${e['customer_id']}|$code';
       final type = e['type'];
       if (type == 'reversal') {
         final original = entries[e['reverses']];
@@ -1014,6 +1088,7 @@ class LocalLedgerStore {
             !reversed.add(e['reverses']) ||
             original['customer_id'] != e['customer_id'] ||
             original['minor'] != e['minor'] ||
+            original['currency'] != e['currency'] ||
             e['direction'] !=
                 (original['direction'] == 'debit' ? 'credit' : 'debit')) {
           throw const FormatException('مرجع العكس غير صالح');
@@ -1022,7 +1097,7 @@ class LocalLedgerStore {
           e['direction'] != (type == 'debt' ? 'debit' : 'credit')) {
         throw const FormatException('اتجاه القيد غير صالح');
       }
-      final balance = balances[e['customer_id']] ?? 0;
+      final balance = balances[key] ?? 0;
       if (type == 'discount' && e['minor'] > balance) {
         throw const FormatException('الخصم يتجاوز الرصيد');
       }
@@ -1034,7 +1109,7 @@ class LocalLedgerStore {
       if (next.abs() > maxMinor) {
         throw const FormatException('الرصيد يتجاوز الحد المدعوم');
       }
-      balances[e['customer_id']] = next;
+      balances[key] = next;
       entries[e['id']] = e;
     }
   }

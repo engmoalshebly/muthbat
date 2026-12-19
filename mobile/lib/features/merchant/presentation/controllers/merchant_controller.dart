@@ -211,7 +211,21 @@ class MerchantController extends StateNotifier<MerchantDashboardState> {
         msg.contains('ClientException')) {
       return 'تعذر الاتصال بالخادم — تحقق من اتصالك بالإنترنت';
     }
-    return msg.length > 180 ? '${msg.substring(0, 180)}…' : msg;
+    if (msg.contains('TimeoutException')) {
+      return 'استغرق الخادم وقتًا طويلًا — حاول مرة أخرى';
+    }
+    // Our own errors carry Arabic text; anything else (a server or library
+    // message in English) is not shown as is.
+    final text = switch (e) {
+      StateError(:final message) => message,
+      ArgumentError(:final message) => '${message ?? ''}',
+      _ => msg,
+    };
+    if (RegExp(r'[\u0600-\u06FF]').hasMatch(text)) {
+      return text.length > 180 ? '${text.substring(0, 180)}…' : text;
+    }
+    debugPrint('[MerchantController] unmapped error: $msg');
+    return 'تعذر إكمال العملية. حاول مرة أخرى، وإن تكرر تواصل مع الدعم.';
   }
 
   /// تحميل بيانات لوحة تحكم التاجر الفعلي من الكاش المحلي.

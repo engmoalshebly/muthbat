@@ -687,10 +687,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
 
   Future<void> addCustomer() async {
     if (busy || doc == null || doc!['transfer_state'] != 'local') return;
-    final id = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(builder: (_) => LocalCustomerScreen(store: store)),
-    );
+    final id = await LocalCustomerScreen.open(context, store);
     if (!mounted) return;
     await reload();
     if (!mounted || id == null) return;
@@ -861,6 +858,14 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     final summary = LocalLedgerStore.transferSummary(reviewed);
     final legacyCount = LocalLedgerStore.legacyPrecisionCount(reviewed);
     final categoryCount = summary['category_count'] as int;
+    // The server imports a notebook in a single currency; moving entries in
+    // other currencies would record them in the wrong one.
+    if (LocalLedgerStore.isMultiCurrency(reviewed)) {
+      throw StateError(
+        'هذا الدفتر فيه أكثر من عملة، ونقل الدفاتر متعددة العملات للحساب غير متاح بعد. '
+        'بياناتك محفوظة على جهازك ويمكنك مواصلة العمل.',
+      );
+    }
     if (!SupabaseConfig.cloudReady) {
       throw StateError(
         'الاتصال بالحساب غير متاح في هذه النسخة. يمكنك مواصلة العمل محليًا.',
@@ -1085,500 +1090,532 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     final customer = selected == null
         ? null
         : customers.where((c) => c['id'] == selected).firstOrNull;
-    return Scaffold(
-      backgroundColor: LocalPalette.canvas,
-      appBar: AppBar(
-        backgroundColor: AppColors.backgroundLight,
-        foregroundColor: AppColors.textPrimary,
-        toolbarHeight: 20 + MediaQuery.textScalerOf(context).scale(38),
-        centerTitle: false,
-        titleSpacing: 12,
-        automaticallyImplyLeading: false,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        systemOverlayStyle: SystemUiOverlayStyle.dark.copyWith(
-          statusBarColor: AppColors.transparent,
-        ),
-        titleTextStyle: const TextStyle(
-          fontFamily: AppTypography.fontFamily,
-          fontSize: AppTypeSize.title,
-          fontWeight: FontWeight.w700,
-          color: AppColors.textPrimary,
-        ),
-        title: customer == null && tab == 0
-            ? WorkspaceSwitcherButton(
-                currentKind: 'local',
-                name: d?['name'] as String?,
-                notebookId: d?['id'] as String?,
-                store: store,
-                enabled: !busy,
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    customer?['name']?.toString() ??
-                        [
-                          'دفتر الحساب',
-                          'العملاء',
-                          'التقارير',
-                          'إدارة الحساب',
-                        ][tab],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.titleSmall(),
-                  ),
-                  if (customer?['phone'] != null)
+    // The system back button steps back inside the notebook, like the
+    // header's back arrow, before it leaves the app.
+    final insideNotebook = customer != null || tab != 0;
+    return PopScope(
+      canPop: !insideNotebook,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || !insideNotebook) return;
+        setState(() {
+          if (selected != null) {
+            selected = null;
+          } else {
+            tab = 0;
+          }
+        });
+      },
+      child: Scaffold(
+        backgroundColor: LocalPalette.canvas,
+        appBar: AppBar(
+          backgroundColor: AppColors.backgroundLight,
+          foregroundColor: AppColors.textPrimary,
+          toolbarHeight: 20 + MediaQuery.textScalerOf(context).scale(38),
+          centerTitle: false,
+          titleSpacing: 12,
+          automaticallyImplyLeading: false,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          systemOverlayStyle: SystemUiOverlayStyle.dark.copyWith(
+            statusBarColor: AppColors.transparent,
+          ),
+          titleTextStyle: const TextStyle(
+            fontFamily: AppTypography.fontFamily,
+            fontSize: AppTypeSize.title,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+          title: customer == null && tab == 0
+              ? WorkspaceSwitcherButton(
+                  currentKind: 'local',
+                  name: d?['name'] as String?,
+                  notebookId: d?['id'] as String?,
+                  store: store,
+                  enabled: !busy,
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      customer!['phone'].toString(),
-                      textDirection: TextDirection.ltr,
-                      style: AppTypography.caption(),
+                      customer?['name']?.toString() ??
+                          [
+                            'دفتر الحساب',
+                            'العملاء',
+                            'التقارير',
+                            'إدارة الحساب',
+                          ][tab],
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: AppTypography.titleSmall(),
                     ),
-                ],
-              ),
-        leading: customer == null && tab == 0
-            ? null
-            : IconButton(
-                iconSize: 20,
-                onPressed: () => setState(() {
-                  if (selected != null) {
-                    selected = null;
-                  } else {
-                    tab = 0;
-                  }
-                }),
-                tooltip: 'رجوع',
-                icon: const Icon(AppIcons.chevronStart),
-              ),
-        actions: [
-          IconButton(
-            tooltip: 'الإعدادات',
-            iconSize: 19,
-            onPressed: busy ? null : openSettings,
-            icon: const Icon(AppIcons.settings),
-            style: _headerActionStyle,
-          ),
-          if (d != null) const SizedBox(width: 5),
-          if (d != null)
-            IconButton(
-              iconSize: 19,
-              tooltip: 'الحساب',
-              style: _headerActionStyle,
-              onPressed: busy
-                  ? null
-                  : () => setState(() {
+                    if (customer?['phone'] != null)
+                      Text(
+                        customer!['phone'].toString(),
+                        textDirection: TextDirection.ltr,
+                        style: AppTypography.caption(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+          leading: customer == null && tab == 0
+              ? null
+              : IconButton(
+                  iconSize: 20,
+                  onPressed: () => setState(() {
+                    if (selected != null) {
                       selected = null;
-                      tab = 3;
-                    }),
-              icon: const Icon(AppIcons.profile),
+                    } else {
+                      tab = 0;
+                    }
+                  }),
+                  tooltip: 'رجوع',
+                  icon: const Icon(AppIcons.chevronStart),
+                ),
+          actions: [
+            IconButton(
+              tooltip: 'الإعدادات',
+              iconSize: 19,
+              onPressed: busy ? null : openSettings,
+              icon: const Icon(AppIcons.settings),
+              style: _headerActionStyle,
             ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : error != null
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(error!),
-                  TextButton(
-                    onPressed: reload,
-                    child: const Text('إعادة المحاولة'),
-                  ),
-                ],
+            if (d != null) const SizedBox(width: 5),
+            if (d != null)
+              IconButton(
+                iconSize: 19,
+                tooltip: 'الحساب',
+                style: _headerActionStyle,
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        selected = null;
+                        tab = 3;
+                      }),
+                icon: const Icon(AppIcons.profile),
               ),
-            )
-          : d == null
-          ? Center(
-              child: SingleChildScrollView(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpace.xxl),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            gradient: LocalPalette.hero,
-                            borderRadius: BorderRadius.circular(
-                              AppDecorations.radiusHero,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.primary.withValues(alpha: .16),
-                                blurRadius: 30,
-                                offset: const Offset(0, 12),
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.menu_book_rounded,
-                            size: 44,
-                            color: LocalPalette.gold,
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        Text(
-                          'دفتر حسابك، جاهز من أول لحظة',
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'سجّل العملاء والديون والدفعات دون حساب ودون إنترنت.',
-                          style: TextStyle(
-                            color: LocalPalette.secondaryText,
-                            fontSize: AppTypeSize.body,
-                            height: 1.6,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 24),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: LocalPalette.teal,
-                            minimumSize: const Size(double.infinity, 46),
-                            shape: RoundedRectangleBorder(
+            const SizedBox(width: 8),
+          ],
+        ),
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : error != null
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(error!),
+                    TextButton(
+                      onPressed: reload,
+                      child: const Text('إعادة المحاولة'),
+                    ),
+                  ],
+                ),
+              )
+            : d == null
+            ? Center(
+                child: SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpace.xxl),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(18),
+                            decoration: BoxDecoration(
+                              gradient: LocalPalette.hero,
                               borderRadius: BorderRadius.circular(
-                                AppDecorations.radiusMedium,
+                                AppDecorations.radiusHero,
                               ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.primary.withValues(
+                                    alpha: .16,
+                                  ),
+                                  blurRadius: 30,
+                                  offset: const Offset(0, 12),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.menu_book_rounded,
+                              size: 44,
+                              color: LocalPalette.gold,
                             ),
                           ),
-                          onPressed: busy ? null : setup,
-                          child: const Text('ابدأ دفتر حساب'),
-                        ),
-                        TextButton(
-                          onPressed: busy || !SupabaseConfig.cloudReady
-                              ? null
-                              : () => Navigator.pushNamed(
-                                  context,
-                                  AppRoutes.login,
+                          const SizedBox(height: 24),
+                          Text(
+                            'دفتر حسابك، جاهز من أول لحظة',
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w700,
                                 ),
-                          child: const Text('لدي حساب'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: busy ? null : openSettings,
-                          icon: const Icon(Icons.settings_outlined, size: 18),
-                          label: const Text('الإعدادات'),
-                        ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'عند حذف التطبيق، اختر «الاحتفاظ ببيانات التطبيق» إذا ظهر الخيار. الاحتفاظ يعتمد على نظام الهاتف، وإعادة التثبيت تحتاج نسخة بالتوقيع نفسه. صدّر نسخة احتياطية خارج التطبيق لضمان إمكانية استعادة دفترك إذا حُذفت البيانات أو مفاتيح التشفير.',
-                          style: TextStyle(
-                            color: LocalPalette.secondaryText,
-                            fontSize: AppTypeSize.detail,
-                            height: 1.6,
+                            textAlign: TextAlign.center,
                           ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          const Text(
+                            'سجّل العملاء والديون والدفعات دون حساب ودون إنترنت.',
+                            style: TextStyle(
+                              color: LocalPalette.secondaryText,
+                              fontSize: AppTypeSize.body,
+                              height: 1.6,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 24),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: LocalPalette.teal,
+                              minimumSize: const Size(double.infinity, 46),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppDecorations.radiusMedium,
+                                ),
+                              ),
+                            ),
+                            onPressed: busy ? null : setup,
+                            child: const Text('ابدأ دفتر حساب'),
+                          ),
+                          TextButton(
+                            onPressed: busy || !SupabaseConfig.cloudReady
+                                ? null
+                                : () => Navigator.pushNamed(
+                                    context,
+                                    AppRoutes.login,
+                                  ),
+                            child: const Text('لدي حساب'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: busy ? null : openSettings,
+                            icon: const Icon(Icons.settings_outlined, size: 18),
+                            label: const Text('الإعدادات'),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'عند حذف التطبيق، اختر «الاحتفاظ ببيانات التطبيق» إذا ظهر الخيار. الاحتفاظ يعتمد على نظام الهاتف، وإعادة التثبيت تحتاج نسخة بالتوقيع نفسه. صدّر نسخة احتياطية خارج التطبيق لضمان إمكانية استعادة دفترك إذا حُذفت البيانات أو مفاتيح التشفير.',
+                            style: TextStyle(
+                              color: LocalPalette.secondaryText,
+                              fontSize: AppTypeSize.detail,
+                              height: 1.6,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            )
-          : customer == null && tab == 3
-          ? accountPanel(d)
-          : customer == null && (tab == 0 || tab == 2)
-          ? ListView.builder(
-              padding: const EdgeInsets.only(bottom: 100),
-              itemCount: 1 + (tab == 0 ? homeEntries.length : 0),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (busy) const LinearProgressIndicator(),
-                      LocalAnalytics(document: d, summaryOnly: tab == 0),
-                      if (tab == 0) ...[
-                        const SizedBox(height: 14),
-                        ServiceGrid(
-                          columns: 4,
-                          items: [
-                            ServiceItem(
-                              label: 'تسجيل دين',
-                              icon: Icons.north_east_rounded,
-                              accent: AppColors.debtRed,
-                              onTap: frozen || busy ? null : () => entry(),
-                            ),
-                            ServiceItem(
-                              label: 'تسجيل دفعة',
-                              icon: Icons.south_west_rounded,
-                              accent: AppColors.paymentGreen,
-                              onTap: frozen || busy
-                                  ? null
-                                  : () => entry(initialType: 'payment'),
-                            ),
-                            ServiceItem(
-                              label: 'العملاء',
-                              icon: AppIcons.customers,
-                              accent: AppColors.primary,
-                              onTap: () => setState(() => tab = 1),
-                            ),
-                            ServiceItem(
-                              label: 'التقارير',
-                              icon: AppIcons.reports,
-                              accent: AppColors.secondary,
-                              onTap: () => setState(() => tab = 2),
-                            ),
-                          ],
+              )
+            : customer == null && tab == 3
+            ? accountPanel(d)
+            : customer == null && (tab == 0 || tab == 2)
+            ? ListView.builder(
+                // Home and reports each start at the top.
+                key: ValueKey('local-tab-$tab'),
+                padding: const EdgeInsets.only(bottom: 100),
+                itemCount: 1 + (tab == 0 ? homeEntries.length : 0),
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (busy) const LinearProgressIndicator(),
+                        LocalAnalytics(
+                          document: d,
+                          summaryOnly: tab == 0,
+                          onOpenCustomer: (id) => setState(() {
+                            tab = 1;
+                            selected = id;
+                          }),
                         ),
-                        const SizedBox(height: 12),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Material(
-                            color: AppColors.white,
-                            borderRadius: BorderRadius.circular(
-                              AppDecorations.radiusMedium,
-                            ),
-                            child: InkWell(
-                              onTap: () => setState(() => tab = 3),
+                        if (tab == 0) ...[
+                          const SizedBox(height: 14),
+                          ServiceGrid(
+                            columns: 4,
+                            items: [
+                              ServiceItem(
+                                label: 'تسجيل دين',
+                                icon: Icons.north_east_rounded,
+                                accent: AppColors.debtRed,
+                                onTap: frozen || busy ? null : () => entry(),
+                              ),
+                              ServiceItem(
+                                label: 'تسجيل دفعة',
+                                icon: Icons.south_west_rounded,
+                                accent: AppColors.paymentGreen,
+                                onTap: frozen || busy
+                                    ? null
+                                    : () => entry(initialType: 'payment'),
+                              ),
+                              ServiceItem(
+                                label: 'العملاء',
+                                icon: AppIcons.customers,
+                                accent: AppColors.primary,
+                                onTap: () => setState(() => tab = 1),
+                              ),
+                              ServiceItem(
+                                label: 'التقارير',
+                                icon: AppIcons.reports,
+                                accent: AppColors.secondary,
+                                onTap: () => setState(() => tab = 2),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Material(
+                              color: AppColors.white,
                               borderRadius: BorderRadius.circular(
                                 AppDecorations.radiusMedium,
                               ),
-                              child: Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(
-                                    AppDecorations.radiusMedium,
-                                  ),
-                                  border: Border.all(
-                                    color: AppColors.borderLight,
-                                  ),
+                              child: InkWell(
+                                onTap: () => setState(() => tab = 3),
+                                borderRadius: BorderRadius.circular(
+                                  AppDecorations.radiusMedium,
                                 ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 40,
-                                      height: 40,
-                                      decoration: BoxDecoration(
-                                        color: AppColors.primaryContainer,
-                                        borderRadius: BorderRadius.circular(
-                                          AppDecorations.radiusControl,
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(
+                                      AppDecorations.radiusMedium,
+                                    ),
+                                    border: Border.all(
+                                      color: AppColors.borderLight,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.primaryContainer,
+                                          borderRadius: BorderRadius.circular(
+                                            AppDecorations.radiusControl,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          AppIcons.pendingUpload,
+                                          color: AppColors.primaryDark,
+                                          size: 20,
                                         ),
                                       ),
-                                      child: const Icon(
-                                        AppIcons.pendingUpload,
-                                        color: AppColors.primaryDark,
-                                        size: 20,
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              frozen
+                                                  ? 'متابعة حالة نقل الدفتر'
+                                                  : 'انقل دفترك إلى حساب تاجر',
+                                              style:
+                                                  AppTypography.bodyMedium(
+                                                    color:
+                                                        AppColors.textPrimary,
+                                                  ).copyWith(
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'نفس العملاء والعمليات، دون البدء من جديد',
+                                              style: AppTypography.caption(),
+                                            ),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            frozen
-                                                ? 'متابعة حالة نقل الدفتر'
-                                                : 'انقل دفترك إلى حساب تاجر',
-                                            style:
-                                                AppTypography.bodyMedium(
-                                                  color: AppColors.textPrimary,
-                                                ).copyWith(
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            'نفس العملاء والعمليات، دون البدء من جديد',
-                                            style: AppTypography.caption(),
-                                          ),
-                                        ],
+                                      const Icon(
+                                        AppIcons.chevronEnd,
+                                        size: 18,
+                                        color: AppColors.textMuted,
                                       ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          HomeSectionTitle(
+                            'جميع العمليات (${homeEntries.length})',
+                          ),
+                          const SizedBox(height: 8),
+                          if (entries.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 16),
+                              child: EmptyState(
+                                icon: Icons.receipt_long_outlined,
+                                title: 'لا توجد عمليات بعد',
+                                subtitle:
+                                    'سجّل أول دين أو دفعة من الاختصارات أعلاه.',
+                              ),
+                            ),
+                        ],
+                      ],
+                    );
+                  }
+                  final e = homeEntries[index - 1];
+                  final owner = customers
+                      .where((c) => c['id'] == e['customer_id'])
+                      .firstOrNull;
+                  final type = e['type'].toString();
+                  final color = AppColors.transactionColor(type);
+                  final debit = e['direction'] == 'debit';
+                  final note = e['description']?.toString().trim() ?? '';
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Material(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusMedium,
+                      ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusMedium,
+                        ),
+                        onTap: () =>
+                            setState(() => selected = e['customer_id']),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusMedium,
+                            ),
+                            border: Border.all(color: AppColors.borderLight),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: color.withValues(alpha: .10),
+                                  borderRadius: BorderRadius.circular(
+                                    AppDecorations.radiusControl,
+                                  ),
+                                ),
+                                child: Icon(
+                                  type == 'discount'
+                                      ? AppIcons.discount
+                                      : debit
+                                      ? Icons.north_east_rounded
+                                      : Icons.south_west_rounded,
+                                  color: color,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      owner?['name']?.toString() ?? 'عميل',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.bodyMedium(
+                                        color: AppColors.textPrimary,
+                                      ).copyWith(fontWeight: FontWeight.w500),
                                     ),
-                                    const Icon(
-                                      AppIcons.chevronEnd,
-                                      size: 18,
-                                      color: AppColors.textMuted,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      [
+                                        LocalLedgerStore.labels[type] ?? type,
+                                        if (note.isNotEmpty) note,
+                                        LocalLedgerStore.localDate(
+                                          e['occurred_at'],
+                                        ).replaceAll('-', '/'),
+                                      ].join(' • '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.caption(),
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        HomeSectionTitle(
-                          'جميع العمليات (${homeEntries.length})',
-                        ),
-                        const SizedBox(height: 8),
-                        if (entries.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 16),
-                            child: EmptyState(
-                              icon: Icons.receipt_long_outlined,
-                              title: 'لا توجد عمليات بعد',
-                              subtitle:
-                                  'سجّل أول دين أو دفعة من الاختصارات أعلاه.',
-                            ),
-                          ),
-                      ],
-                    ],
-                  );
-                }
-                final e = homeEntries[index - 1];
-                final owner = customers
-                    .where((c) => c['id'] == e['customer_id'])
-                    .firstOrNull;
-                final type = e['type'].toString();
-                final color = AppColors.transactionColor(type);
-                final debit = e['direction'] == 'debit';
-                final note = e['description']?.toString().trim() ?? '';
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Material(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusMedium,
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusMedium,
-                      ),
-                      onTap: () => setState(() => selected = e['customer_id']),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(
-                            AppDecorations.radiusMedium,
-                          ),
-                          border: Border.all(color: AppColors.borderLight),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: color.withValues(alpha: .10),
-                                borderRadius: BorderRadius.circular(
-                                  AppDecorations.radiusControl,
-                                ),
+                              const SizedBox(width: 8),
+                              Text(
+                                // The sign stays with the number in right-to-left text.
+                                '\u2066${debit ? '+' : '-'}${formatAmountNumber(Money.fromMinorUnits(e['minor'] as int).toDouble(), LocalLedgerStore.entryCurrency(d, e))}\u2069 '
+                                '${CurrencyCatalog.forCode(LocalLedgerStore.entryCurrency(d, e)).symbol}',
+                                style: AppTypography.bodyMedium(
+                                  color: color,
+                                ).copyWith(fontWeight: FontWeight.w700),
                               ),
-                              child: Icon(
-                                type == 'discount'
-                                    ? AppIcons.discount
-                                    : debit
-                                    ? Icons.north_east_rounded
-                                    : Icons.south_west_rounded,
-                                color: color,
-                                size: 20,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    owner?['name']?.toString() ?? 'عميل',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.bodyMedium(
-                                      color: AppColors.textPrimary,
-                                    ).copyWith(fontWeight: FontWeight.w500),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    [
-                                      LocalLedgerStore.labels[type] ?? type,
-                                      if (note.isNotEmpty) note,
-                                      LocalLedgerStore.localDate(
-                                        e['occurred_at'],
-                                      ).replaceAll('-', '/'),
-                                    ].join(' • '),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.caption(),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              // The sign stays with the number in right-to-left text.
-                              '\u2066${debit ? '+' : '-'}${formatAmountNumber(Money.fromMinorUnits(e['minor'] as int).toDouble(), d['currency'] as String)}\u2069 '
-                              '${CurrencyCatalog.forCode(d['currency'] as String).symbol}',
-                              style: AppTypography.bodyMedium(
-                                color: color,
-                              ).copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                );
-              },
-            )
-          : LocalDirectory(
-              key: ValueKey(selected ?? 'directory'),
-              document: d,
-              customerId: selected,
-              busy: busy,
-              onOpen: (id) => setState(() => selected = id),
-              onReverse: reverse,
-              onPdf: () async {
-                if (busy) return;
-                setState(() => busy = true);
-                try {
-                  final bytes = await localLedgerPdf(
-                    d,
-                    JsonMap.from(customer!),
                   );
-                  if (!context.mounted) return;
-                  await Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => LocalPdfPreview(
-                        bytes: bytes,
-                        filename: 'statement-${customer['id']}',
-                      ),
-                    ),
-                  );
-                } catch (error, stack) {
-                  debugPrint('PDF generation failed: $error\n$stack');
-                  if (context.mounted) {
-                    TopNotice.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('تعذر إنشاء تقرير PDF. حاول مجددًا.'),
+                },
+              )
+            : LocalDirectory(
+                key: ValueKey(selected ?? 'directory'),
+                document: d,
+                customerId: selected,
+                busy: busy,
+                onOpen: (id) => setState(() => selected = id),
+                onReverse: reverse,
+                onEntry: frozen
+                    ? null
+                    : (id, type) => entry(customerId: id, initialType: type),
+                onAddCustomer: frozen ? null : addCustomer,
+                onPdf: () async {
+                  if (busy) return;
+                  setState(() => busy = true);
+                  try {
+                    final bytes = await localLedgerPdf(
+                      d,
+                      JsonMap.from(customer!),
+                    );
+                    if (!context.mounted) return;
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LocalPdfPreview(
+                          bytes: bytes,
+                          filename: 'statement-${customer['id']}',
+                        ),
                       ),
                     );
+                  } catch (error, stack) {
+                    debugPrint('PDF generation failed: $error\n$stack');
+                    if (context.mounted) {
+                      TopNotice.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('تعذر إنشاء تقرير PDF. حاول مجددًا.'),
+                        ),
+                      );
+                    }
+                  } finally {
+                    if (mounted) setState(() => busy = false);
                   }
-                } finally {
-                  if (mounted) setState(() => busy = false);
-                }
-              },
-            ),
-      floatingActionButton:
-          d == null || frozen || (customer == null && (tab == 0 || tab > 1))
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: busy
-                  ? null
-                  : customer == null && tab == 1
-                  ? addCustomer
-                  : () => entry(customerId: selected),
-              icon: const Icon(Icons.add),
-              label: Text(
-                customer == null && tab == 1 ? 'إضافة عميل' : 'دين / دفعة',
+                },
               ),
-            ),
+        floatingActionButton: d == null || frozen || customer == null
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: busy
+                    ? null
+                    : customer == null && tab == 1
+                    ? addCustomer
+                    : () => entry(customerId: selected),
+                icon: const Icon(Icons.add),
+                label: Text(
+                  customer == null && tab == 1 ? 'إضافة عميل' : 'دين / دفعة',
+                ),
+              ),
+      ),
     );
   }
 }

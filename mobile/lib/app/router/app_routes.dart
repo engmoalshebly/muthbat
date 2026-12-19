@@ -10,6 +10,7 @@ import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/otp_verification_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/auth/presentation/screens/reset_password_screen.dart';
+import '../../features/auth/presentation/screens/change_password_screen.dart';
 import '../../features/customer/presentation/screens/customer_home_screen.dart';
 import '../../features/merchant/data/models/business_customer_model.dart';
 import '../../features/merchant/data/models/dispute_model.dart';
@@ -53,6 +54,7 @@ class AppRoutes {
   static const String currencySettings = '/currency-settings';
   static const String businessProfileEdit = '/business-profile-edit';
   static const String resetPassword = '/reset-password';
+  static const String changePassword = '/change-password';
   static const String appLockSettings = '/app-lock-settings';
   static const String rejectedOperations = '/rejected-operations';
   static const String daraiChat = '/darai-chat';
@@ -232,6 +234,11 @@ class AppRoutes {
       case resetPassword:
         return _guardedRoute(
           builder: (_) => const ResetPasswordScreen(),
+          settings: settings,
+        );
+      case changePassword:
+        return _guardedRoute(
+          builder: (_) => const ChangePasswordScreen(),
           settings: settings,
         );
       case automationSettings:

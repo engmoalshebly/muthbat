@@ -110,6 +110,8 @@ void main() {
                 'name': 'Changes-only shop',
                 'business_type': 'grocery',
                 'currency_code': 'YER',
+                'address': 'شارع الزبيري',
+                'timezone': 'Asia/Riyadh',
                 'created_at': '2026-01-01T00:00:00Z',
               },
             },
@@ -191,6 +193,17 @@ void main() {
     expect(snapshotRequests.last['p_changes_only'], isTrue);
     // The unchanged balance was left out and must not be read as zero.
     expect(await balances(), {one: 125, two: 40});
+  });
+
+  test('a pull keeps the store address and timezone', () async {
+    expect(await engine.triggerSync(), isTrue);
+    final store = (await (await AppDatabase.instance.database).query(
+      'local_businesses',
+    )).single;
+    // Left out, they were wiped locally and the next profile save pushed the
+    // blank address and the default timezone back to the server.
+    expect(store['address'], 'شارع الزبيري');
+    expect(store['timezone'], 'Asia/Riyadh');
   });
 
   test('a complete snapshot is requested again after 24 hours', () async {

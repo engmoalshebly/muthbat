@@ -2,6 +2,7 @@ import { optionsResponse } from "../_shared/cors.ts";
 import { requireWorkerSecret } from "../_shared/auth.ts";
 import { errorResponse, json, requirePost } from "../_shared/http.ts";
 import { serviceClient } from "../_shared/supabase.ts";
+import { renderTemplate } from "../_shared/automation-template.ts";
 
 type AutomationRule = {
   id: string;
@@ -28,18 +29,6 @@ type AutomationSettings = {
   send_until_local_time: string;
   allow_push: boolean;
 };
-
-function renderTemplate(
-  template: string,
-  variables: Record<string, string | number>,
-): string {
-  let result = template;
-  for (const [key, value] of Object.entries(variables)) {
-    const regex = new RegExp(`\\{${key}\\}`, "g");
-    result = result.replace(regex, String(value));
-  }
-  return result;
-}
 
 function isWithinSendingWindow(
   settings: AutomationSettings | null,
@@ -165,11 +154,15 @@ Deno.serve(async (request) => {
       // Fetch business and settings
       const { data: business } = await admin
         .from("businesses")
-        .select("id,name,currency_code,timezone,owner_user_id")
+        .select("id,name,currency_code,timezone,owner_user_id,status")
         .eq("id", rule.business_id)
-        .single() as { data: BusinessInfo | null };
+        .single() as { data: (BusinessInfo & { status?: string }) | null };
 
-      if (!business) continue;
+      // A closed or suspended store sends nothing.
+      if (!business || (business.status && business.status !== "active")) {
+        runsSkipped++;
+        continue;
+      }
 
       const { data: settings } = await admin
         .from("business_automation_settings")
@@ -193,7 +186,17 @@ Deno.serve(async (request) => {
         targetDateStr = shiftDateStr(todayDate, -rule.offset_days);
       }
 
-      if (["before_due", "on_due", "after_due"].includes(rule.trigger_type)) {
+      const customerFacing = ["before_due", "on_due", "after_due"].includes(
+        rule.trigger_type,
+      );
+      // «تفعيل التذكير التلقائي» is the merchant's switch for every customer
+      // reminder, not only the phone alert: off means nothing is sent.
+      if (customerFacing && settings && settings.allow_push === false) {
+        runsSkipped++;
+        continue;
+      }
+
+      if (customerFacing) {
         // Query candidate debt entries with matching due_date and positive balance
         const { data: candidateDebts, error: debtError } = await admin
           .from("ledger_entries")
@@ -229,6 +232,17 @@ Deno.serve(async (request) => {
         for (const entry of candidateDebts ?? []) {
           const runKey = `${rule.id}:${entry.id}:${todayDate}`;
 
+          // Reminders reach customers inside the app; a customer who has not
+          // linked an account has no way to receive one, so none is recorded.
+          const linked = entry.business_customers as unknown as {
+            link_status?: string;
+            customers?: { user_id?: string | null } | null;
+          } | null;
+          if (linked?.link_status !== "linked" || !linked.customers?.user_id) {
+            runsSkipped++;
+            continue;
+          }
+
           // Check if already processed
           const { data: existingRun } = await admin
             .from("automation_runs")
@@ -241,15 +255,17 @@ Deno.serve(async (request) => {
             continue;
           }
 
-          // Check current customer balance to ensure debt is still unpaid
-          const { data: balanceRow } = await admin
-            .from("business_customer_balances")
-            .select("current_balance")
-            .eq("business_customer_id", entry.business_customer_id)
-            .eq("currency_code", entry.currency_code)
-            .maybeSingle();
-
-          if (!balanceRow || Number(balanceRow.current_balance) <= 0) {
+          // What is still unpaid of this debt (payments settle the oldest
+          // debts first; reversed or disputed debts count as nothing). The
+          // customer's total balance alone would remind a repaid debt.
+          const { data: outstandingValue, error: outstandingError } = await admin
+            .rpc("service_debt_outstanding", { p_entry_id: entry.id });
+          if (outstandingError) {
+            errors.push(`Outstanding check failed for ${entry.id}: ${outstandingError.message}`);
+            continue;
+          }
+          const outstanding = Number(outstandingValue ?? 0);
+          if (!(outstanding > 0)) {
             runsSkipped++;
             continue;
           }
@@ -288,7 +304,7 @@ Deno.serve(async (request) => {
 
             const messageBody = renderTemplate(rule.message_template, {
               customer_name: customerName,
-              amount: entry.amount,
+              amount: outstanding,
               currency: entry.currency_code,
               due_date: entry.due_date ?? todayDate,
               business_name: business.name,

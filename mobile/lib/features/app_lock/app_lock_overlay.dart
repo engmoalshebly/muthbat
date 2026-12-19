@@ -54,9 +54,13 @@ class _AppLockOverlayState extends State<AppLockOverlay>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // `inactive` alone is a system sheet over the app (the fingerprint or
+    // Face ID prompt, the notification shade), not leaving it: counting it
+    // locked the app again right after a biometric unlock. While locked,
+    // the unlock prompt's own lifecycle changes are not counted either.
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      _pausedAt ??= DateTime.now();
+        state == AppLifecycleState.hidden) {
+      if (!_locked) _pausedAt ??= DateTime.now();
     } else if (state == AppLifecycleState.resumed) {
       _handleResume();
     }
@@ -90,7 +94,10 @@ class _AppLockOverlayState extends State<AppLockOverlay>
               child: Navigator(
                 onGenerateRoute: (_) => MaterialPageRoute<void>(
                   builder: (_) => AppLockScreen(
-                    onUnlocked: () => setState(() => _locked = false),
+                    onUnlocked: () => setState(() {
+                      _locked = false;
+                      _pausedAt = null;
+                    }),
                   ),
                 ),
               ),

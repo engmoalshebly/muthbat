@@ -43,6 +43,21 @@ class UserAvatarService {
     return '${userId}_$hash.$ext';
   }
 
+  /// Removes every cached avatar image of [userId] from this device.
+  static Future<void> clearCachedFiles(String userId) async {
+    try {
+      final dir = await _cacheDir();
+      await for (final entity in dir.list()) {
+        if (entity is File &&
+            p.basename(entity.path).startsWith('${userId}_')) {
+          await entity.delete();
+        }
+      }
+    } catch (_) {
+      // A leftover cache file is retried on the next deletion of this id.
+    }
+  }
+
   static Future<File?> cachedFile(String userId, String? avatarPath) async {
     if (avatarPath == null || avatarPath.trim().isEmpty) return null;
     try {
@@ -116,6 +131,26 @@ class UserAvatarService {
       final dir = await _cacheDir();
       final file = File(p.join(dir.path, _safeKey(userId, path)));
       await file.writeAsBytes(bytes, flush: true);
+    } catch (_) {}
+
+    // The earlier photos are no longer shown anywhere: remove them from
+    // storage and from this device. Best effort, the new photo is saved.
+    try {
+      final bucket = client.storage.from('avatars');
+      final files = await bucket.list(path: userId);
+      final stale = [
+        for (final f in files)
+          if ('$userId/${f.name}' != path) '$userId/${f.name}',
+      ];
+      if (stale.isNotEmpty) await bucket.remove(stale);
+      final dir = await _cacheDir();
+      final keep = _safeKey(userId, path);
+      await for (final entity in dir.list()) {
+        final name = p.basename(entity.path);
+        if (entity is File && name.startsWith('${userId}_') && name != keep) {
+          await entity.delete();
+        }
+      }
     } catch (_) {}
 
     return path;

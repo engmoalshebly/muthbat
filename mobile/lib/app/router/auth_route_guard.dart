@@ -81,6 +81,7 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
     AppRoutes.customerHome,
     AppRoutes.daraiChat,
     AppRoutes.businessSetup,
+    AppRoutes.changePassword,
     '/account-screen',
   };
 

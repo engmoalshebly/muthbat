@@ -261,6 +261,8 @@ void main() {
       tester.view.resetViewInsets();
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'الصحيح 80 ريال');
+      // The send button turns on once there is text to send.
+      await tester.pump();
       await tester.tap(find.byTooltip('إرسال الرسالة'));
       await tester.pumpAndSettle();
       expect(actions.replies, ['الصحيح 80 ريال']);
@@ -292,10 +294,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('وافق التاجر • صُحح المبلغ'), findsOneWidget);
-      expect(
-        find.text('المبلغ قبل التصحيح: \u2066100\u2069 ر.س\nالمبلغ بعد التصحيح: \u206680\u2069 ر.س'),
-        findsOneWidget,
-      );
+      expect(find.text('المبلغ قبل التصحيح'), findsOneWidget);
+      expect(find.text('المبلغ بعد التصحيح'), findsOneWidget);
+      expect(find.text('\u2066100\u2069 ر.س'), findsWidgets);
+      expect(find.text('\u206680\u2069 ر.س'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(find.text('صححنا المبلغ'), findsOneWidget);
       expect(tester.takeException(), isNull);

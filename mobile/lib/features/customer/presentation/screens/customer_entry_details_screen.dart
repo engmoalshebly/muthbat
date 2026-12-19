@@ -32,6 +32,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
       );
     }
     final date = DateTime.tryParse(entry['occurred_at']?.toString() ?? '');
+    final entryType = entry['entry_type']?.toString() ?? '';
     final type =
         const {
           'debt': 'دين',
@@ -39,38 +40,22 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
           'discount': 'خصم',
           'reversal': 'قيد تصحيحي',
           'opening_balance': 'رصيد افتتاحي',
-        }[entry['entry_type']] ??
+        }[entryType] ??
         'عملية';
-    final fields = <String, String>{
-      'البقالة': businessName,
-      'نوع العملية': type,
-      'المبلغ':
-          formatMoneyAmount(num.tryParse('${entry['amount'] ?? 0}') ?? 0, '${entry['currency_code'] ?? ''}'),
-      'الوصف': (entry['description']?.toString().trim().isNotEmpty ?? false)
-          ? entry['description'].toString()
-          : 'لم يُضف وصف لهذه الحركة',
-      'التاريخ': date == null
-          ? 'غير متاح'
-          : formatDateTime(date),
-      'حالة العملية': entry['is_reversed'] == true
-          ? 'تم عكسها بقيد تصحيحي'
-          : 'مسجلة في الحساب',
-      'حالة الاعتراض': switch (entry['dispute_status']) {
-        'open' => 'اعتراض مفتوح',
-        'resolved' => 'تمت معالجة الاعتراض',
-        _ => 'لا يوجد اعتراض مسجل',
-      },
-      if ((entry['dispute_resolution_note'] as String?)?.isNotEmpty == true)
-        'رد التاجر': entry['dispute_resolution_note'] as String,
-      if (entry['dispute_resolved_at'] != null)
-        'تاريخ معالجة الاعتراض': formatDateTime(
-          DateTime.parse(entry['dispute_resolved_at'] as String),
-        ),
-      if (entry['is_reversed'] == true)
-        'حالة القيد': 'تم عكسه بقيد تصحيحي؛ الأصل محفوظ',
-      'مرجع العملية': entry['id']?.toString() ?? 'غير متاح',
-    };
-    final accent = AppColors.transactionColor(entry['entry_type'].toString());
+    final currency = '${entry['currency_code'] ?? 'YER'}';
+    final amount = formatMoneyAmount(
+      num.tryParse('${entry['amount'] ?? 0}') ?? 0,
+      currency,
+    );
+    final description = entry['description']?.toString().trim() ?? '';
+    final reversed = entry['is_reversed'] == true;
+    final dispute = entry['dispute_status']?.toString();
+    final note = entry['dispute_resolution_note']?.toString() ?? '';
+    final resolvedAt = DateTime.tryParse(
+      entry['dispute_resolved_at']?.toString() ?? '',
+    );
+    final accent = AppColors.transactionColor(entryType);
+    final reference = entry['id']?.toString() ?? '';
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
@@ -85,162 +70,182 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              gradient: AppColors.cardGradient,
-              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-            ),
+          _card(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: AppColors.white.withValues(alpha: .16),
-                      child: Icon(
-                        AppIcons.transaction(entry['entry_type'].toString()),
-                        color: AppColors.white,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        type,
-                        style: const TextStyle(
-                          color: AppColors.white,
-                          fontSize: AppTypeSize.body,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: .10),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    AppIcons.transaction(entryType),
+                    color: accent,
+                    size: 24,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  fields['المبلغ'] ?? '',
+                  type,
                   style: const TextStyle(
-                    color: AppColors.white,
-                    fontSize: AppTypeSize.pageTitle,
-                    fontWeight: FontWeight.w700,
+                    fontSize: AppTypeSize.detail,
+                    color: AppColors.textSecondary,
                   ),
                 ),
-                const SizedBox(height: 5),
-                Text(
-                  fields['البقالة'] ?? businessName,
-                  style: const TextStyle(color: AppColors.white70),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-              border: Border.all(color: AppColors.borderLight),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.notes_rounded, size: 18, color: accent),
-                    const SizedBox(width: 7),
-                    const Text(
-                      'وصف الحركة',
-                      style: TextStyle(
-                        fontSize: AppTypeSize.detail,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
+                const SizedBox(height: 4),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    amount,
+                    style: TextStyle(
+                      fontSize: AppTypeSize.pageTitle + 4,
+                      fontWeight: FontWeight.w700,
+                      color: accent,
+                      decoration: reversed ? TextDecoration.lineThrough : null,
                     ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                SelectableText(
-                  fields['الوصف']!,
+                const SizedBox(height: 6),
+                Text(
+                  businessName,
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: AppTypeSize.label,
-                    height: 1.6,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.textPrimary,
                   ),
                 ),
+                if (date != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    formatDateTime(date),
+                    style: const TextStyle(
+                      fontSize: AppTypeSize.caption,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _chip(
+                      reversed ? 'تم عكسها بقيد تصحيحي' : 'مسجلة في الحساب',
+                      reversed ? AppColors.textMuted : AppColors.paymentGreen,
+                      reversed
+                          ? Icons.undo_rounded
+                          : Icons.check_circle_outline_rounded,
+                    ),
+                    if (dispute == 'open')
+                      _chip(
+                        'اعتراض مفتوح',
+                        AppColors.warningStrong,
+                        Icons.flag_outlined,
+                      ),
+                    if (dispute == 'resolved')
+                      _chip(
+                        'تمت معالجة الاعتراض',
+                        AppColors.primary,
+                        Icons.task_alt_rounded,
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-              border: Border.all(color: AppColors.borderLight),
+          _sectionLabel('الوصف'),
+          _card(
+            child: SelectableText(
+              description.isEmpty ? 'لم يُضف وصف لهذه الحركة' : description,
+              style: TextStyle(
+                fontSize: AppTypeSize.label,
+                height: 1.6,
+                color: description.isEmpty
+                    ? AppColors.textMuted
+                    : AppColors.textPrimary,
+              ),
             ),
-            child: Column(
-              children: [
-                for (final field in fields.entries.where(
-                  (f) => ![
-                    'المبلغ',
-                    'البقالة',
-                    'نوع العملية',
-                    'الوصف',
-                  ].contains(f.key),
-                ))
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 100,
-                          child: Text(
-                            field.key,
-                            style: const TextStyle(
-                              fontSize: AppTypeSize.caption,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: SelectableText(
-                            field.value,
-                            textAlign: TextAlign.end,
-                            style: const TextStyle(
-                              fontSize: AppTypeSize.caption,
-                              height: 1.5,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
+          ),
+          if (note.isNotEmpty || resolvedAt != null) ...[
+            const SizedBox(height: 12),
+            _sectionLabel('رد المتجر على الاعتراض'),
+            _card(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (note.isNotEmpty)
+                    SelectableText(
+                      note,
+                      style: const TextStyle(
+                        fontSize: AppTypeSize.label,
+                        height: 1.6,
+                      ),
                     ),
-                  ),
-              ],
+                  if (resolvedAt != null) ...[
+                    if (note.isNotEmpty) const SizedBox(height: 6),
+                    Text(
+                      'عولج في ${formatDateTime(resolvedAt)}',
+                      style: const TextStyle(
+                        fontSize: AppTypeSize.caption,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
+          ],
           LedgerEntryItemsSection(
-            entryId: entry['id']?.toString() ?? '',
-            entryType: entry['entry_type']?.toString() ?? '',
-            currencyCode: (entry['currency_code'] ?? 'YER').toString(),
+            entryId: reference,
+            entryType: entryType,
+            currencyCode: currency,
           ),
-          EntryHistorySection(
-            entryId: entry['id']?.toString() ?? '',
-          ),
+          EntryHistorySection(entryId: reference),
+          const SizedBox(height: 4),
           CustomerDisputeButton(
             entry: entry,
             ownerId: ownerId,
             businessName: businessName,
           ),
+          if (reference.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text(
+                    'مرجع الحركة: ',
+                    style: TextStyle(
+                      fontSize: AppTypeSize.caption,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  Flexible(
+                    child: SelectableText(
+                      reference,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: AppTypeSize.caption - 1,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+            padding: EdgeInsets.fromLTRB(8, 8, 8, 0),
             child: Text(
-              'تُسجل العمليات مباشرة دون قبول أو رفض. يمكنك الاعتراض من تفاصيل العملية؛ الاعتراض لا يغير الرصيد حتى معالجة التاجر له.',
+              'الاعتراض لا يغيّر رصيدك حتى يعالجه المتجر.',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: AppTypeSize.caption,
                 color: AppColors.textMuted,
@@ -251,4 +256,49 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
       ),
     );
   }
+
+  Widget _card({required Widget child, EdgeInsets? padding}) => Container(
+    padding: padding ?? const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+      border: Border.all(color: AppColors.borderLight),
+    ),
+    child: child,
+  );
+
+  Widget _sectionLabel(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: AppTypeSize.caption,
+        fontWeight: FontWeight.w600,
+        color: AppColors.textSecondary,
+      ),
+    ),
+  );
+
+  Widget _chip(String label, Color color, IconData icon) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .10),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusPill),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: AppTypeSize.caption,
+            fontWeight: FontWeight.w500,
+            color: color,
+          ),
+        ),
+      ],
+    ),
+  );
 }

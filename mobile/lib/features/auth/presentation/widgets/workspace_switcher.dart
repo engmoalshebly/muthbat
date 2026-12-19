@@ -18,6 +18,12 @@ class WorkspaceChoice {
     'customer' => Icons.person_outline_rounded,
     _ => Icons.menu_book_outlined,
   };
+  Color get accent => switch (kind) {
+    'merchant' => AppColors.primary,
+    'customer' => AppColors.secondary,
+    _ => AppColors.warningStrong,
+  };
+  bool get cloud => kind != 'local';
   bool matches(String current, String? notebookId) =>
       kind == current && (kind != 'local' || notebook?['id'] == notebookId);
 }
@@ -293,7 +299,7 @@ class _WorkspaceSwitcherSheetState
             maxHeight: MediaQuery.sizeOf(context).height * .85,
           ),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -310,21 +316,64 @@ class _WorkspaceSwitcherSheetState
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
-                const Text(
-                  'تبديل الحساب',
-                  style: TextStyle(
-                    fontSize: AppTypeSize.pageTitle,
-                    fontWeight: FontWeight.w700,
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(
+                        color: AppColors.primaryContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      child: (auth.displayName?.trim().isNotEmpty ?? false)
+                          ? Text(
+                              auth.displayName!.trim().characters.first,
+                              style: const TextStyle(
+                                fontSize: AppTypeSize.body,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryDark,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.swap_horiz_rounded,
+                              color: AppColors.primaryDark,
+                            ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'تبديل الحساب',
+                            style: TextStyle(
+                              fontSize: AppTypeSize.action,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            auth.displayName ?? 'اختر الحساب أو الدفتر',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: AppTypeSize.caption,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                if (_loadingNotebooks)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: LinearProgressIndicator(minHeight: 2),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  auth.displayName ?? 'حساباتك ودفاترك',
-                  style: const TextStyle(color: AppColors.textSecondary),
-                ),
-                const SizedBox(height: 20),
-                if (_loadingNotebooks) const LinearProgressIndicator(),
                 if (choices.isNotEmpty)
                   WorkspaceChoiceList(
                     choices: choices,
@@ -334,15 +383,40 @@ class _WorkspaceSwitcherSheetState
                     onSelect: _select,
                   ),
                 if (_error != null) ...[
-                  Text(_error!, style: const TextStyle(color: AppColors.error)),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.error.withValues(alpha: .06),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
+                    ),
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(
+                        fontSize: AppTypeSize.caption,
+                        color: AppColors.error,
+                      ),
+                    ),
+                  ),
                   if (_notebooks == null && !_loadingNotebooks)
                     TextButton(
                       onPressed: _load,
                       child: const Text('إعادة المحاولة'),
                     ),
                 ],
-                const SizedBox(height: 8),
-                TextButton.icon(
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(46),
+                    side: const BorderSide(color: AppColors.borderLight),
+                    backgroundColor: AppColors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
+                    ),
+                  ),
                   onPressed: _busy
                       ? null
                       : () {
@@ -356,9 +430,9 @@ class _WorkspaceSwitcherSheetState
                         },
                   icon: Icon(
                     auth.hasLocalAccess
-                        ? Icons.dashboard_customize_outlined
+                        ? Icons.tune_rounded
                         : Icons.login_rounded,
-                    size: 19,
+                    size: 18,
                   ),
                   label: Text(
                     auth.hasLocalAccess
@@ -389,54 +463,142 @@ class WorkspaceChoiceList extends StatelessWidget {
     this.busy = false,
     required this.onSelect,
   });
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      for (final choice in choices)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Material(
-            color: choice.matches(currentKind, notebookId)
-                ? AppColors.primaryContainer
-                : AppColors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-              side: BorderSide(
-                color: choice.matches(currentKind, notebookId)
-                    ? AppColors.primary
-                    : AppColors.borderLight,
-              ),
-            ),
-            child: ListTile(
-              key: ValueKey(
-                'workspace-${choice.kind}-${choice.notebook?['id'] ?? ''}',
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 8,
-              ),
-              leading: Icon(choice.icon, color: AppColors.primaryDark),
-              title: Text(
-                choice.title,
-                style: const TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: Text(
-                choice.matches(currentKind, notebookId)
-                    ? '${choice.subtitle} • الحالي'
-                    : choice.subtitle,
-              ),
-              trailing: Icon(
-                choice.matches(currentKind, notebookId)
-                    ? Icons.check_circle_rounded
-                    : Icons.chevron_right_rounded,
-                color: choice.matches(currentKind, notebookId)
-                    ? AppColors.primary
-                    : AppColors.textMuted,
-              ),
-              onTap: busy ? null : () => onSelect(choice),
+  Widget _label(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: AppTypeSize.caption,
+        fontWeight: FontWeight.w600,
+        color: AppColors.textSecondary,
+      ),
+    ),
+  );
+
+  Widget _tile(WorkspaceChoice choice) {
+    final current = choice.matches(currentKind, notebookId);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: current ? AppColors.primaryContainer : AppColors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+          side: BorderSide(
+            color: current ? AppColors.primary : AppColors.borderLight,
+            width: current ? 1.4 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey(
+            'workspace-${choice.kind}-${choice.notebook?['id'] ?? ''}',
+          ),
+          onTap: busy ? null : () => onSelect(choice),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: current
+                        ? AppColors.white
+                        : choice.accent.withValues(alpha: .10),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
+                  ),
+                  child: Icon(choice.icon, color: choice.accent, size: 21),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        choice.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: AppTypeSize.label,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        choice.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: AppTypeSize.caption,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (current)
+                  Container(
+                    padding: const EdgeInsetsDirectional.fromSTEB(6, 3, 8, 3),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusPill,
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.check_circle_rounded,
+                          size: 14,
+                          color: AppColors.white,
+                        ),
+                        SizedBox(width: 4),
+                        Text(
+                          'الحالي',
+                          style: TextStyle(
+                            fontSize: AppTypeSize.caption,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.textMuted,
+                  ),
+              ],
             ),
           ),
         ),
-    ],
-  );
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cloud = choices.where((c) => c.cloud).toList();
+    final local = choices.where((c) => !c.cloud).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (cloud.isNotEmpty) ...[
+          _label('حساباتك'),
+          for (final choice in cloud) _tile(choice),
+        ],
+        if (local.isNotEmpty) ...[
+          if (cloud.isNotEmpty) const SizedBox(height: 6),
+          _label('دفاتر على هذا الجهاز'),
+          for (final choice in local) _tile(choice),
+        ],
+      ],
+    );
+  }
 }

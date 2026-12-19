@@ -307,8 +307,11 @@ class _HeroCard extends StatelessWidget {
                       ).copyWith(fontWeight: FontWeight.w500),
                     ),
                   ),
-                  if (badge != null)
-                    Flexible(
+                  if (badge != null) ...[
+                    const SizedBox(width: 8),
+                    // Pinned to the far edge, inside the corner ring.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 140),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -328,6 +331,7 @@ class _HeroCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                  ],
                 ],
               ),
               Expanded(child: child),
@@ -484,14 +488,24 @@ class _ServiceTile extends StatelessWidget {
 
 /// A section heading with an optional trailing action, used on both homes.
 class HomeSectionTitle extends StatelessWidget {
-  const HomeSectionTitle(this.title, {super.key, this.action});
+  const HomeSectionTitle(
+    this.title, {
+    super.key,
+    this.action,
+    this.inset = true,
+  });
 
   final String title;
   final Widget? action;
 
+  /// The home screens' side margin; false inside an already padded list.
+  final bool inset;
+
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 8, 0),
+    padding: inset
+        ? const EdgeInsetsDirectional.fromSTEB(20, 0, 8, 0)
+        : const EdgeInsetsDirectional.only(start: 4),
     child: Row(
       children: [
         Container(
