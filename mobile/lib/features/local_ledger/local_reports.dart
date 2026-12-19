@@ -1,4 +1,5 @@
 import 'package:muthbat/shared/widgets/account_components.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:math' as math;
@@ -44,6 +45,8 @@ class _LocalReportsState extends State<LocalReports> {
   }
 
   String money(int minor) => LocalLedgerStore.money(minor);
+  String amount(int minor) =>
+      LocalLedgerStore.display(minor, widget.document['currency'].toString());
 
   Widget section(String title, String caption) => Padding(
     padding: const EdgeInsets.only(top: 6, bottom: 10),
@@ -193,7 +196,7 @@ class _LocalReportsState extends State<LocalReports> {
   @override
   Widget build(BuildContext context) {
     final doc = widget.document;
-    final currency = doc['currency'].toString();
+    final currency = CurrencyCatalog.forCode(doc['currency'].toString()).name;
     final entries = List<JsonMap>.from(
       (doc['entries'] as List).map((e) => JsonMap.from(e)),
     );
@@ -503,7 +506,7 @@ class _LocalReportsState extends State<LocalReports> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${money(receivable > 0 ? receivable : credit)} $currency',
+                  amount(receivable > 0 ? receivable : credit),
                   style: const TextStyle(
                     fontSize: AppTypeSize.amount,
                     fontWeight: FontWeight.w700,
@@ -537,7 +540,7 @@ class _LocalReportsState extends State<LocalReports> {
                         ),
                       ),
                       Text(
-                        '${money(credit)} $currency',
+                        amount(credit),
                         style: const TextStyle(
                           color: AppColors.white,
                           fontWeight: FontWeight.w700,
@@ -563,8 +566,7 @@ class _LocalReportsState extends State<LocalReports> {
             '${activity.length} عملية فعالة • ${customers.length} عميل ذوو حركة',
           ),
           ReportMetrics([
-            for (final m in metrics)
-              (m.$1, '${money(m.$2)} $currency', m.$3, m.$4),
+            for (final m in metrics) (m.$1, amount(m.$2), m.$3, m.$4),
           ]),
           const SizedBox(height: 14),
           panel(
@@ -671,7 +673,7 @@ class _LocalReportsState extends State<LocalReports> {
                                 const SizedBox(width: 8),
                                 Flexible(
                                   child: Text(
-                                    '${money(value)} $currency',
+                                    amount(value),
                                     style: const TextStyle(
                                       color: AppColors.debt,
                                       fontWeight: FontWeight.w700,

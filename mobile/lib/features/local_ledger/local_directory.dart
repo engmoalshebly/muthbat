@@ -161,7 +161,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                       child: Text(
                         amount == 0
                             ? '✓ مسدد'
-                            : '${amount > 0 ? 'مديون' : 'له رصيد مقدم'}  ${LocalLedgerStore.money(amount.abs())} $currency',
+                            : '${amount > 0 ? 'مديون' : 'له رصيد مقدم'}  ${LocalLedgerStore.display(amount.abs(), currency)}',
                         style: TextStyle(
                           fontSize: AppTypeSize.label,
                           fontWeight: FontWeight.w500,
@@ -335,7 +335,10 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${LocalLedgerStore.money(balance.abs())} ${d['currency']}',
+                          LocalLedgerStore.display(
+                            balance.abs(),
+                            d['currency'].toString(),
+                          ),
                           style: const TextStyle(
                             fontSize: AppTypeSize.amount,
                             height: 1.2,
@@ -675,7 +678,10 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
                                     Text(
-                                      '${LocalLedgerStore.money(amount.abs())} ${d['currency']}',
+                                      LocalLedgerStore.display(
+                                        amount.abs(),
+                                        d['currency'].toString(),
+                                      ),
                                       textAlign: TextAlign.end,
                                       style: TextStyle(
                                         fontSize: AppTypeSize.action,

@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/shared/widgets/empty_state.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import '../../app/theme/app_icons.dart';
@@ -508,7 +509,9 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                     ),
                     decoration: InputDecoration(
                       labelText: 'المبلغ',
-                      suffixText: widget.document['currency'],
+                      suffixText: CurrencyCatalog.forCode(
+                        widget.document['currency'].toString(),
+                      ).symbol,
                       hintText: '0.00',
                     ),
                   ),

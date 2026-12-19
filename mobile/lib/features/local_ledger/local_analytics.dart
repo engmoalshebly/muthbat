@@ -1,10 +1,9 @@
-import 'package:muthbat/shared/widgets/summary_card.dart';
-import 'package:muthbat/app/theme/app_decorations.dart';
-import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
+
+import '../../core/finance/currency_info.dart';
+import '../../core/finance/money.dart';
+import '../../shared/widgets/home_components.dart';
 import 'local_ledger_store.dart';
-import '../../app/theme/app_icons.dart';
-import '../../app/theme/app_colors.dart';
 import 'local_reports.dart';
 
 class LocalAnalytics extends StatelessWidget {
@@ -34,122 +33,28 @@ class LocalAnalytics extends StatelessWidget {
     final credit = balances.values
         .where((v) => v < 0)
         .fold<int>(0, (a, b) => a - b);
+    double amount(int minor) => Money.fromMinorUnits(minor).toDouble();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SummaryCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceLight,
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusSmall,
-                        ),
-                      ),
-                      child: const Icon(
-                        AppIcons.wallet,
-                        color: AppColors.primary,
-                        size: 16,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'إجمالي المستحق لك',
-                        style: TextStyle(
-                          color: AppColors.textWhite,
-                          fontSize: AppTypeSize.detail,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
+      padding: const EdgeInsets.only(top: 8),
+      child: BalanceHeroCarousel(
+        // The header already names the notebook.
+        title: 'ملخص الدفتر',
+        icon: Icons.menu_book_rounded,
+        pages: [
+          BalanceHeroPage(
+            currencyCode: document['currency'] as String,
+            label: 'إجمالي المستحق لك',
+            amount: amount(receivables),
+            stats: [
+              (
+                'أرصدة للعملاء',
+                formatMoneyAmount(
+                  amount(credit),
+                  document['currency'] as String,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  '${LocalLedgerStore.money(receivables)} ${document['currency']}',
-                  style: const TextStyle(
-                    color: AppColors.textWhite,
-                    fontSize: AppTypeSize.amount,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          AppIcons.customers,
-                          size: 14,
-                          color: AppColors.textWhiteSecondary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '${(document['customers'] as List).length} عميل',
-                          style: const TextStyle(
-                            color: AppColors.textWhiteSecondary,
-                            fontSize: AppTypeSize.caption,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
-                          AppIcons.receipt,
-                          size: 14,
-                          color: AppColors.textWhiteSecondary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '${entries.length} عملية مسجلة',
-                          style: const TextStyle(
-                            color: AppColors.textWhiteSecondary,
-                            fontSize: AppTypeSize.caption,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                if (credit > 0) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceLight,
-                      borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusSmall,
-                      ),
-                    ),
-                    child: Text(
-                      'أرصدة للعملاء: ${LocalLedgerStore.money(credit)} ${document['currency']}',
-                      style: const TextStyle(
-                        color: AppColors.payable,
-                        fontWeight: FontWeight.w500,
-                        fontSize: AppTypeSize.label,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+              ),
+              ('العملاء', '${(document['customers'] as List).length}'),
+            ],
           ),
         ],
       ),

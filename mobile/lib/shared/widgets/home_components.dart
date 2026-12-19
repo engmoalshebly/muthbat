@@ -208,42 +208,38 @@ class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
                   style: AppTypography.caption(color: AppColors.white),
                 )
             else
-              Row(
-                children: [
-                  for (var i = 0; i < page.stats.length; i++) ...[
-                    if (i > 0)
-                      Container(
-                        width: 1,
-                        height: 22,
-                        margin: const EdgeInsets.symmetric(horizontal: 12),
-                        color: AppColors.white.withValues(alpha: .14),
+              // Shrinks as a whole on narrow screens rather than cutting
+              // either label.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < page.stats.length; i++) ...[
+                      if (i > 0)
+                        Container(
+                          width: 1,
+                          height: 22,
+                          margin: const EdgeInsets.symmetric(horizontal: 12),
+                          color: AppColors.white.withValues(alpha: .14),
+                        ),
+                      Text(
+                        page.stats[i].$1,
+                        style: AppTypography.caption(
+                          color: AppColors.textWhiteSecondary,
+                        ),
                       ),
-                    Flexible(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            page.stats[i].$1,
-                            style: AppTypography.caption(
-                              color: AppColors.textWhiteSecondary,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              page.stats[i].$2,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.bodySmall(
-                                color: AppColors.white,
-                              ).copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ],
+                      const SizedBox(width: 6),
+                      Text(
+                        page.stats[i].$2,
+                        maxLines: 1,
+                        style: AppTypography.bodySmall(
+                          color: AppColors.white,
+                        ).copyWith(fontWeight: FontWeight.w700),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
           ],
         ],
@@ -368,7 +364,9 @@ class ServiceItem {
   final String label;
   final IconData icon;
   final Color accent;
-  final VoidCallback onTap;
+
+  /// Null shows the shortcut dimmed and inactive.
+  final VoidCallback? onTap;
   final String? badge;
 }
 
@@ -427,12 +425,18 @@ class _ServiceTile extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: item.accent.withValues(alpha: 0.10),
+                  color: item.onTap == null
+                      ? AppColors.surfaceContainerSoft
+                      : item.accent.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(
                     AppDecorations.radiusControl,
                   ),
                 ),
-                child: Icon(item.icon, color: item.accent, size: 22),
+                child: Icon(
+                  item.icon,
+                  color: item.onTap == null ? AppColors.textMuted : item.accent,
+                  size: 22,
+                ),
               ),
               if (item.badge != null)
                 PositionedDirectional(

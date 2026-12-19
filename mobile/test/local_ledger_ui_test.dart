@@ -56,7 +56,7 @@ void main() {
     await tester.tap(find.text('العملاء').last);
     await tester.pumpAndSettle();
     expect(find.text('أحمد'), findsOneWidget);
-    expect(find.textContaining('50 YER'), findsOneWidget);
+    expect(find.textContaining('\u206650\u2069 ر.ي'), findsOneWidget);
     await tester.tap(find.text('مسددون'));
     await tester.pumpAndSettle();
     expect(find.text('أحمد'), findsNothing);

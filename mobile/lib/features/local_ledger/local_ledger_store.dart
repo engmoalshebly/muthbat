@@ -925,6 +925,10 @@ class LocalLedgerStore {
   static String money(int minor) =>
       Money.fromMinorUnits(minor).toCompactString();
 
+  /// An amount for display, with the currency's symbol: "1,500 ر.ي".
+  static String display(int minor, String currency) =>
+      formatMoneyAmount(Money.fromMinorUnits(minor).toDouble(), currency);
+
   // Historical entries retain their original ten-thousandths in backups and imports.
   static int legacyPrecisionCount(JsonMap doc) {
     final scale = CurrencyCatalog.forCode(

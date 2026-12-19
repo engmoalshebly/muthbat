@@ -1,4 +1,8 @@
 import 'package:muthbat/shared/widgets/account_components.dart';
+import 'package:muthbat/core/finance/money.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
+import 'package:muthbat/shared/widgets/empty_state.dart';
+import 'package:muthbat/shared/widgets/home_components.dart';
 import 'package:muthbat/shared/widgets/legal_support_sheets.dart';
 
 import 'package:muthbat/app/theme/app_decorations.dart';
@@ -58,56 +62,6 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   String search = '';
   String? selected;
   int tab = 0;
-
-  Widget _quickAction(
-    IconData icon,
-    String label,
-    VoidCallback? onTap, {
-    Color tint = AppColors.primary,
-  }) => Material(
-    color: AppColors.surfaceLight,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
-      side: const BorderSide(color: AppColors.borderLight),
-    ),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: onTap == null
-                    ? AppColors.surfaceContainerSoft
-                    : tint.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(
-                  AppDecorations.radiusMedium,
-                ),
-              ),
-              child: Icon(
-                icon,
-                size: 20,
-                color: onTap == null ? AppColors.textMuted : tint,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: AppTypeSize.label,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 
   Future<void> openAccount() async {
     if (!SupabaseConfig.cloudReady) {
@@ -337,7 +291,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                                           notebook['name'].toString(),
                                         ),
                                         subtitle: Text(
-                                          '${(notebook['customers'] as List).length} عميل • ${(notebook['entries'] as List).length} حركة • ${notebook['currency']}',
+                                          '${(notebook['customers'] as List).length} عميل • ${(notebook['entries'] as List).length} حركة • ${CurrencyCatalog.forCode(notebook['currency'].toString()).name}',
                                         ),
                                         trailing: active
                                             ? const Text('الحالي')
@@ -568,7 +522,9 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               ListTile(
                 leading: const Icon(Icons.payments_outlined),
                 title: const Text('العملة الأساسية'),
-                subtitle: Text(d['currency'].toString()),
+                subtitle: Text(
+                  CurrencyCatalog.forCode(d['currency'].toString()).name,
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.people_outline),
@@ -951,9 +907,11 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                   style: AppTypography.bodyMedium(color: AppColors.warning),
                 ),
               Text('التصنيفات: ${summary['category_count']}'),
-              Text('العملة: ${summary['currency']}'),
               Text(
-                'صافي الأرصدة: ${LocalLedgerStore.money(summary['balance_minor'] as int)} ${summary['currency']}',
+                'العملة: ${CurrencyCatalog.forCode(summary['currency'].toString()).name}',
+              ),
+              Text(
+                'صافي الأرصدة: ${LocalLedgerStore.display(summary['balance_minor'] as int, summary['currency'].toString())}',
               ),
               Text(
                 'عملاء عليهم رصيد: ${summary['positive_balance_count']} • أرصدة مقدمة: ${summary['advance_balance_count']}',
@@ -1133,7 +1091,6 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         backgroundColor: AppColors.backgroundLight,
         foregroundColor: AppColors.textPrimary,
         toolbarHeight: 20 + MediaQuery.textScalerOf(context).scale(38),
-        shape: const Border(bottom: BorderSide(color: AppColors.borderLight)),
         centerTitle: false,
         titleSpacing: 12,
         automaticallyImplyLeading: false,
@@ -1217,20 +1174,6 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                       tab = 3;
                     }),
               icon: const Icon(AppIcons.profile),
-            ),
-          if (d != null) const SizedBox(width: 5),
-          if (d != null)
-            IconButton(
-              tooltip: 'التقارير',
-              icon: const Icon(AppIcons.reports),
-              iconSize: 19,
-              style: _headerActionStyle,
-              onPressed: busy
-                  ? null
-                  : () => setState(() {
-                      selected = null;
-                      tab = 2;
-                    }),
             ),
           const SizedBox(width: 8),
         ],
@@ -1359,73 +1302,127 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                       if (busy) const LinearProgressIndicator(),
                       LocalAnalytics(document: d, summaryOnly: tab == 0),
                       if (tab == 0) ...[
-                        Padding(
-                          padding: const EdgeInsets.all(AppSpace.lg),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: _quickAction(
-                                  AppIcons.customers,
-                                  'العملاء',
-                                  () => setState(() => tab = 1),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _quickAction(
-                                  AppIcons.receipt,
-                                  'تسجيل دين',
-                                  frozen || busy ? null : () => entry(),
-                                  tint: AppColors.debt,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _quickAction(
-                                  AppIcons.cash,
-                                  'تسجيل دفعة',
-                                  frozen || busy
-                                      ? null
-                                      : () => entry(initialType: 'payment'),
-                                  tint: AppColors.payment,
-                                ),
-                              ),
-                            ],
-                          ),
+                        const SizedBox(height: 14),
+                        ServiceGrid(
+                          columns: 4,
+                          items: [
+                            ServiceItem(
+                              label: 'تسجيل دين',
+                              icon: Icons.north_east_rounded,
+                              accent: AppColors.debtRed,
+                              onTap: frozen || busy ? null : () => entry(),
+                            ),
+                            ServiceItem(
+                              label: 'تسجيل دفعة',
+                              icon: Icons.south_west_rounded,
+                              accent: AppColors.paymentGreen,
+                              onTap: frozen || busy
+                                  ? null
+                                  : () => entry(initialType: 'payment'),
+                            ),
+                            ServiceItem(
+                              label: 'العملاء',
+                              icon: AppIcons.customers,
+                              accent: AppColors.primary,
+                              onTap: () => setState(() => tab = 1),
+                            ),
+                            ServiceItem(
+                              label: 'التقارير',
+                              icon: AppIcons.reports,
+                              accent: AppColors.secondary,
+                              onTap: () => setState(() => tab = 2),
+                            ),
+                          ],
                         ),
+                        const SizedBox(height: 12),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Card(
-                            child: ListTile(
-                              leading: const Icon(
-                                AppIcons.pendingUpload,
-                                color: LocalPalette.teal,
-                              ),
-                              title: Text(
-                                frozen
-                                    ? 'متابعة حالة نقل الدفتر'
-                                    : 'دفترك جاهز لحساب التاجر',
-                              ),
-                              subtitle: const Text(
-                                'نفس العملاء والعمليات، دون البدء من جديد',
-                              ),
-                              trailing: const Icon(AppIcons.chevronEnd),
+                          child: Material(
+                            color: AppColors.white,
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusMedium,
+                            ),
+                            child: InkWell(
                               onTap: () => setState(() => tab = 3),
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusMedium,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(
+                                    AppDecorations.radiusMedium,
+                                  ),
+                                  border: Border.all(
+                                    color: AppColors.borderLight,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primaryContainer,
+                                        borderRadius: BorderRadius.circular(
+                                          AppDecorations.radiusControl,
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        AppIcons.pendingUpload,
+                                        color: AppColors.primaryDark,
+                                        size: 20,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            frozen
+                                                ? 'متابعة حالة نقل الدفتر'
+                                                : 'انقل دفترك إلى حساب تاجر',
+                                            style:
+                                                AppTypography.bodyMedium(
+                                                  color: AppColors.textPrimary,
+                                                ).copyWith(
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'نفس العملاء والعمليات، دون البدء من جديد',
+                                            style: AppTypography.caption(),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const Icon(
+                                      AppIcons.chevronEnd,
+                                      size: 18,
+                                      color: AppColors.textMuted,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                          child: Text(
-                            'جميع العمليات (${homeEntries.length})',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
+                        const SizedBox(height: 20),
+                        HomeSectionTitle(
+                          'جميع العمليات (${homeEntries.length})',
                         ),
+                        const SizedBox(height: 8),
                         if (entries.isEmpty)
                           const Padding(
-                            padding: EdgeInsets.all(AppSpace.lg),
-                            child: Text(
-                              'سجّل أول دين أو دفعة من الاختصارات أعلاه.',
+                            padding: EdgeInsets.symmetric(horizontal: 16),
+                            child: EmptyState(
+                              icon: Icons.receipt_long_outlined,
+                              title: 'لا توجد عمليات بعد',
+                              subtitle:
+                                  'سجّل أول دين أو دفعة من الاختصارات أعلاه.',
                             ),
                           ),
                       ],
@@ -1436,81 +1433,91 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                 final owner = customers
                     .where((c) => c['id'] == e['customer_id'])
                     .firstOrNull;
+                final type = e['type'].toString();
+                final color = AppColors.transactionColor(type);
+                final debit = e['direction'] == 'debit';
+                final note = e['description']?.toString().trim() ?? '';
                 return Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: Material(
                     color: AppColors.white,
                     borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusControl,
+                      AppDecorations.radiusMedium,
                     ),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusControl,
+                        AppDecorations.radiusMedium,
                       ),
                       onTap: () => setState(() => selected = e['customer_id']),
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpace.lg),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(
+                            AppDecorations.radiusMedium,
+                          ),
+                          border: Border.all(color: AppColors.borderLight),
+                        ),
                         child: Row(
                           children: [
                             Container(
-                              padding: const EdgeInsets.all(AppSpace.md),
+                              width: 40,
+                              height: 40,
                               decoration: BoxDecoration(
-                                color: AppColors.transactionColor(
-                                  e['type'].toString(),
-                                ).withValues(alpha: .10),
+                                color: color.withValues(alpha: .10),
                                 borderRadius: BorderRadius.circular(
-                                  AppDecorations.radiusMedium,
+                                  AppDecorations.radiusControl,
                                 ),
                               ),
                               child: Icon(
-                                e['type'] == 'discount'
+                                type == 'discount'
                                     ? AppIcons.discount
-                                    : e['direction'] == 'debit'
-                                    ? AppIcons.debt
-                                    : AppIcons.receivePayment,
-                                color: AppColors.transactionColor(
-                                  e['type'].toString(),
-                                ),
+                                    : debit
+                                    ? Icons.north_east_rounded
+                                    : Icons.south_west_rounded,
+                                color: color,
                                 size: 20,
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    '${LocalLedgerStore.labels[e['type']]} · ${owner?['name'] ?? 'عميل'}',
-                                    maxLines: 2,
+                                    owner?['name']?.toString() ?? 'عميل',
+                                    maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: AppTypeSize.body,
-                                      fontWeight: FontWeight.w500,
-                                    ),
+                                    style: AppTypography.bodyMedium(
+                                      color: AppColors.textPrimary,
+                                    ).copyWith(fontWeight: FontWeight.w500),
                                   ),
+                                  const SizedBox(height: 2),
                                   Text(
-                                    '${LocalLedgerStore.labels[e['type']]} ? ${LocalLedgerStore.localDate(e['occurred_at'])}',
-                                    style: const TextStyle(
-                                      fontSize: AppTypeSize.detail,
-                                      color: LocalPalette.secondaryText,
-                                    ),
+                                    [
+                                      LocalLedgerStore.labels[type] ?? type,
+                                      if (note.isNotEmpty) note,
+                                      LocalLedgerStore.localDate(
+                                        e['occurred_at'],
+                                      ).replaceAll('-', '/'),
+                                    ].join(' • '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.caption(),
                                   ),
                                 ],
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                '${LocalLedgerStore.money(e['minor'])} ${d['currency']}',
-                                textAlign: TextAlign.end,
-                                style: TextStyle(
-                                  fontSize: AppTypeSize.action,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.transactionColor(
-                                    e['type'].toString(),
-                                  ),
-                                ),
-                              ),
+                            Text(
+                              // The sign stays with the number in right-to-left text.
+                              '\u2066${debit ? '+' : '-'}${formatAmountNumber(Money.fromMinorUnits(e['minor'] as int).toDouble(), d['currency'] as String)}\u2069 '
+                              '${CurrencyCatalog.forCode(d['currency'] as String).symbol}',
+                              style: AppTypography.bodyMedium(
+                                color: color,
+                              ).copyWith(fontWeight: FontWeight.w700),
                             ),
                           ],
                         ),
@@ -1558,7 +1565,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                 }
               },
             ),
-      floatingActionButton: d == null || frozen || (customer == null && tab > 1)
+      floatingActionButton:
+          d == null || frozen || (customer == null && (tab == 0 || tab > 1))
           ? null
           : FloatingActionButton.extended(
               onPressed: busy
