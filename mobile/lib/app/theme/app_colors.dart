@@ -127,6 +127,9 @@ class AppColors {
   /// الديون المتأخرة، الاعتراضات المفتوحة، الأخطاء
   static const Color error = Color(0xFFB63743);
   static const Color errorLight = Color(0xFFFBECEC);
+
+  /// Error text on the dark green entry surfaces (lock screen).
+  static const Color errorOnDark = Color(0xFFFFB4AB);
   static const Color debtRed = error;
 
   // Financial meaning is relative to the person viewing the balance.

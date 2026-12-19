@@ -1,15 +1,9 @@
-import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
-import '../../../../app/theme/app_colors.dart';
-import '../../../../app/theme/app_typography.dart';
-import '../../../../shared/widgets/custom_button.dart';
 import '../controllers/auth_controller.dart';
-import '../widgets/auth_header.dart';
 import '../widgets/auth_message_banner.dart';
-import '../widgets/auth_text_field.dart';
+import '../widgets/compact_auth_layout.dart';
 import '../validators/auth_validators.dart';
 
 /// شاشة تعيين كلمة السر؛ يتحقق الخادم من الرمز ويغير الكلمة في طلب واحد.
@@ -113,194 +107,103 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     final authState = ref.watch(authControllerProvider);
     final isLoading = authState.status == AuthStatus.loading;
 
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        backgroundColor: AppColors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_rounded,
-            color: AppColors.textPrimary,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 1. الترويسة والشعار
-              const AuthHeader(
-                title: 'كلمة سر جديدة',
-                subtitle:
-                    'سيُتحقق من رمز الاسترداد عند حفظ كلمة السر الجديدة. استخدم الرمز الأحدث قبل انتهاء صلاحيته.',
-                showLogo: true,
+    return CompactAuthLayout(
+      title: 'كلمة مرور جديدة',
+      subtitle:
+          'اختر كلمة مرور قوية من 8 أحرف على الأقل. يُتحقق من رمز الاسترداد عند الحفظ، فاستخدم أحدث رمز قبل انتهاء صلاحيته.',
+      icon: Icons.password_rounded,
+      children: [
+        TextField(
+          controller: _passwordController,
+          enabled: !isLoading,
+          obscureText: _obscurePassword,
+          autofillHints: const [AutofillHints.newPassword],
+          textInputAction: TextInputAction.next,
+          onChanged: (_) {
+            if (_passwordError != null) {
+              setState(() => _passwordError = null);
+            }
+          },
+          decoration: compactAuthDecoration(
+            'كلمة المرور الجديدة',
+            error: _passwordError,
+            icon: Icons.lock_outline_rounded,
+            suffix: IconButton(
+              tooltip: 'إظهار أو إخفاء كلمة المرور',
+              icon: Icon(
+                _obscurePassword
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
               ),
-
-              const SizedBox(height: 20),
-
-              // 2. بطاقة كلمة السر الجديدة
-              Container(
-                    padding: const EdgeInsets.all(22),
-                    decoration: BoxDecoration(
-                      color: AppColors.white,
-                      borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusLarge,
-                      ),
-                      border: Border.all(
-                        color: AppColors.borderLight,
-                        width: 1.2,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primary.withValues(alpha: 0.05),
-                          blurRadius: 18,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'كلمة السر الجديدة',
-                          style: AppTypography.titleSmall(
-                            color: AppColors.textPrimary,
-                          ).copyWith(fontWeight: FontWeight.w500),
-                        ),
-                        const SizedBox(height: 10),
-                        AuthTextField(
-                          controller: _passwordController,
-                          hintText: '••••••••',
-                          obscureText: _obscurePassword,
-                          errorText: _passwordError,
-                          prefixWidget: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Icon(
-                              Icons.lock_outline_rounded,
-                              color: AppColors.accentGold.withValues(
-                                alpha: 0.7,
-                              ),
-                              size: 20,
-                            ),
-                          ),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscurePassword
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                              color: AppColors.textMuted,
-                              size: 20,
-                            ),
-                            onPressed: () => setState(
-                              () => _obscurePassword = !_obscurePassword,
-                            ),
-                          ),
-                          onChanged: (_) {
-                            if (_passwordError != null) {
-                              setState(() => _passwordError = null);
-                            }
-                          },
-                        ),
-
-                        const SizedBox(height: 18),
-
-                        Text(
-                          'تأكيد كلمة المرور',
-                          style: AppTypography.titleSmall(
-                            color: AppColors.textPrimary,
-                          ).copyWith(fontWeight: FontWeight.w500),
-                        ),
-                        const SizedBox(height: 10),
-                        AuthTextField(
-                          controller: _confirmPasswordController,
-                          hintText: '••••••••',
-                          obscureText: _obscureConfirmPassword,
-                          errorText: _confirmPasswordError,
-                          prefixWidget: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Icon(
-                              Icons.lock_outline_rounded,
-                              color: AppColors.accentGold.withValues(
-                                alpha: 0.7,
-                              ),
-                              size: 20,
-                            ),
-                          ),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscureConfirmPassword
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                              color: AppColors.textMuted,
-                              size: 20,
-                            ),
-                            onPressed: () => setState(
-                              () => _obscureConfirmPassword =
-                                  !_obscureConfirmPassword,
-                            ),
-                          ),
-                          onChanged: (_) {
-                            if (_confirmPasswordError != null) {
-                              setState(() => _confirmPasswordError = null);
-                            }
-                          },
-                        ),
-
-                        if (authState.errorMessage != null) ...[
-                          const SizedBox(height: 12),
-                          AuthMessageBanner(
-                            message: authState.errorMessage!,
-                            errorCode: authState.errorCode,
-                            actions:
-                                authState.errorCode ==
-                                    AuthErrorCode.recoveryUnavailable
-                                ? [
-                                    AuthBannerAction(
-                                      label: 'إنشاء حساب جديد',
-                                      icon: Icons.person_add_alt_1_rounded,
-                                      onPressed: () {
-                                        ref
-                                            .read(
-                                              authControllerProvider.notifier,
-                                            )
-                                            .clearError();
-                                        Navigator.pushNamedAndRemoveUntil(
-                                          context,
-                                          AppRoutes.register,
-                                          (r) => false,
-                                        );
-                                      },
-                                    ),
-                                  ]
-                                : const [],
-                            onDismiss: () => ref
-                                .read(authControllerProvider.notifier)
-                                .clearError(),
-                          ),
-                        ],
-
-                        const SizedBox(height: 22),
-
-                        CustomButton(
-                          text: 'حفظ كلمة المرور والدخول',
-                          icon: Icons.check_circle_outline_rounded,
-                          isLoading: isLoading,
-                          onPressed: _handleReset,
-                        ),
-                      ],
-                    ),
-                  )
-                  .animate()
-                  .fadeIn(delay: 200.ms, duration: 500.ms)
-                  .slideY(begin: 0.15, end: 0),
-            ],
+              onPressed: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
+            ),
           ),
         ),
-      ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _confirmPasswordController,
+          enabled: !isLoading,
+          obscureText: _obscureConfirmPassword,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) {
+            if (!isLoading) _handleReset();
+          },
+          onChanged: (_) {
+            if (_confirmPasswordError != null) {
+              setState(() => _confirmPasswordError = null);
+            }
+          },
+          decoration: compactAuthDecoration(
+            'تأكيد كلمة المرور',
+            error: _confirmPasswordError,
+            icon: Icons.lock_reset_rounded,
+            suffix: IconButton(
+              tooltip: 'إظهار أو إخفاء تأكيد كلمة المرور',
+              icon: Icon(
+                _obscureConfirmPassword
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+              onPressed: () => setState(
+                () => _obscureConfirmPassword = !_obscureConfirmPassword,
+              ),
+            ),
+          ),
+        ),
+        if (authState.errorMessage != null) ...[
+          const SizedBox(height: 12),
+          AuthMessageBanner(
+            message: authState.errorMessage!,
+            errorCode: authState.errorCode,
+            actions: authState.errorCode == AuthErrorCode.recoveryUnavailable
+                ? [
+                    AuthBannerAction(
+                      label: 'إنشاء حساب جديد',
+                      icon: Icons.person_add_alt_1_rounded,
+                      onPressed: () {
+                        ref.read(authControllerProvider.notifier).clearError();
+                        Navigator.pushNamedAndRemoveUntil(
+                          context,
+                          AppRoutes.register,
+                          (r) => false,
+                        );
+                      },
+                    ),
+                  ]
+                : const [],
+            onDismiss: () =>
+                ref.read(authControllerProvider.notifier).clearError(),
+          ),
+        ],
+        const SizedBox(height: 18),
+        FilledButton(
+          onPressed: isLoading ? null : _handleReset,
+          child: isLoading
+              ? const AuthButtonProgress(label: 'جارٍ الحفظ…')
+              : const Text('حفظ كلمة المرور والدخول'),
+        ),
+      ],
     );
   }
 }

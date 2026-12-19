@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
+import '../../../../app/theme/app_decorations.dart';
+import '../../../../app/theme/app_scale.dart';
+import '../../../../app/theme/app_typography.dart';
 
 const entryBlue = AppColors.primary;
 const entryInk = AppColors.textPrimary;
@@ -21,8 +24,21 @@ class EntryVisualTheme extends StatelessWidget {
           displayColor: entryInk,
         ),
         filledButtonTheme: FilledButtonThemeData(
-          style: base.filledButtonTheme.style?.copyWith(
-            minimumSize: const WidgetStatePropertyAll(Size.fromHeight(46)),
+          style: (base.filledButtonTheme.style ?? const ButtonStyle()).copyWith(
+            minimumSize: const WidgetStatePropertyAll(Size.fromHeight(52)),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusMedium,
+                ),
+              ),
+            ),
+            textStyle: WidgetStatePropertyAll(
+              AppTypography.bodyLarge().copyWith(
+                fontSize: AppTypeSize.action,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
         ),
         segmentedButtonTheme: SegmentedButtonThemeData(

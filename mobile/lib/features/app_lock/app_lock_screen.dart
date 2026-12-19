@@ -7,7 +7,7 @@ import '../../core/security/biometric_auth.dart';
 import '../../core/config/supabase_config.dart';
 import '../auth/data/account_password_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../auth/presentation/widgets/pin_code_fields.dart';
+import '../auth/presentation/widgets/compact_auth_layout.dart';
 import '../../core/security/device_wipe.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -37,7 +37,8 @@ class AppLockScreen extends StatefulWidget {
 }
 
 class _AppLockScreenState extends State<AppLockScreen> {
-  final _pinKey = GlobalKey<PinCodeFieldsState>();
+  static const _pinLength = 6;
+  String _pin = '';
   String? _error;
   bool _checking = false;
   bool _showBiometricButton = false;
@@ -95,8 +96,39 @@ class _AppLockScreenState extends State<AppLockScreen> {
     setState(() {
       _checking = false;
       _error = message;
+      _pin = '';
     });
-    _pinKey.currentState?.clear();
+  }
+
+  void _press(String digit) {
+    if (_checking || _pin.length >= _pinLength) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _pin += digit;
+      _error = null;
+    });
+    if (_pin.length == _pinLength) _submitPin(_pin);
+  }
+
+  void _backspace() {
+    if (_checking || _pin.isEmpty) return;
+    HapticFeedback.selectionClick();
+    setState(() => _pin = _pin.substring(0, _pin.length - 1));
+  }
+
+  /// A hardware keyboard (or the emulator's) types into the pad too.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final character = event.character;
+    if (character != null && RegExp(r'^[0-9]$').hasMatch(character)) {
+      _press(character);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.backspace) {
+      _backspace();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   bool _accountSession() {
@@ -214,8 +246,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
         child: Directionality(
           textDirection: TextDirection.rtl,
           child: Material(
-            color: AppColors.primaryDark,
-            child: SafeArea(
+            child: _LockBackdrop(
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpace.xxl),
@@ -232,74 +263,105 @@ class _AppLockScreenState extends State<AppLockScreen> {
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Material(
-          color: AppColors.primaryDark,
-          child: SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpace.xxl),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.lock_outline_rounded,
-                        color: AppColors.white,
-                        size: 44,
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'أدخل رمز القفل',
-                        style: TextStyle(
-                          color: AppColors.white,
-                          fontSize: AppTypeSize.section,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Opacity(
-                        opacity: _checking ? 0.5 : 1,
-                        child: IgnorePointer(
-                          ignoring: _checking,
-                          child: PinCodeFields(
-                            key: _pinKey,
-                            obscureText: true,
-                            length: 6,
-                            onCompleted: _submitPin,
+          child: Focus(
+            autofocus: true,
+            onKeyEvent: _onKey,
+            child: _LockBackdrop(
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  // Short screens get a smaller pad so everything, down to
+                  // "forgot PIN", fits without scrolling.
+                  final compact = box.maxHeight < 700;
+                  return SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: box.maxHeight),
+                      child: IntrinsicHeight(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpace.xxl,
+                          ),
+                          child: Column(
+                            children: [
+                              SizedBox(height: compact ? 16 : 36),
+                              AuthBadge(size: compact ? 48 : 64),
+                              SizedBox(height: compact ? 14 : 22),
+                              const Text(
+                                'أدخل رمز القفل',
+                                style: TextStyle(
+                                  color: AppColors.white,
+                                  fontSize: AppTypeSize.amount,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'التطبيق مقفل لحماية حساباتك',
+                                style: TextStyle(
+                                  color: AppColors.white.withValues(alpha: .78),
+                                  fontSize: AppTypeSize.detail,
+                                ),
+                              ),
+                              SizedBox(height: compact ? 20 : 30),
+                              _PinDots(
+                                length: _pinLength,
+                                filled: _pin.length,
+                                error: _error != null,
+                              ),
+                              SizedBox(
+                                height: compact ? 52 : 64,
+                                child: Center(
+                                  child: _checking
+                                      ? const SizedBox(
+                                          width: 22,
+                                          height: 22,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.4,
+                                            color: AppColors.white,
+                                          ),
+                                        )
+                                      : _error == null
+                                      ? null
+                                      : Text(
+                                          _error!,
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            color: AppColors.errorOnDark,
+                                            fontSize: AppTypeSize.detail,
+                                            fontWeight: FontWeight.w500,
+                                            height: 1.45,
+                                          ),
+                                        ),
+                                ),
+                              ),
+                              const Spacer(),
+                              _PinPad(
+                                keySize: compact ? 58 : 72,
+                                enabled: !_checking,
+                                onDigit: _press,
+                                onBackspace: _backspace,
+                                onBiometric: _showBiometricButton
+                                    ? () => _tryBiometric()
+                                    : null,
+                              ),
+                              const SizedBox(height: AppSpace.sm),
+                              TextButton(
+                                onPressed: _checking ? null : _forgotPin,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.white,
+                                ),
+                                child: const Text(
+                                  'نسيت الرمز؟',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              const SizedBox(height: AppSpace.md),
+                            ],
                           ),
                         ),
                       ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 16),
-                        Text(
-                          _error!,
-                          style: const TextStyle(color: AppColors.redAccent),
-                        ),
-                      ],
-                      const SizedBox(height: 16),
-                      TextButton(
-                        onPressed: _checking ? null : _forgotPin,
-                        child: const Text(
-                          'نسيت الرمز؟',
-                          style: TextStyle(color: AppColors.white),
-                        ),
-                      ),
-                      if (_showBiometricButton) ...[
-                        const SizedBox(height: 8),
-                        TextButton.icon(
-                          onPressed: () => _tryBiometric(),
-                          icon: const Icon(
-                            Icons.fingerprint,
-                            color: AppColors.white,
-                          ),
-                          label: const Text(
-                            'استخدام البصمة',
-                            style: TextStyle(color: AppColors.white),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -307,6 +369,209 @@ class _AppLockScreenState extends State<AppLockScreen> {
       ),
     );
   }
+}
+
+/// The deep green of the home balance card, with the same faint rings.
+class _LockBackdrop extends StatelessWidget {
+  const _LockBackdrop({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: const BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [AppColors.primary, AppColors.primaryDark],
+      ),
+    ),
+    child: Stack(
+      children: [
+        const PositionedDirectional(
+          end: -90,
+          top: -90,
+          child: AuthHeroRing(size: 270, alpha: .06),
+        ),
+        const PositionedDirectional(
+          start: -100,
+          bottom: 140,
+          child: AuthHeroRing(size: 230, alpha: .04),
+        ),
+        Positioned.fill(child: SafeArea(child: child)),
+      ],
+    ),
+  );
+}
+
+/// How many digits are in, without showing them.
+class _PinDots extends StatelessWidget {
+  const _PinDots({
+    required this.length,
+    required this.filled,
+    required this.error,
+  });
+
+  final int length;
+  final int filled;
+  final bool error;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'أُدخل $filled من $length أرقام',
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      textDirection: TextDirection.ltr,
+      children: List.generate(length, (i) {
+        final on = i < filled;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOut,
+          margin: const EdgeInsets.symmetric(horizontal: 8),
+          width: on ? 16 : 14,
+          height: on ? 16 : 14,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: on
+                ? AppColors.white
+                : AppColors.white.withValues(alpha: .08),
+            border: Border.all(
+              color: error
+                  ? AppColors.errorOnDark
+                  : AppColors.white.withValues(alpha: on ? 1 : .55),
+              width: 1.6,
+            ),
+          ),
+        );
+      }),
+    ),
+  );
+}
+
+/// A phone-style number pad, so the system keyboard never covers the lock.
+class _PinPad extends StatelessWidget {
+  const _PinPad({
+    required this.keySize,
+    required this.enabled,
+    required this.onDigit,
+    required this.onBackspace,
+    required this.onBiometric,
+  });
+
+  final double keySize;
+  final bool enabled;
+  final ValueChanged<String> onDigit;
+  final VoidCallback onBackspace;
+  final VoidCallback? onBiometric;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget digit(String d) => _PadKey(
+      size: keySize,
+      onTap: enabled ? () => onDigit(d) : null,
+      semanticLabel: d,
+      child: Text(
+        d,
+        style: const TextStyle(
+          color: AppColors.white,
+          fontSize: 28,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+    Widget row(List<Widget> keys) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: keys,
+      ),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 320),
+      // Keypads read 1-2-3 from the left in every language.
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            row([digit('1'), digit('2'), digit('3')]),
+            row([digit('4'), digit('5'), digit('6')]),
+            row([digit('7'), digit('8'), digit('9')]),
+            row([
+              onBiometric == null
+                  ? SizedBox(width: keySize, height: keySize)
+                  : _PadKey(
+                      size: keySize,
+                      onTap: enabled ? onBiometric : null,
+                      semanticLabel: 'استخدام البصمة',
+                      plain: true,
+                      child: const Icon(
+                        Icons.fingerprint_rounded,
+                        color: AppColors.white,
+                        size: 34,
+                      ),
+                    ),
+              digit('0'),
+              _PadKey(
+                size: keySize,
+                onTap: enabled ? onBackspace : null,
+                semanticLabel: 'حذف رقم',
+                plain: true,
+                child: const Icon(
+                  Icons.backspace_outlined,
+                  color: AppColors.white,
+                  size: 26,
+                ),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PadKey extends StatelessWidget {
+  const _PadKey({
+    required this.size,
+    required this.onTap,
+    required this.semanticLabel,
+    required this.child,
+    this.plain = false,
+  });
+
+  final double size;
+
+  final VoidCallback? onTap;
+  final String semanticLabel;
+  final Widget child;
+
+  /// Action keys sit on the backdrop without a disc.
+  final bool plain;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: semanticLabel,
+    excludeSemantics: true,
+    child: Material(
+      color: plain
+          ? AppColors.transparent
+          : AppColors.white.withValues(alpha: .10),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        splashColor: AppColors.white.withValues(alpha: .18),
+        highlightColor: AppColors.white.withValues(alpha: .10),
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Center(child: child),
+        ),
+      ),
+    ),
+  );
 }
 
 class _ForgotPinDialog extends StatefulWidget {
