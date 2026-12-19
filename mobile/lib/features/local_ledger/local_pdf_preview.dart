@@ -2,11 +2,11 @@ import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:typed_data';
-import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../app/theme/app_colors.dart';
+import '../../core/services/file_export_service.dart';
 
 class LocalPdfPreview extends StatefulWidget {
   const LocalPdfPreview({
@@ -28,13 +28,12 @@ class _LocalPdfPreviewState extends State<LocalPdfPreview> {
     setState(() => busy = true);
     try {
       if (save) {
-        final path = await FileSaver.instance.saveAs(
-          name: widget.filename,
+        final saved = await FileExportService.saveToDevice(
           bytes: widget.bytes,
-          fileExtension: 'pdf',
-          mimeType: MimeType.pdf,
+          fileName: '${widget.filename}.pdf',
+          mimeType: 'application/pdf',
         );
-        if (!mounted || path == null || path.isEmpty) return;
+        if (!mounted || saved == null) return;
         await showDialog<void>(
           context: context,
           builder: (dialogContext) => AlertDialog(

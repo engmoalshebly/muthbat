@@ -1,8 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/router/app_routes.dart';
@@ -10,6 +10,7 @@ import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/services/cloud_error_text.dart';
+import '../../../core/services/file_export_service.dart';
 import '../../../shared/widgets/top_notice.dart';
 
 class AccountServiceRequest {
@@ -174,8 +175,8 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
 
   bool _exporting = false;
 
-  /// Builds the export now and hands the file to the share sheet, so the
-  /// user can save it to Files or send it; nothing waits on the team.
+  /// Builds the export now and saves it where the user picks (Downloads by
+  /// default); nothing waits on the team.
   Future<void> _exportNow() async {
     if (_exporting) return;
     setState(() => _exporting = true);
@@ -186,17 +187,16 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
       );
       final stamp = DateFormat('yyyy-MM-dd').format(DateTime.now());
       if (!mounted) return;
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [
-            XFile.fromData(
-              bytes,
-              mimeType: 'application/json',
-              name: 'muthbat-my-data-$stamp.json',
-            ),
-          ],
-          fileNameOverrides: ['muthbat-my-data-$stamp.json'],
-          subject: 'بياناتي في مُثبَت',
+      final saved = await FileExportService.saveToDevice(
+        bytes: Uint8List.fromList(bytes),
+        fileName: 'muthbat-my-data-$stamp.json',
+        mimeType: 'application/json',
+      );
+      if (saved == null || !mounted) return;
+      TopNotice.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم حفظ نسخة بياناتك: $saved'),
+          backgroundColor: AppColors.success,
         ),
       );
     } catch (e) {

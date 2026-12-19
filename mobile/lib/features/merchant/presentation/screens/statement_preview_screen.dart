@@ -3,11 +3,11 @@ import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/config/legal_support_config.dart';
 import '../../../../core/config/supabase_config.dart';
+import '../../../../core/services/file_export_service.dart';
 import '../../../../core/security/cloud_session.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'dart:io';
 
-import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -163,9 +163,7 @@ class StatementPreviewScreen extends StatelessWidget {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         const SnackBar(
-          content: Text(
-            'تعذر تجهيز الملف. تحقق من الاتصال وحاول مجددًا.',
-          ),
+          content: Text('تعذر تجهيز الملف. تحقق من الاتصال وحاول مجددًا.'),
           backgroundColor: AppColors.error,
         ),
       );
@@ -207,18 +205,19 @@ class StatementPreviewScreen extends StatelessWidget {
     _showWorking(context, 'جارٍ تنزيل الكشف…');
     try {
       final bytes = await _downloadPdfBytes();
-      await FileSaver.instance.saveFile(
-        name: _pdfFileName,
-        bytes: bytes,
-        fileExtension: 'pdf',
-        mimeType: MimeType.pdf,
-      );
       if (!context.mounted) return;
+      TopNotice.of(context).hideCurrentSnackBar();
+      final saved = await FileExportService.saveToDevice(
+        bytes: bytes,
+        fileName: '$_pdfFileName.pdf',
+        mimeType: 'application/pdf',
+      );
+      if (saved == null || !context.mounted) return;
       TopNotice.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: Text('تم حفظ الكشف في التنزيلات'),
+            content: Text('تم حفظ الكشف: $saved'),
             backgroundColor: AppColors.success,
           ),
         );
@@ -858,9 +857,7 @@ ${isLocalPending ? 'الحالة: نسخة من بيانات الجهاز' : 'ر
                               fontWeight: FontWeight.w700,
                               color: item.closingBalance == 0
                                   ? AppColors.textMuted
-                                  : AppColors.balanceColor(
-                                      item.closingBalance,
-                                    ),
+                                  : AppColors.balanceColor(item.closingBalance),
                             ),
                           ),
                           Text(
