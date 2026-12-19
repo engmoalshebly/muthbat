@@ -1,14 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:intl/intl.dart';
-import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../../../core/constants/asset_paths.dart';
 import '../../../core/finance/currency_info.dart';
 import '../../../core/finance/money.dart';
+import '../../../core/pdf/official_document.dart';
 import '../../../core/pdf/pdf_text.dart';
 import 'local_statement_totals.dart';
 import 'models/ledger_entry_model.dart';
@@ -36,8 +34,7 @@ extension ReportLevelText on ReportLevel {
   };
 
   String get description => switch (this) {
-    ReportLevel.summary =>
-      'المؤشرات الرئيسية وحركة المدين والدائن خلال الفترة',
+    ReportLevel.summary => 'المؤشرات الرئيسية وحركة المدين والدائن خلال الفترة',
     ReportLevel.balances => 'الملخص مع الرصيد الحالي لكل عميل وإجمالي الذمم',
     ReportLevel.detailed => 'الملخص والأرصدة مع كل عملية مسجلة خلال الفترة',
   };
@@ -60,19 +57,16 @@ class ReportExportData {
          now: now,
        ),
        generatedAt = DateTime.now() {
-    entries =
-        ledgerEntries.where((row) {
-          if (row.currencyCode.toUpperCase() != currency.toUpperCase() ||
-              !LocalStatementTotals.countsInStatement(row.syncStatus)) {
-            return false;
-          }
-          final date = DateTime.tryParse(row.occurredAt)?.toLocal();
-          return date != null &&
-              !date.isBefore(activity.start) &&
-              !date.isAfter(now);
-        }).toList()..sort(
-          (a, b) => a.occurredAt.compareTo(b.occurredAt),
-        );
+    entries = ledgerEntries.where((row) {
+      if (row.currencyCode.toUpperCase() != currency.toUpperCase() ||
+          !LocalStatementTotals.countsInStatement(row.syncStatus)) {
+        return false;
+      }
+      final date = DateTime.tryParse(row.occurredAt)?.toLocal();
+      return date != null &&
+          !date.isBefore(activity.start) &&
+          !date.isAfter(now);
+    }).toList()..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
   }
 
   final String businessName;
@@ -156,11 +150,7 @@ List<List<String>> _movementRows(ReportExportData d) => [
 
 List<List<String>> _balanceRows(ReportExportData d) => [
   for (final (name, balance) in d.balances)
-    [
-      name,
-      _amount(balance.abs(), d.currency),
-      balance > 0 ? 'عليه' : 'له',
-    ],
+    [name, _amount(balance.abs(), d.currency), balance > 0 ? 'عليه' : 'له'],
 ];
 
 List<List<String>> _entryRows(ReportExportData d) => [
@@ -205,11 +195,7 @@ Uint8List buildReportCsv(ReportExportData d, ReportLevel level) {
     'الصافي',
   ], _movementRows(d));
   if (level != ReportLevel.summary) {
-    section('أرصدة العملاء', [
-      'العميل',
-      'الرصيد',
-      'الحالة',
-    ], _balanceRows(d));
+    section('أرصدة العملاء', ['العميل', 'الرصيد', 'الحالة'], _balanceRows(d));
   }
   if (level == ReportLevel.detailed) {
     section('العمليات', [
@@ -225,285 +211,196 @@ Uint8List buildReportCsv(ReportExportData d, ReportLevel level) {
   return Uint8List.fromList([0xEF, 0xBB, 0xBF, ...utf8.encode('$out')]);
 }
 
-const _green = PdfColor.fromInt(0xFF086452);
-const _greenSoft = PdfColor.fromInt(0xFFE3F4EE);
-const _ink = PdfColor.fromInt(0xFF1A2B27);
-const _muted = PdfColor.fromInt(0xFF66736F);
-const _line = PdfColor.fromInt(0xFFDCE5E2);
-
 Future<Uint8List> buildReportPdf(ReportExportData d, ReportLevel level) async {
   final businessName = pdfSafe(d.businessName);
-  final regular = pw.Font.ttf(await rootBundle.load(AssetPaths.fontRegular));
-  final bold = pw.Font.ttf(await rootBundle.load(AssetPaths.fontBold));
-  final doc = pw.Document(
+  final doc = await OfficialDocument.create(
     title: 'تقرير مالي • $businessName',
     author: businessName,
-    creator: 'مُثبَت',
   );
-
-  pw.Widget sectionTitle(String text) => pw.Padding(
-    padding: const pw.EdgeInsets.only(top: 16, bottom: 6),
-    child: pw.Row(
-      children: [
-        pw.Container(width: 3, height: 12, color: _green),
-        pw.SizedBox(width: 6),
-        pw.Text(
-          text,
-          style: pw.TextStyle(font: bold, fontSize: 12, color: _ink),
-        ),
-      ],
-    ),
-  );
-
-  pw.Widget table(
-    List<String> headers,
-    List<List<String>> rows, {
-    Map<int, pw.TableColumnWidth>? widths,
-    Set<int> numeric = const {},
-  }) {
-    if (rows.isEmpty) {
-      return pw.Text(
-        'لا توجد بيانات لهذه الفترة.',
-        style: const pw.TextStyle(fontSize: 9, color: _muted),
-      );
-    }
-    return pw.TableHelper.fromTextArray(
-      headers: headers,
-      data: [
-        for (final row in rows) [for (final cell in row) pdfSafe(cell)],
-      ],
-      columnWidths: widths,
-      border: const pw.TableBorder(
-        horizontalInside: pw.BorderSide(color: _line, width: .5),
-        bottom: pw.BorderSide(color: _line, width: .5),
-      ),
-      headerStyle: pw.TextStyle(font: bold, fontSize: 9, color: PdfColors.white),
-      headerDecoration: const pw.BoxDecoration(color: _green),
-      cellStyle: const pw.TextStyle(fontSize: 8.5, color: _ink),
-      oddRowDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF6FAF8)),
-      cellPadding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
-      cellAlignments: {
-        for (var i = 0; i < headers.length; i++)
-          i: numeric.contains(i)
-              ? pw.Alignment.centerLeft
-              : pw.Alignment.centerRight,
-      },
-    );
-  }
-
-  final kpis = _kpis(d);
+  String money(num value) => documentAmountOf(value);
+  String minor(int value) => documentAmount(Money.fromMinorUnits(value));
+  final a = d.activity;
+  final ratio = a.paymentRatio;
   final totalOwed = d.balances
       .where((b) => b.$2 > 0)
       .fold<double>(0, (sum, b) => sum + b.$2);
   final totalCredit = d.balances
       .where((b) => b.$2 < 0)
       .fold<double>(0, (sum, b) => sum + b.$2.abs());
+  var bucketDebit = 0, bucketCredit = 0;
+  for (final b in a.buckets) {
+    bucketDebit += b.debit;
+    bucketCredit += b.credit;
+  }
 
   doc.addPage(
-    pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.fromLTRB(28, 26, 28, 30),
-      textDirection: pw.TextDirection.rtl,
-      theme: pw.ThemeData.withFont(base: regular, bold: bold),
-      maxPages: 200,
-      header: (context) => context.pageNumber == 1
-          ? pw.SizedBox()
-          : pw.Container(
-              padding: const pw.EdgeInsets.only(bottom: 6),
-              margin: const pw.EdgeInsets.only(bottom: 8),
-              decoration: const pw.BoxDecoration(
-                border: pw.Border(bottom: pw.BorderSide(color: _line)),
-              ),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Text(businessName, style: const pw.TextStyle(fontSize: 9)),
-                  pw.Text(
-                    '${level.title} • ${d.currencyName}',
-                    style: const pw.TextStyle(fontSize: 8, color: _muted),
-                  ),
-                ],
-              ),
-            ),
-      footer: (context) => pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: [
-          pw.Text(
-            'أعد من بيانات الدفتر على الجهاز • مثبت',
-            style: const pw.TextStyle(fontSize: 7, color: _muted),
-          ),
-          pw.Text(
-            'صفحة ${context.pageNumber} من ${context.pagesCount}',
-            style: const pw.TextStyle(fontSize: 7, color: _muted),
-          ),
+    issuer: businessName,
+    issuerDetail: 'تقرير صادر من دفتر المتجر',
+    title: 'التقرير المالي',
+    subtitle: '${level.title} • ${level.description}',
+    info: [
+      DocumentInfo('العملة', '${d.currencyName} (${d.currency})', flex: 2),
+      DocumentInfo('الفترة', d.periodLabel, flex: 3),
+      DocumentInfo('نوع التقرير', level.title, flex: 3),
+      DocumentInfo('عدد القيود', '${a.count}', flex: 1),
+    ],
+    notice: 'أُعد من بيانات الدفتر على الجهاز • تستبعد المؤشرات القيود الملغاة',
+    issuedAt: d.generatedAt,
+    runningTitle: '${level.title} • ${d.currency}',
+    body: [
+      doc.section('المؤشرات الرئيسية'),
+      doc.figureGrid([
+        DocumentFigure('ديون مسجلة', minor(a.issued), tone: DocumentTone.debt),
+        DocumentFigure(
+          'دفعات مستلمة',
+          minor(a.paid),
+          tone: DocumentTone.credit,
+        ),
+        DocumentFigure('خصومات ممنوحة', minor(a.discounts)),
+        DocumentFigure(
+          'صافي حركة الفترة',
+          minor(a.net),
+          tone: DocumentTone.brand,
+        ),
+        DocumentFigure('عدد القيود', '${a.count}'),
+        DocumentFigure(
+          'الدفعات مقابل الديون الجديدة',
+          ratio == null ? '—' : '${ratio.toStringAsFixed(1)}%',
+          caption: ratio == null ? 'لا ديون جديدة في الفترة' : null,
+        ),
+      ]),
+      doc.note(
+        'المبالغ بعملة ${d.currencyName}. تستبعد المؤشرات القيود الملغاة، '
+        'ويشمل صافي الحركة قيود العكس.',
+      ),
+      doc.section('حركة المدين والدائن'),
+      doc.table(
+        columns: const [
+          DocumentColumn('الفترة', flex: 2.4),
+          DocumentColumn('مدين', flex: 1.4, numeric: true),
+          DocumentColumn('دائن', flex: 1.4, numeric: true),
+          DocumentColumn('الصافي', flex: 1.4, numeric: true),
+        ],
+        rows: [
+          for (final b in a.buckets)
+            [
+              DocumentCell(_bucketLabel(a, b, d.days)),
+              DocumentCell(minor(b.debit), tone: DocumentTone.debt),
+              DocumentCell(minor(b.credit), tone: DocumentTone.credit),
+              DocumentCell(minor(b.debit - b.credit), bold: true),
+            ],
+        ],
+        total: [
+          const DocumentCell('الإجمالي'),
+          DocumentCell(minor(bucketDebit), tone: DocumentTone.debt),
+          DocumentCell(minor(bucketCredit), tone: DocumentTone.credit),
+          DocumentCell(minor(bucketDebit - bucketCredit)),
         ],
       ),
-      build: (context) => [
-        // Title band.
-        pw.Container(
-          padding: const pw.EdgeInsets.all(16),
-          decoration: const pw.BoxDecoration(
-            color: _green,
-            borderRadius: pw.BorderRadius.all(pw.Radius.circular(10)),
+      if (level != ReportLevel.summary) ...[
+        doc.section('أرصدة العملاء', trailing: '${d.balances.length} عميل'),
+        doc.figures([
+          DocumentFigure(
+            'إجمالي المستحق على العملاء',
+            money(totalOwed),
+            tone: DocumentTone.debt,
           ),
-          child: pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Expanded(
-                child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text(
-                      businessName,
-                      style: pw.TextStyle(
-                        font: bold,
-                        fontSize: 17,
-                        color: PdfColors.white,
-                      ),
-                    ),
-                    pw.SizedBox(height: 3),
-                    pw.Text(
-                      'تقرير مالي • ${level.title}',
-                      style: const pw.TextStyle(
-                        fontSize: 10,
-                        color: PdfColor.fromInt(0xFFCFE8E0),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                children: [
-                  pw.Text(
-                    '${d.currencyName} (${d.currency})',
-                    style: pw.TextStyle(
-                      font: bold,
-                      fontSize: 10,
-                      color: PdfColors.white,
-                    ),
-                  ),
-                  pw.SizedBox(height: 3),
-                  pw.Text(
-                    d.periodLabel,
-                    style: const pw.TextStyle(
-                      fontSize: 9,
-                      color: PdfColor.fromInt(0xFFCFE8E0),
-                    ),
-                  ),
-                  pw.Text(
-                    'أنشئ ${_dateTime.format(d.generatedAt)}',
-                    style: const pw.TextStyle(
-                      fontSize: 8,
-                      color: PdfColor.fromInt(0xFFCFE8E0),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          DocumentFigure(
+            'أرصدة لصالح العملاء',
+            money(totalCredit),
+            tone: DocumentTone.credit,
           ),
-        ),
-        sectionTitle('المؤشرات الرئيسية'),
-        pw.GridView(
-          crossAxisCount: 3,
-          childAspectRatio: .32,
-          crossAxisSpacing: 6,
-          mainAxisSpacing: 6,
-          children: [
-            for (final k in kpis)
-              pw.Container(
-                padding: const pw.EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 6,
-                ),
-                decoration: const pw.BoxDecoration(
-                  color: _greenSoft,
-                  borderRadius: pw.BorderRadius.all(pw.Radius.circular(6)),
-                ),
-                child: pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  mainAxisAlignment: pw.MainAxisAlignment.center,
-                  children: [
-                    pw.Text(
-                      k[0],
-                      style: const pw.TextStyle(fontSize: 8, color: _muted),
-                    ),
-                    pw.SizedBox(height: 2),
-                    pw.Text(
-                      k[1],
-                      style: pw.TextStyle(font: bold, fontSize: 12, color: _ink),
-                    ),
-                  ],
-                ),
-              ),
+          DocumentFigure(
+            'صافي الذمم',
+            money(totalOwed - totalCredit),
+            tone: DocumentTone.brand,
+          ),
+        ]),
+        pw.SizedBox(height: 8),
+        doc.table(
+          columns: const [
+            DocumentColumn('م', flex: .45, center: true),
+            DocumentColumn('العميل', flex: 3),
+            DocumentColumn('الرصيد', flex: 1.6, numeric: true),
+            DocumentColumn('الحالة', flex: 1, center: true),
+          ],
+          rows: [
+            for (var i = 0; i < d.balances.length; i++)
+              () {
+                final (name, balance) = d.balances[i];
+                final tone = balance > 0
+                    ? DocumentTone.debt
+                    : balance < 0
+                    ? DocumentTone.credit
+                    : DocumentTone.muted;
+                return [
+                  DocumentCell('${i + 1}', tone: DocumentTone.muted),
+                  DocumentCell(name),
+                  DocumentCell(money(balance.abs()), tone: tone),
+                  DocumentCell(
+                    balance > 0
+                        ? 'عليه'
+                        : balance < 0
+                        ? 'له'
+                        : 'مسدد',
+                    tone: tone,
+                  ),
+                ];
+              }(),
           ],
         ),
-        pw.Padding(
-          padding: const pw.EdgeInsets.only(top: 4),
-          child: pw.Text(
-            'المبالغ بعملة ${d.currencyName}. تستبعد المؤشرات القيود الملغاة، '
-            'ويشمل صافي الحركة قيود العكس.',
-            style: const pw.TextStyle(fontSize: 7.5, color: _muted),
-          ),
-        ),
-        sectionTitle('حركة المدين والدائن'),
-        table(
-          ['الفترة', 'مدين', 'دائن', 'الصافي'],
-          _movementRows(d),
-          widths: {
-            0: const pw.FlexColumnWidth(2.4),
-            1: const pw.FlexColumnWidth(1.4),
-            2: const pw.FlexColumnWidth(1.4),
-            3: const pw.FlexColumnWidth(1.4),
-          },
-          numeric: {1, 2, 3},
-        ),
-        if (level != ReportLevel.summary) ...[
-          sectionTitle('أرصدة العملاء'),
-          pw.Row(
-            children: [
-              pw.Text(
-                'إجمالي المستحق على العملاء: ${_amount(totalOwed, d.currency)}',
-                style: pw.TextStyle(font: bold, fontSize: 9, color: _ink),
-              ),
-              pw.SizedBox(width: 16),
-              pw.Text(
-                'أرصدة لصالح العملاء: ${_amount(totalCredit, d.currency)}',
-                style: const pw.TextStyle(fontSize: 9, color: _muted),
-              ),
-            ],
-          ),
-          pw.SizedBox(height: 6),
-          table(
-            ['العميل', 'الرصيد', 'الحالة'],
-            _balanceRows(d),
-            widths: {
-              0: const pw.FlexColumnWidth(3),
-              1: const pw.FlexColumnWidth(1.6),
-              2: const pw.FlexColumnWidth(1),
-            },
-            numeric: {1},
-          ),
-        ],
-        if (level == ReportLevel.detailed) ...[
-          sectionTitle('العمليات خلال الفترة (${d.entries.length})'),
-          table(
-            ['التاريخ', 'العميل', 'النوع', 'البيان', 'مدين', 'دائن', 'ملاحظات'],
-            _entryRows(d),
-            widths: {
-              0: const pw.FlexColumnWidth(1.5),
-              1: const pw.FlexColumnWidth(1.5),
-              2: const pw.FlexColumnWidth(.9),
-              3: const pw.FlexColumnWidth(2.2),
-              4: const pw.FlexColumnWidth(1.1),
-              5: const pw.FlexColumnWidth(1.1),
-              6: const pw.FlexColumnWidth(1),
-            },
-            numeric: {4, 5},
-          ),
-        ],
       ],
-    ),
+      if (level == ReportLevel.detailed) ...[
+        doc.section(
+          'العمليات خلال الفترة',
+          trailing: '${d.entries.length} عملية',
+        ),
+        doc.table(
+          columns: const [
+            DocumentColumn('التاريخ', flex: 1.5, center: true),
+            DocumentColumn('العميل', flex: 1.5),
+            DocumentColumn('النوع', flex: .9),
+            DocumentColumn('البيان', flex: 2.2),
+            DocumentColumn('مدين', flex: 1.1, numeric: true),
+            DocumentColumn('دائن', flex: 1.1, numeric: true),
+          ],
+          rows: [
+            for (final e in d.entries)
+              () {
+                final notes = [
+                  if (e.isReversed) 'ملغى',
+                  if (e.syncStatus != 'synced') 'لم يُرسل بعد',
+                ].join(' • ');
+                final muted = e.isReversed;
+                final credit = e.direction == 'credit';
+                return [
+                  DocumentCell(
+                    _dateTime.format(DateTime.parse(e.occurredAt).toLocal()),
+                  ),
+                  DocumentCell(d.customerNames[e.businessCustomerId] ?? '—'),
+                  DocumentCell(
+                    _typeLabel(e.entryType),
+                    tone: muted ? DocumentTone.muted : DocumentTone.neutral,
+                  ),
+                  DocumentCell(
+                    e.description.trim().isEmpty ? '—' : e.description.trim(),
+                    tone: muted ? DocumentTone.muted : DocumentTone.neutral,
+                    detail: notes,
+                  ),
+                  DocumentCell(
+                    credit ? '' : money(e.amount),
+                    tone: muted ? DocumentTone.muted : DocumentTone.debt,
+                  ),
+                  DocumentCell(
+                    credit ? money(e.amount) : '',
+                    tone: muted ? DocumentTone.muted : DocumentTone.credit,
+                  ),
+                ];
+              }(),
+          ],
+        ),
+      ],
+    ],
   );
   return doc.save();
 }

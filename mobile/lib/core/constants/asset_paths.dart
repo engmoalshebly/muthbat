@@ -1,6 +1,7 @@
 /// Approved brand artwork. Keep presentation code independent of filenames.
 class AssetPaths {
   static const fontRegular = 'assets/fonts/Tajawal-Regular.ttf';
+  static const fontMedium = 'assets/fonts/Tajawal-Medium.ttf';
   static const fontBold = 'assets/fonts/Tajawal-Bold.ttf';
   AssetPaths._();
 
