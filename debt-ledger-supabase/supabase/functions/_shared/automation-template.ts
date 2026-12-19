@@ -5,7 +5,7 @@ export function renderTemplate(
   variables: Record<string, string | number>,
 ): string {
   return template
-    .replace(/\{([a-z_]+)\}/g, (_token, key: string) =>
+    .replace(/\{([A-Za-z_]+)\}/g, (_token, key: string) =>
       Object.hasOwn(variables, key) ? String(variables[key]) : "")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/ ([،,.!؟])/g, "$1")
