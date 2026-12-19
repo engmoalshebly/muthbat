@@ -58,10 +58,29 @@ class BalanceHeroCarousel extends StatefulWidget {
 }
 
 class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
-  late final PageController _controller = PageController(
-    viewportFraction: widget.pages.length > 1 ? .9 : 1,
-  );
+  late PageController _controller = _newController();
   int _page = 0;
+
+  PageController _newController() => PageController(
+    viewportFraction: widget.pages.length > 1 ? .9 : 1,
+    keepPage: false,
+  );
+
+  static String _codes(List<BalanceHeroPage> pages) =>
+      pages.map((p) => p.currencyCode).join(',');
+
+  @override
+  void didUpdateWidget(covariant BalanceHeroCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Another store, or currencies loaded after the first frame: start
+    // again from the first card with the right peek.
+    if (_codes(oldWidget.pages) != _codes(widget.pages)) {
+      final old = _controller;
+      _controller = _newController();
+      _page = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+    }
+  }
 
   @override
   void dispose() {
@@ -108,6 +127,7 @@ class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
         SizedBox(
           height: height,
           child: PageView.builder(
+            key: ValueKey(_codes(widget.pages)),
             controller: _controller,
             padEnds: !multi,
             itemCount: widget.pages.length,
@@ -498,11 +518,15 @@ class SegmentedPills<T> extends StatelessWidget {
     required this.options,
     required this.selected,
     required this.onSelected,
+    this.selectedColor = AppColors.primary,
+    this.enabled = true,
   });
 
   final List<(T, String)> options;
   final T selected;
   final ValueChanged<T> onSelected;
+  final Color selectedColor;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -520,13 +544,13 @@ class SegmentedPills<T> extends StatelessWidget {
               selected: value == selected,
               button: true,
               child: GestureDetector(
-                onTap: () => onSelected(value),
+                onTap: enabled ? () => onSelected(value) : null,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   decoration: BoxDecoration(
                     color: value == selected
-                        ? AppColors.primary
+                        ? selectedColor
                         : AppColors.transparent,
                     borderRadius: BorderRadius.circular(
                       AppDecorations.radiusSmall,

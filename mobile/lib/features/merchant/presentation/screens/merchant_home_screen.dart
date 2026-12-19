@@ -1,4 +1,5 @@
 import 'package:muthbat/shared/widgets/account_components.dart';
+import 'customer_picker_screen.dart';
 import '../../data/report_export.dart';
 import '../widgets/report_export_sheet.dart';
 import '../../../../shared/widgets/home_components.dart';
@@ -7,7 +8,6 @@ import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../notifications/notifications_screen.dart';
 import '../../../auth/presentation/widgets/workspace_switcher.dart';
-import '../../data/merchant_repository.dart';
 import '../../../auth/presentation/delete_account_flow.dart';
 import '../../../auth/presentation/sign_out_flow.dart';
 import '../widgets/customer_sync_notice.dart';
@@ -252,16 +252,12 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
 
     // إظهار قائمة العملاء حتى عند وجود عميل واحد يجعل مسار العمليات ثابتاً
     // ويمنع تسجيل القيد على عميل غير مقصود.
-    final selected = await Navigator.of(context).push<BusinessCustomerModel>(
-      MaterialPageRoute<BusinessCustomerModel>(
-        builder: (pickerContext) => _CustomerPickerSheet(
-          businessId: dashboard.businessId,
-          actionTitle: type == 'debt'
-              ? 'اختر العميل لتسجيل دين'
-              : 'اختر العميل لتسجيل سداد',
-          onSelected: (customer) => Navigator.pop(pickerContext, customer),
-        ),
-      ),
+    final selected = await CustomerPickerScreen.open(
+      context,
+      businessId: dashboard.businessId,
+      isDebt: type == 'debt',
+      initialCustomers: dashboard.dashboardCustomers,
+      defaultCurrency: dashboard.currencyCode,
     );
     if (!mounted || selected == null) return;
     final saved = await CreateLedgerEntrySheet.open(
@@ -2196,186 +2192,3 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   );
 }
 
-/// ورقة اختيار العميل التفاعلية عند تسجيل دين أو سداد
-class _CustomerPickerSheet extends StatefulWidget {
-  final String businessId;
-  final String actionTitle;
-  final ValueChanged<BusinessCustomerModel> onSelected;
-
-  const _CustomerPickerSheet({
-    required this.businessId,
-    required this.actionTitle,
-    required this.onSelected,
-  });
-
-  @override
-  State<_CustomerPickerSheet> createState() => _CustomerPickerSheetState();
-}
-
-class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
-  String _filter = '';
-  List<BusinessCustomerModel> _customers = [];
-  bool _more = false, _loading = false;
-  String? _error;
-  Timer? _debounce;
-  int _generation = 0;
-  @override
-  void initState() {
-    super.initState();
-    _load(reset: true);
-  }
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _load({bool reset = false}) async {
-    if (_loading && !reset) return;
-    final generation = reset ? ++_generation : _generation;
-    setState(() {
-      _loading = true;
-      _error = null;
-      if (reset) _customers = [];
-    });
-    try {
-      final page = await MerchantRepository().getCustomers(
-        widget.businessId,
-        searchQuery: _filter,
-        limit: 51,
-        offset: reset ? 0 : _customers.length,
-      );
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _customers = reset
-            ? page.take(50).toList()
-            : [..._customers, ...page.take(50)];
-        _more = page.length > 50;
-        _loading = false;
-      });
-    } catch (e) {
-      if (mounted && generation == _generation) {
-        setState(() {
-          _loading = false;
-          _error = 'تعذر تحميل العملاء. اضغط لإعادة المحاولة';
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final filtered = _customers;
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        title: const Text('اختيار العميل'),
-        backgroundColor: AppColors.backgroundLight,
-        foregroundColor: AppColors.textPrimary,
-        elevation: 0,
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.actionTitle,
-                    style: AppTypography.titleMedium(
-                      color: AppColors.textPrimary,
-                    ).copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-            child: TextField(
-              onChanged: (val) {
-                _filter = val;
-                _debounce?.cancel();
-                _debounce = Timer(
-                  const Duration(milliseconds: 300),
-                  () => _load(reset: true),
-                );
-              },
-              decoration: InputDecoration(
-                hintText: 'ابحث باسم العميل...',
-                prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                filled: true,
-                fillColor: AppColors.backgroundLight,
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(
-                    AppDecorations.radiusControl,
-                  ),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              itemCount:
-                  filtered.length +
-                  (_more || _loading || _error != null ? 1 : 0),
-              separatorBuilder: (_, _) => const Divider(height: 1, indent: 60),
-              itemBuilder: (ctx, idx) {
-                if (idx == filtered.length) {
-                  return _loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : TextButton(
-                          onPressed: () => _load(),
-                          child: Text(_error ?? 'تحميل المزيد'),
-                        );
-                }
-                final customer = filtered[idx];
-                return ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: AppColors.primaryContainer,
-                    child: Text(
-                      customer.localDisplayName.isNotEmpty
-                          ? customer.localDisplayName[0]
-                          : 'ع',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ),
-                  title: Text(
-                    customer.localDisplayName,
-                    style: const TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                  subtitle: Text(
-                    customer.phone != null ? '\u2066${customer.phone}\u2069' : 'بدون رقم',
-                    style: const TextStyle(
-                      fontSize: AppTypeSize.caption,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                  trailing: const Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 14,
-                    color: AppColors.textMuted,
-                  ),
-                  onTap: () => widget.onSelected(customer),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

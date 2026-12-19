@@ -13,6 +13,8 @@ import '../../data/models/business_customer_model.dart';
 import '../../data/models/ledger_entry_item_model.dart';
 import 'attachment_picker_widget.dart';
 import 'package:muthbat/core/finance/amount_input_formatter.dart';
+import 'package:muthbat/app/theme/app_typography.dart';
+import 'package:muthbat/shared/widgets/home_components.dart';
 
 /// شاشة تسجيل العمليات المالية الاحترافية (تعدد العملات + تصنيف الأغراض وطرق السداد)
 class CreateLedgerEntrySheet extends ConsumerStatefulWidget {
@@ -137,7 +139,8 @@ class _CreateLedgerEntrySheetState
       final price = _parseNum(row.priceController.text);
       if (name.isEmpty || name.length > 120) {
         setState(
-          () => _itemsError = 'أدخل اسم الصنف في السطر ${i + 1} (حتى 120 حرفًا).',
+          () =>
+              _itemsError = 'أدخل اسم الصنف في السطر ${i + 1} (حتى 120 حرفًا).',
         );
         return null;
       }
@@ -258,58 +261,26 @@ class _CreateLedgerEntrySheetState
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
-        toolbarHeight: 60,
         centerTitle: false,
         titleSpacing: 0,
-        leadingWidth: 52,
         leading: IconButton(
           tooltip: 'رجوع',
           onPressed: _isSubmitting ? null : () => Navigator.maybePop(context),
           icon: const Icon(Icons.arrow_back_rounded, size: 22),
         ),
-        title: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(
-                  AppDecorations.radiusControl,
-                ),
-              ),
-              child: Icon(
-                isDebt ? Icons.north_east_rounded : Icons.south_west_rounded,
-                size: 19,
-                color: accent,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                isDebt ? 'تسجيل دين' : 'تسجيل سداد',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: AppTypeSize.section,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ),
-            const SizedBox(width: 16),
-          ],
+        title: Text(
+          isDebt ? 'تسجيل دين' : 'تسجيل سداد',
+          style: AppTypography.titleMedium(),
         ),
         backgroundColor: AppColors.backgroundLight,
         foregroundColor: AppColors.textPrimary,
         elevation: 0,
         scrolledUnderElevation: 0,
-        shape: const Border(bottom: BorderSide(color: AppColors.borderLight)),
       ),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           decoration: const BoxDecoration(
             color: AppColors.white,
             border: Border(top: BorderSide(color: AppColors.borderLight)),
@@ -319,10 +290,10 @@ class _CreateLedgerEntrySheetState
             style: FilledButton.styleFrom(
               backgroundColor: accent,
               foregroundColor: AppColors.white,
-              minimumSize: const Size.fromHeight(46),
+              minimumSize: const Size.fromHeight(48),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(
-                  AppDecorations.radiusMedium,
+                  AppDecorations.radiusControl,
                 ),
               ),
             ),
@@ -357,55 +328,25 @@ class _CreateLedgerEntrySheetState
           key: _formKey,
           child: SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.all(AppSpace.lg),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildCustomerInfoCard(),
                 const SizedBox(height: 12),
                 _buildTypeSwitcher(),
-                const SizedBox(height: 16),
-                _sectionTitle('تفاصيل العملية', Icons.receipt_long_outlined),
                 const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(AppSpace.md),
-                  decoration: BoxDecoration(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusMedium,
-                    ),
-                    border: Border.all(color: AppColors.borderLight),
-                  ),
+                _card(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _buildAmountInput(),
                       const SizedBox(height: 14),
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final category = isDebt
-                              ? _buildDebtCategorySelector()
-                              : _buildPaymentMethodSelector();
-                          if (constraints.maxWidth < 300 ||
-                              MediaQuery.textScalerOf(context).scale(14) > 18) {
-                            return Column(
-                              children: [
-                                _buildCurrencySelector(),
-                                const SizedBox(height: 12),
-                                category,
-                              ],
-                            );
-                          }
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: _buildCurrencySelector()),
-                              const SizedBox(width: 10),
-                              Expanded(child: category),
-                            ],
-                          );
-                        },
-                      ),
+                      _fieldLabel(isDebt ? 'نوع الدين' : 'طريقة السداد'),
+                      const SizedBox(height: 6),
+                      isDebt
+                          ? _buildDebtCategorySelector()
+                          : _buildPaymentMethodSelector(),
                       const SizedBox(height: 14),
                       TextFormField(
                         controller: _descController,
@@ -417,22 +358,15 @@ class _CreateLedgerEntrySheetState
                           fontSize: AppTypeSize.label,
                           height: 1.4,
                         ),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          counterText: '',
-                          labelText: isDebt && _itemRows.isNotEmpty
+                        decoration: _compactDecoration(
+                          label: isDebt && _itemRows.isNotEmpty
                               ? 'البيان (اختياري مع الأصناف)'
                               : 'البيان',
-                          alignLabelWithHint: true,
-                          hintText: isDebt
-                              ? 'اكتب سبب الدين أو تفاصيل المشتريات'
-                              : 'اكتب تفاصيل الدفعة',
-                          prefixIcon: const Icon(Icons.notes_rounded, size: 20),
-                        ),
+                          hint: isDebt
+                              ? 'مثال: مشتريات الأسبوع'
+                              : 'مثال: دفعة نقدية',
+                          icon: Icons.notes_rounded,
+                        ).copyWith(counterText: ''),
                         validator: (value) {
                           if (isDebt &&
                               _itemRows.isNotEmpty &&
@@ -447,17 +381,17 @@ class _CreateLedgerEntrySheetState
                       ),
                       if (!isDebt &&
                           _selectedPaymentMethod == 'bank_transfer') ...[
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
                         _buildBankTransferFields(),
                       ],
                     ],
                   ),
                 ),
                 if (isDebt) ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
                   _buildItemsSection(),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 Container(
                   decoration: BoxDecoration(
                     color: AppColors.white,
@@ -508,7 +442,6 @@ class _CreateLedgerEntrySheetState
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
               ],
             ),
           ),
@@ -517,39 +450,49 @@ class _CreateLedgerEntrySheetState
     );
   }
 
-  Widget _sectionTitle(String title, IconData icon) => Row(
-    children: [
-      Icon(icon, size: 20, color: AppColors.primary),
-      const SizedBox(width: 8),
-      Text(
-        title,
-        style: const TextStyle(
-          fontSize: AppTypeSize.action,
-          fontWeight: FontWeight.w700,
-          color: AppColors.textPrimary,
-        ),
-      ),
-    ],
+  Widget _card({required Widget child}) => Container(
+    padding: const EdgeInsets.all(AppSpace.md),
+    decoration: BoxDecoration(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+      border: Border.all(color: AppColors.borderLight),
+    ),
+    child: child,
   );
 
-  /// بطاقة ملخص العميل وأرصدته متعددة العملات
+  Widget _fieldLabel(String text) =>
+      Text(text, style: AppTypography.caption(color: AppColors.textSecondary));
+
+  InputDecoration _compactDecoration({
+    String? label,
+    String? hint,
+    IconData? icon,
+  }) => InputDecoration(
+    isDense: true,
+    labelText: label,
+    hintText: hint,
+    prefixIcon: icon == null ? null : Icon(icon, size: 19),
+    prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 36),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+  );
+
+  /// Who the operation is for, with their balance in every currency.
   Widget _buildCustomerInfoCard() {
-    return Container(
-      padding: const EdgeInsets.all(AppSpace.md),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        border: Border.all(color: AppColors.borderLight),
-      ),
+    final name = widget.customer.localDisplayName.trim();
+    return _card(
       child: Row(
         children: [
-          CircleAvatar(
-            backgroundColor: AppColors.primaryContainer,
-            radius: 19,
-            child: const Icon(
-              Icons.person_outline_rounded,
-              color: AppColors.primary,
-              size: 23,
+          Container(
+            width: 42,
+            height: 42,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.primaryContainer,
+              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+            ),
+            child: Text(
+              name.isEmpty ? 'ع' : name.characters.first,
+              style: AppTypography.titleMedium(color: AppColors.primaryDark),
             ),
           ),
           const SizedBox(width: 12),
@@ -557,29 +500,15 @@ class _CreateLedgerEntrySheetState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'العميل',
-                  style: TextStyle(
-                    fontSize: AppTypeSize.caption,
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w400,
-                  ),
-                ),
-                const SizedBox(height: 3),
                 Text(
                   widget.customer.localDisplayName,
-                  maxLines: 2,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontFamily: 'sans-serif',
-                    fontFamilyFallback: ['Arial'],
-                    fontSize: AppTypeSize.action,
-                    height: 1.35,
-                    fontWeight: FontWeight.w500,
+                  style: AppTypography.bodyMedium(
                     color: AppColors.textPrimary,
-                  ),
+                  ).copyWith(fontWeight: FontWeight.w500),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 3),
                 _buildCustomerMultiCurrencyBalanceText(),
               ],
             ),
@@ -590,460 +519,391 @@ class _CreateLedgerEntrySheetState
   }
 
   Widget _buildCustomerMultiCurrencyBalanceText() {
-    final currencyBals = widget.customer.currencyBalances;
-    if (currencyBals.isEmpty) {
-      final bal = widget.customer.currentBalance;
-      return Text(
-        bal == 0
-            ? 'الرصيد: خالص (0.00)'
-            : (bal > 0
-                  ? 'عليه: ${NumberFormat('#,##0.##').format(bal)} ${ref.read(merchantControllerProvider).currency}'
-                  : 'له: ${NumberFormat('#,##0.##').format(bal.abs())} ${ref.read(merchantControllerProvider).currency}'),
-        style: TextStyle(
-          fontSize: AppTypeSize.detail,
-          fontWeight: FontWeight.w500,
-          color: AppColors.balanceColor(bal),
-        ),
-      );
-    }
-
-    final List<String> balanceStrings = [];
-    currencyBals.forEach((curr, bal) {
-      if (bal != 0) {
-        final symbol = _currencyInfo(curr).symbol;
-        final prefix = bal > 0 ? 'عليه' : 'له';
-        balanceStrings.add(
-          '$prefix ${NumberFormat('#,##0.##').format(bal.abs())} $symbol',
-        );
-      }
-    });
-
-    if (balanceStrings.isEmpty) {
-      return const Text(
-        'الرصيد: خالص بكافة العملات (0)',
-        style: TextStyle(
-          fontSize: AppTypeSize.detail,
-          color: AppColors.textMuted,
-        ),
-      );
-    }
-
+    final balances = widget.customer.currencyBalances.isEmpty
+        ? {
+            ref.read(merchantControllerProvider).currencyCode:
+                widget.customer.currentBalance,
+          }
+        : widget.customer.currencyBalances;
+    final parts = [
+      for (final MapEntry(key: code, value: balance) in balances.entries)
+        if (balance != 0)
+          '${balance > 0 ? 'عليه' : 'له'} ${formatMoneyAmount(balance.abs(), code)}',
+    ];
+    final single = balances.values.where((b) => b != 0).toList();
     return Text(
-      balanceStrings.join(' | '),
-      style: const TextStyle(
-        fontSize: AppTypeSize.detail,
-        fontWeight: FontWeight.w500,
-        color: AppColors.secondary,
-      ),
+      parts.isEmpty ? 'الحساب خالص' : 'الرصيد الحالي: ${parts.join(' • ')}',
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
+      style: AppTypography.caption(
+        color: parts.isEmpty
+            ? AppColors.textMuted
+            : single.length == 1
+            ? AppColors.balanceColor(single.first)
+            : AppColors.textSecondary,
+      ),
     );
   }
 
   /// مفتاح التبديل بين دين ودفعة
-  Widget _buildTypeSwitcher() => SegmentedButton<String>(
-    showSelectedIcon: false,
-    style: SegmentedButton.styleFrom(
-      selectedBackgroundColor: _entryType == 'debt'
-          ? AppColors.debtRed
-          : AppColors.primary,
-      selectedForegroundColor: AppColors.white,
-      backgroundColor: AppColors.white,
-      foregroundColor: AppColors.textSecondary,
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      textStyle: const TextStyle(
-        fontSize: AppTypeSize.body,
-        fontWeight: FontWeight.w500,
-      ),
-    ),
-    segments: const [
-      ButtonSegment(
-        value: 'debt',
-        label: Text('دين'),
-        icon: Icon(Icons.north_east_rounded, size: 19),
-      ),
-      ButtonSegment(
-        value: 'payment',
-        label: Text('سداد'),
-        icon: Icon(Icons.south_west_rounded, size: 19),
-      ),
-    ],
-    selected: {_entryType},
-    onSelectionChanged: _isSubmitting
-        ? null
-        : (values) => setState(() {
-            _entryType = values.single;
-            _selectedCategory = _entryType == 'debt' ? 'goods' : 'cash';
-          }),
+  Widget _buildTypeSwitcher() => SegmentedPills<String>(
+    options: const [('debt', 'دين على العميل'), ('payment', 'سداد من العميل')],
+    selected: _entryType,
+    enabled: !_isSubmitting,
+    selectedColor: _entryType == 'debt' ? AppColors.debtRed : AppColors.primary,
+    onSelected: (value) => setState(() {
+      _entryType = value;
+      _selectedCategory = _entryType == 'debt' ? 'goods' : 'cash';
+    }),
   );
 
-  Widget _buildCurrencySelector() {
-    final supported = <String>{
-      _selectedCurrency,
-      ...ref.read(merchantControllerProvider).supportedCurrencies,
-      ...widget.customer.currencyBalances.keys.map(
-        (code) => code.toUpperCase(),
-      ),
-    }.where(CurrencyCatalog.allowedCodes.contains).toList();
-    return DropdownButtonFormField<String>(
-      initialValue: _selectedCurrency,
-      isExpanded: true,
-      decoration: const InputDecoration(
-        isDense: true,
-        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        labelText: 'العملة',
-      ),
-      items: supported
-          .map(
-            (code) => DropdownMenuItem(
-              value: code,
-              child: Text(
-                _currencyInfo(code).name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: AppTypeSize.detail,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ),
-          )
-          .toList(),
-      onChanged: _isSubmitting
-          ? null
-          : (value) {
-              if (value != null) {
-                setState(() {
-                  _selectedCurrency = value;
-                  _syncAmountFromItems();
-                });
-              }
-            },
-    );
-  }
+  List<String> get _currencyChoices => <String>{
+    _selectedCurrency,
+    ...ref.read(merchantControllerProvider).supportedCurrencies,
+    ...widget.customer.currencyBalances.keys.map((code) => code.toUpperCase()),
+  }.where(CurrencyCatalog.allowedCodes.contains).toList();
 
-  Widget _buildItemsSection() {
+  /// The currency sits beside the amount; a tap lists the others.
+  Widget _buildCurrencySelector() {
+    final choices = _currencyChoices;
     final info = _currencyInfo(_selectedCurrency);
-    return Container(
-      padding: const EdgeInsets.all(AppSpace.md),
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        border: Border.all(color: AppColors.borderLight),
+        color: AppColors.primaryContainer,
+        borderRadius: BorderRadius.circular(AppDecorations.radiusPill),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.format_list_bulleted_add,
-                size: 19,
-                color: AppColors.primary,
-              ),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'تفصيل الأصناف · اختياري',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTypeSize.body,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: _isSubmitting || _itemRows.length >= 50
-                    ? null
-                    : () {
-                        setState(() {
-                          _itemRows.add(_ItemDraftRow());
-                          _itemsError = null;
-                          _syncAmountFromItems();
-                        });
-                      },
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('إضافة صنف'),
-              ),
-            ],
+          Text(
+            info.name,
+            style: AppTypography.caption(
+              color: AppColors.primaryDark,
+            ).copyWith(fontWeight: FontWeight.w500),
           ),
-          if (_itemRows.isEmpty)
-            const Text(
-              'يمكنك تفصيل الأصناف (مثل: سكر ×2، أرز ×1) وسيُحسب المبلغ الإجمالي تلقائيًا.',
-              style: TextStyle(
-                fontSize: AppTypeSize.caption,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          for (var i = 0; i < _itemRows.length; i++) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.backgroundLight,
-                borderRadius: BorderRadius.circular(
-                  AppDecorations.radiusControl,
-                ),
-                border: Border.all(color: AppColors.borderLight),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: _itemRows[i].nameController,
-                          enabled: !_isSubmitting,
-                          decoration: const InputDecoration(
-                            labelText: 'اسم الصنف',
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: _itemRows[i].unitController,
-                          enabled: !_isSubmitting,
-                          decoration: const InputDecoration(
-                            labelText: 'الوحدة',
-                            hintText: 'كيس/حبة',
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'حذف الصنف',
-                        onPressed: _isSubmitting
-                            ? null
-                            : () {
-                                setState(() {
-                                  final removed = _itemRows.removeAt(i);
-                                  removed.dispose();
-                                  _itemsError = null;
-                                  _syncAmountFromItems();
-                                });
-                              },
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
-                          size: 20,
-                          color: AppColors.error,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _itemRows[i].qtyController,
-                          enabled: !_isSubmitting,
-                          textDirection: TextDirection.ltr,
-                          inputFormatters: const [AmountInputFormatter()],
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          onChanged: (_) => setState(_syncAmountFromItems),
-                          decoration: const InputDecoration(
-                            labelText: 'الكمية',
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _itemRows[i].priceController,
-                          enabled: !_isSubmitting,
-                          textDirection: TextDirection.ltr,
-                          inputFormatters: const [AmountInputFormatter()],
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          onChanged: (_) => setState(_syncAmountFromItems),
-                          decoration: InputDecoration(
-                            labelText: 'سعر الوحدة',
-                            suffixText: info.symbol,
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (_itemsError != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              _itemsError!,
-              style: const TextStyle(
-                color: AppColors.error,
-                fontSize: AppTypeSize.caption,
-                fontWeight: FontWeight.w500,
-              ),
+          if (choices.length > 1) ...[
+            const SizedBox(width: 2),
+            const Icon(
+              Icons.expand_more_rounded,
+              size: 16,
+              color: AppColors.primaryDark,
             ),
           ],
         ],
       ),
     );
+    if (choices.length < 2) return chip;
+    return PopupMenuButton<String>(
+      tooltip: 'تغيير العملة',
+      enabled: !_isSubmitting,
+      initialValue: _selectedCurrency,
+      onSelected: (value) => setState(() {
+        _selectedCurrency = value;
+        _syncAmountFromItems();
+      }),
+      itemBuilder: (_) => [
+        for (final code in choices)
+          PopupMenuItem(
+            value: code,
+            child: Text(
+              '${_currencyInfo(code).name} (${_currencyInfo(code).symbol})',
+            ),
+          ),
+      ],
+      child: chip,
+    );
   }
 
-  /// حقل إدخال المبلغ المالي
-  Widget _buildAmountInput() {
-    final currSymbol = _currencyInfo(_selectedCurrency).symbol;
-    final lockedByItems = _entryType == 'debt' && _itemRows.isNotEmpty;
+  Widget _buildItemsSection() {
+    final total = _amountController.text.trim();
+    Widget header(String text, {int flex = 0, double? width}) {
+      final label = Text(text, style: AppTypography.caption());
+      return width != null
+          ? SizedBox(width: width, child: label)
+          : Expanded(flex: flex, child: label);
+    }
 
-    return TextFormField(
-      controller: _amountController,
-      enabled: !_isSubmitting,
-      readOnly: lockedByItems,
-      textDirection: TextDirection.ltr,
-      // Keep the number at the start edge, apart from the currency suffix.
-      textAlign: TextAlign.right,
-      inputFormatters: const [AmountInputFormatter()],
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      style: const TextStyle(
-        fontSize: AppTypeSize.pageTitle,
-        fontWeight: FontWeight.w700,
-        color: AppColors.textPrimary,
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'الأصناف',
+                  style: AppTypography.bodyMedium(
+                    color: AppColors.textPrimary,
+                  ).copyWith(fontWeight: FontWeight.w500),
+                ),
+              ),
+              if (_itemRows.isNotEmpty)
+                Text('${_itemRows.length} صنف', style: AppTypography.caption()),
+            ],
+          ),
+          if (_itemRows.isEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'اختياري: أضف الأصناف وسيُحسب المبلغ تلقائيًا.',
+              style: AppTypography.caption(),
+            ),
+          ] else ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                header('الصنف', flex: 1),
+                const SizedBox(width: 6),
+                header('الكمية', width: _qtyWidth),
+                const SizedBox(width: 6),
+                header('السعر', width: _priceWidth),
+                const SizedBox(width: 30),
+              ],
+            ),
+            for (var i = 0; i < _itemRows.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: _itemRow(i),
+              ),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: _isSubmitting || _itemRows.length >= 50
+                    ? null
+                    : _addItemRow,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 36),
+                ),
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                label: Text(_itemRows.isEmpty ? 'إضافة صنف' : 'صنف آخر'),
+              ),
+              const SizedBox(width: 8),
+              if (_itemRows.isNotEmpty && total.isNotEmpty)
+                Expanded(
+                  child: Text(
+                    'المجموع  ${formatMoneyAmount(_parseNum(total) ?? 0, _selectedCurrency)}',
+                    textAlign: TextAlign.end,
+                    maxLines: 2,
+                    style: AppTypography.bodySmall(
+                      color: AppColors.textPrimary,
+                    ).copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+            ],
+          ),
+          if (_itemsError != null)
+            Text(
+              _itemsError!,
+              style: AppTypography.caption(color: AppColors.error),
+            ),
+        ],
       ),
-      decoration: InputDecoration(
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 12,
+    );
+  }
+
+  static const double _qtyWidth = 56;
+  static const double _priceWidth = 88;
+
+  void _addItemRow() {
+    final row = _ItemDraftRow();
+    setState(() {
+      _itemRows.add(row);
+      _itemsError = null;
+      _syncAmountFromItems();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) row.nameFocus.requestFocus();
+    });
+  }
+
+  /// One line per item: name, quantity, unit price, remove.
+  Widget _itemRow(int i) {
+    final row = _itemRows[i];
+    const style = TextStyle(fontSize: AppTypeSize.label);
+    InputDecoration box(String hint) => InputDecoration(
+      isDense: true,
+      hintText: hint,
+      filled: true,
+      fillColor: AppColors.backgroundLight,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: row.nameController,
+            focusNode: row.nameFocus,
+            enabled: !_isSubmitting,
+            style: style,
+            textInputAction: TextInputAction.next,
+            decoration: box('مثال: سكر كيس'),
+          ),
         ),
-        labelText: 'المبلغ',
-        hintText: '0.00',
-        helperText: lockedByItems
-            ? 'يُحسب تلقائيًا من مجموع الأصناف'
-            : null,
-        prefixIcon: const Icon(Icons.payments_outlined, size: 22),
-        suffixText: currSymbol,
-        suffixStyle: const TextStyle(
-          fontSize: AppTypeSize.label,
-          fontWeight: FontWeight.w500,
-          color: AppColors.primary,
+        const SizedBox(width: 6),
+        SizedBox(
+          width: _qtyWidth,
+          child: TextField(
+            controller: row.qtyController,
+            enabled: !_isSubmitting,
+            style: style,
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.ltr,
+            textInputAction: TextInputAction.next,
+            inputFormatters: const [AmountInputFormatter()],
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(_syncAmountFromItems),
+            decoration: box('1'),
+          ),
         ),
-        filled: true,
-        fillColor: AppColors.backgroundLight,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-          borderSide: const BorderSide(color: AppColors.neutralBorder),
+        const SizedBox(width: 6),
+        SizedBox(
+          width: _priceWidth,
+          child: TextField(
+            controller: row.priceController,
+            enabled: !_isSubmitting,
+            style: style,
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.ltr,
+            textInputAction: i == _itemRows.length - 1 && _itemRows.length < 50
+                ? TextInputAction.next
+                : TextInputAction.done,
+            inputFormatters: const [AmountInputFormatter()],
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(_syncAmountFromItems),
+            // "Next" on the last price starts the next item.
+            onSubmitted: (_) {
+              if (i == _itemRows.length - 1 &&
+                  _itemRows.length < 50 &&
+                  row.nameController.text.trim().isNotEmpty) {
+                _addItemRow();
+              }
+            },
+            decoration: box('0'),
+          ),
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-          borderSide: const BorderSide(color: AppColors.neutralBorder),
+        SizedBox(
+          width: 30,
+          child: IconButton(
+            tooltip: 'حذف الصنف',
+            padding: EdgeInsets.zero,
+            visualDensity: VisualDensity.compact,
+            onPressed: _isSubmitting
+                ? null
+                : () => setState(() {
+                    _itemRows.removeAt(i).dispose();
+                    _itemsError = null;
+                    _syncAmountFromItems();
+                    if (_itemRows.isEmpty) _amountController.clear();
+                  }),
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 18,
+              color: AppColors.textMuted,
+            ),
+          ),
         ),
-      ),
-      validator: (val) {
-        if (val == null || val.trim().isEmpty) return 'يرجى إدخال المبلغ';
-        final decimalScale = _currencyInfo(_selectedCurrency).decimalScale;
-        Money? parsedMoney;
-        try {
-          parsedMoney = Money.fromCurrencyText(
-            val.trim(),
-            decimalScale: decimalScale,
-          );
-        } on FormatException {
-          if (Money.tryParse(val.trim()) != null) {
-            return 'تسمح عملة $_selectedCurrency بـ $decimalScale منازل عشرية فقط';
-          }
-          return 'يرجى إدخال مبلغ صحيح';
-        }
-        final parsed = parsedMoney.toDouble();
-        if (!parsed.isFinite) {
-          return 'Ø§Ù„Ù…Ø¨Ù„Øº ØºÙŠØ± ØµØ§Ù„Ø­';
-        }
-        if (parsed > 900000000000000) {
-          return 'Ø§Ù„Ù…Ø¨Ù„Øº Ø£ÙƒØ¨Ø± Ù…Ù† Ø§Ù„Ø­Ø¯ Ø§Ù„Ù…Ø³Ù…ÙˆØ­';
-        }
-        final normalized = val.trim().replaceAll(',', '.');
-        final fraction = normalized.contains('.')
-            ? normalized.split('.').last
-            : '';
-        if (fraction.length > 4) {
-          return 'ÙŠØ³Ù…Ø­ Ø¨Ø£Ø±Ø¨Ø¹ Ù…Ù†Ø§Ø²Ù„ Ø¹Ø´Ø±ÙŠØ© ÙƒØ­Ø¯ Ø£Ù‚ØµÙ‰';
-        }
-        if (parsed <= 0) {
-          return 'يرجى إدخال رقم صحيح أكبر من الصفر';
-        }
-        return null;
-      },
+      ],
+    );
+  }
+
+  String? _validateAmount(String? val) {
+    if (val == null || val.trim().isEmpty) return 'يرجى إدخال المبلغ';
+    final decimalScale = _currencyInfo(_selectedCurrency).decimalScale;
+    Money? parsedMoney;
+    try {
+      parsedMoney = Money.fromCurrencyText(
+        val.trim(),
+        decimalScale: decimalScale,
+      );
+    } on FormatException {
+      if (Money.tryParse(val.trim()) != null) {
+        return 'تسمح ${_currencyInfo(_selectedCurrency).name} بـ $decimalScale منازل عشرية فقط';
+      }
+      return 'يرجى إدخال مبلغ صحيح';
+    }
+    final parsed = parsedMoney.toDouble();
+    if (!parsed.isFinite) return 'المبلغ غير صالح';
+    if (parsed > 900000000000000) return 'المبلغ أكبر من الحد المسموح';
+    final normalized = val.trim().replaceAll(',', '.');
+    final fraction = normalized.contains('.') ? normalized.split('.').last : '';
+    if (fraction.length > 4) return 'يسمح بأربع منازل عشرية كحد أقصى';
+    if (parsed <= 0) return 'يرجى إدخال رقم صحيح أكبر من الصفر';
+    return null;
+  }
+
+  /// The amount, large, with its currency beside it.
+  Widget _buildAmountInput() {
+    final lockedByItems = _entryType == 'debt' && _itemRows.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: _fieldLabel('المبلغ')),
+            _buildCurrencySelector(),
+          ],
+        ),
+        TextFormField(
+          controller: _amountController,
+          enabled: !_isSubmitting,
+          readOnly: lockedByItems,
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.right,
+          inputFormatters: const [AmountInputFormatter()],
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          style: AppTypography.financialAmount(
+            color: lockedByItems
+                ? AppColors.textSecondary
+                : AppColors.textPrimary,
+          ),
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: '0',
+            hintStyle: AppTypography.financialAmount(
+              color: AppColors.textMuted,
+            ),
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            filled: false,
+            contentPadding: const EdgeInsets.symmetric(vertical: 6),
+            suffixText: _currencyInfo(_selectedCurrency).symbol,
+            suffixStyle: AppTypography.titleMedium(color: AppColors.textMuted),
+            helperText: lockedByItems ? 'يُحسب من مجموع الأصناف' : null,
+          ),
+          validator: _validateAmount,
+        ),
+        const Divider(height: 1),
+      ],
     );
   }
 
   /// تصنيف غرض الدين
-  Widget _buildDebtCategorySelector() => _selectionField(
-    label: 'التصنيف',
-    value: _selectedCategory,
-    icon: Icons.category_outlined,
-    choices: const {
-      'goods': 'بضاعة / مشتريات',
-      'cash': 'نقد / قرض مالي',
-      'service': 'خدمة / عمل',
-      'transfer': 'حوالة عن العميل',
-    },
-    onChanged: (value) => setState(() => _selectedCategory = value),
+  Widget _buildDebtCategorySelector() => SegmentedPills<String>(
+    options: const [
+      ('goods', 'بضاعة'),
+      ('cash', 'نقد'),
+      ('service', 'خدمة'),
+      ('transfer', 'حوالة'),
+    ],
+    selected: _selectedCategory,
+    enabled: !_isSubmitting,
+    onSelected: (value) => setState(() => _selectedCategory = value),
   );
 
-  Widget _buildPaymentMethodSelector() => _selectionField(
-    label: 'طريقة السداد',
-    value: _selectedPaymentMethod,
-    icon: Icons.account_balance_wallet_outlined,
-    choices: const {
-      'cash': 'نقدًا',
-      'bank_transfer': 'تحويل بنكي / صرافة',
-      'cheque': 'شيك / كمبيالة',
-      'offset': 'مقاصة / تسوية',
-    },
-    onChanged: (value) => setState(() => _selectedPaymentMethod = value),
-  );
-
-  Widget _selectionField({
-    required String label,
-    required String value,
-    required IconData icon,
-    required Map<String, String> choices,
-    required ValueChanged<String> onChanged,
-  }) => DropdownButtonFormField<String>(
-    key: ValueKey(label),
-    initialValue: value,
-    isExpanded: true,
-    decoration: InputDecoration(
-      isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      labelText: label,
-    ),
-    items: choices.entries
-        .map(
-          (entry) => DropdownMenuItem(
-            value: entry.key,
-            child: Text(
-              entry.value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: AppTypeSize.detail,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-          ),
-        )
-        .toList(),
-    onChanged: _isSubmitting
-        ? null
-        : (selected) {
-            if (selected != null) onChanged(selected);
-          },
+  Widget _buildPaymentMethodSelector() => SegmentedPills<String>(
+    options: const [
+      ('cash', 'نقدًا'),
+      ('bank_transfer', 'تحويل'),
+      ('cheque', 'شيك'),
+      ('offset', 'مقاصة'),
+    ],
+    selected: _selectedPaymentMethod,
+    enabled: !_isSubmitting,
+    onSelected: (value) => setState(() => _selectedPaymentMethod = value),
   );
 
   /// حقول تفاصيل التحويل البنكي / الصرافة
@@ -1147,12 +1007,14 @@ class _CreateLedgerEntrySheetState
 }
 
 class _ItemDraftRow {
+  final FocusNode nameFocus = FocusNode();
   final TextEditingController nameController = TextEditingController();
   final TextEditingController unitController = TextEditingController();
   final TextEditingController qtyController = TextEditingController(text: '1');
   final TextEditingController priceController = TextEditingController();
 
   void dispose() {
+    nameFocus.dispose();
     nameController.dispose();
     unitController.dispose();
     qtyController.dispose();
