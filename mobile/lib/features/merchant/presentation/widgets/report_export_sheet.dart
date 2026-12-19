@@ -4,6 +4,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_decorations.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../core/services/file_export_service.dart';
 import '../../../../shared/widgets/home_components.dart';
 import '../../../../shared/widgets/top_notice.dart';
 import '../../data/report_export.dart';
@@ -29,10 +30,13 @@ class ReportExportSheet extends StatefulWidget {
 class _ReportExportSheetState extends State<ReportExportSheet> {
   ReportLevel _level = ReportLevel.balances;
   ReportFormat _format = ReportFormat.pdf;
-  bool _busy = false;
 
-  Future<void> _export() async {
-    setState(() => _busy = true);
+  /// Which button is working: true = save, false = share, null = idle.
+  bool? _busySaving;
+  bool get _busy => _busySaving != null;
+
+  Future<void> _export({required bool save}) async {
+    setState(() => _busySaving = save);
     final data = widget.data;
     try {
       final bytes = _format == ReportFormat.pdf
@@ -40,18 +44,30 @@ class _ReportExportSheetState extends State<ReportExportSheet> {
           : buildReportCsv(data, _level);
       if (!mounted) return;
       final name = data.fileName(_level, _format);
+      final mimeType = _format == ReportFormat.pdf
+          ? 'application/pdf'
+          : 'text/csv';
+      if (save) {
+        final saved = await FileExportService.saveToDevice(
+          bytes: bytes,
+          fileName: name,
+          mimeType: mimeType,
+        );
+        if (saved == null || !mounted) return;
+        final messenger = TopNotice.of(context);
+        Navigator.of(context).pop();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('تم حفظ التقرير: $saved'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+        return;
+      }
       final box = context.findRenderObject() as RenderBox?;
       await SharePlus.instance.share(
         ShareParams(
-          files: [
-            XFile.fromData(
-              bytes,
-              name: name,
-              mimeType: _format == ReportFormat.pdf
-                  ? 'application/pdf'
-                  : 'text/csv',
-            ),
-          ],
+          files: [XFile.fromData(bytes, name: name, mimeType: mimeType)],
           fileNameOverrides: [name],
           subject: 'تقرير ${data.businessName}',
           sharePositionOrigin: box == null
@@ -69,7 +85,7 @@ class _ReportExportSheetState extends State<ReportExportSheet> {
         ),
       );
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _busySaving = null);
     }
   }
 
@@ -123,19 +139,39 @@ class _ReportExportSheetState extends State<ReportExportSheet> {
             onSelected: (f) => setState(() => _format = f),
           ),
           const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: _busy ? null : _export,
-            icon: _busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColors.white,
-                    ),
-                  )
-                : const Icon(Icons.ios_share_rounded),
-            label: Text(_busy ? 'جارٍ إنشاء التقرير…' : 'تصدير ومشاركة'),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : () => _export(save: true),
+                  icon: _busySaving == true
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.white,
+                          ),
+                        )
+                      : const Icon(Icons.download_rounded),
+                  label: const Text('حفظ في الجهاز'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _export(save: false),
+                  icon: _busySaving == false
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.ios_share_rounded),
+                  label: const Text('مشاركة'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
