@@ -75,7 +75,7 @@ docker compose --profile postgres -f docker-compose.yml -f docker-compose.stagin
 
 ```bash
 export SUPABASE_PROJECT_REF=xxxxxxxxxxxxxxxxxxxx
-CONFIRM_STAGING_BYPASS=ENABLE_TEMPORARILY deploy/staging/enable-direct-signup.sh
+CONFIRM_STAGING_BYPASS=ENABLE_TEMPORARILY CONFIRM_STAGING_PROJECT_REF=xxxxxxxxxxxxxxxxxxxx PRODUCTION_PROJECT_REF=<production-ref> deploy/staging/enable-direct-signup.sh
 # ابن تطبيقاً داخلياً بعلم ALLOW_STAGING_DIRECT_AUTH=true
 # وبعد الاختبار مباشرة:
 deploy/staging/disable-direct-signup.sh

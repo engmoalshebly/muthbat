@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../presentation/validators/auth_validators.dart';
+
 /// Outcome of a password check or change made through `change-password`.
 enum AccountPasswordResult {
   success,
@@ -25,15 +27,37 @@ class AccountPasswordService {
   final SupabaseClient? _injected;
   SupabaseClient get _client => _injected ?? Supabase.instance.client;
 
+  /// The new password is saved with 0-9 digits, like every new password.
   Future<AccountPasswordResult> change({
     required String currentPassword,
     required String newPassword,
-  }) =>
-      _call({'current_password': currentPassword, 'new_password': newPassword});
+  }) => _withCurrent(
+    currentPassword,
+    (current) => _call({
+      'current_password': current,
+      'new_password': AuthValidators.normalizePasswordDigits(newPassword),
+    }),
+  );
 
   /// Proves the current password without changing anything.
-  Future<AccountPasswordResult> verify(String currentPassword) =>
-      _call({'current_password': currentPassword, 'verify_only': true});
+  Future<AccountPasswordResult> verify(String currentPassword) => _withCurrent(
+    currentPassword,
+    (current) => _call({'current_password': current, 'verify_only': true}),
+  );
+
+  /// An older password may have been saved with Arabic digits: when the 0-9
+  /// form is refused, the password as typed is tried once.
+  Future<AccountPasswordResult> _withCurrent(
+    String currentPassword,
+    Future<AccountPasswordResult> Function(String current) attempt,
+  ) async {
+    final forms = AuthValidators.passwordCandidates(currentPassword);
+    var result = await attempt(forms.first);
+    if (result == AccountPasswordResult.wrongPassword && forms.length > 1) {
+      result = await attempt(forms.last);
+    }
+    return result;
+  }
 
   Future<AccountPasswordResult> _call(Map<String, dynamic> body) async {
     if (_client.auth.currentSession == null) {

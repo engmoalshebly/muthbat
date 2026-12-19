@@ -17,6 +17,9 @@ minimum_password_length = 8
 [auth.email]
 enabled = false
 enable_signup = false
+# A password change made with a session (updateUser) must prove the current
+# password; the app changes passwords only through change-password.
+require_current_password = true
 
 # Account creation is performed only by the WhatsApp OTP Edge Function using the
 # service role. Native GoTrue phone signup/OTP stays disabled; the resulting

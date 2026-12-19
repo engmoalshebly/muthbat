@@ -29,3 +29,13 @@ String arabicSince(Duration elapsed) {
   if (elapsed.inDays < 1) return 'منذ ${arabicHours(elapsed.inHours)}';
   return 'منذ ${arabicDayCount(elapsed.inDays)}';
 }
+
+/// How long to wait before trying again, rounded up: "دقيقة"، "5 دقائق"،
+/// "ساعتين". Under a minute still reads "دقيقة".
+String arabicWait(Duration wait) {
+  final seconds = wait.inSeconds < 1 ? 1 : wait.inSeconds;
+  if (seconds <= 3600 && seconds % 3600 != 0) {
+    return arabicMinutes((seconds / 60).ceil());
+  }
+  return arabicHours((seconds / 3600).ceil());
+}

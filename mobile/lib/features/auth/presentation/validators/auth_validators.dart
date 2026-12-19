@@ -29,7 +29,13 @@ class AuthValidators {
 
     if (digits.startsWith(countryDigits) &&
         digits.length > countryDigits.length + 6) {
-      return '+$digits';
+      // "+967 0777…": the trunk zero is dialled only inside the country and
+      // never follows the country code (Italy alone keeps it).
+      var national = digits.substring(countryDigits.length);
+      if (national.startsWith('0') && countryDigits != '39') {
+        national = national.substring(1);
+      }
+      return '+$countryDigits$national';
     }
 
     if (digits.startsWith('0')) {
@@ -77,6 +83,31 @@ class AuthValidators {
       return 'الاسم يحتوي على محارف غير صالحة';
     }
     return null;
+  }
+
+  /// Arabic-Indic and Persian digits in a password become 0-9, so the same
+  /// password works from an Arabic or a Latin keyboard. Other characters are
+  /// kept as typed.
+  static String normalizePasswordDigits(String value) {
+    final buffer = StringBuffer();
+    for (final rune in value.runes) {
+      if (rune >= 0x0660 && rune <= 0x0669) {
+        buffer.writeCharCode(0x30 + rune - 0x0660);
+      } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+        buffer.writeCharCode(0x30 + rune - 0x06F0);
+      } else {
+        buffer.writeCharCode(rune);
+      }
+    }
+    return buffer.toString();
+  }
+
+  /// The forms to try for an existing password: digits as 0-9 first, then
+  /// as typed, for an account whose password was saved with Arabic digits
+  /// before passwords were normalized.
+  static List<String> passwordCandidates(String value) {
+    final normalized = normalizePasswordDigits(value);
+    return normalized == value ? [value] : [normalized, value];
   }
 
   static String? passwordError(String value) {

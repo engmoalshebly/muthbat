@@ -48,6 +48,10 @@
 
 تُدار إعدادات Phone Auth الحالية عبر Management API بتغيير `external_phone_enabled=true`, `disable_signup=true`, `sms_autoconfirm=true`. انتبه إلى أن `supabase config push` مع جميع مزودي SMS معطلين قد يعطل Phone Auth مرة أخرى؛ راجع `/auth/v1/settings` بعد أي نشر إعدادات.
 
+> **تثبيت رقم الحساب:** مع `sms_autoconfirm=true` يستطيع نظام الدخول نقل حساب إلى رقم آخر دون رمز، فيُربط بالحساب سجل ذلك الرقم عند التجار. لذلك يمنع المشغّل `guard_auth_phone_change` على `auth.users` (الترحيل `20261219200000_auth_high_fixes`) أي تغيير لرقم حساب موثّق، مهما كانت إعدادات Auth. الحذف الناعم مسموح، والتصحيح المقصود من المشغّل يتطلب `set_config('muthbat.allow_phone_change','on',true)` في المعاملة نفسها. لا تُزل هذا المشغّل قبل إيقاف التأكيد التلقائي بمزوّد SMS يعمل.
+
+> **كلمة المرور الحالية:** فعّل `security_update_password_require_current_password=true` (Management API: `PATCH /v1/projects/<ref>/config/auth`). بدونه يستطيع من يملك جلسة مسروقة تغيير كلمة المرور مباشرة عبر `updateUser` دون معرفة الحالية، فيتجاوز دالة `change-password`. التطبيق لا يستدعي `updateUser` لكلمة المرور، فالتفعيل لا يكسر شيئًا: التغيير والاستعادة يمرّان عبر الخادم بمفتاح الخدمة.
+
 يمكن إعادة التحقق بأوامر من جذر المستودع:
 
 ```powershell
