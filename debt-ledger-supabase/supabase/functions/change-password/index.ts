@@ -66,7 +66,7 @@ Deno.serve(async (request: Request) => {
       return verified;
     }
 
-    const { error: updateError } = await admin.auth.admin.updateUserById(user.id, { password: next });
+    const { error: updateError } = await admin.auth.admin.updateUserById(user.id, { password: next as string });
     if (updateError) {
       if (/weak|pwned|password/i.test(updateError.message ?? "")) {
         return errorResponse(request, 422, "weak_password", "Choose a stronger password.");

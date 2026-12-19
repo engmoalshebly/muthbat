@@ -56,7 +56,9 @@ begin
  if v_count<>1 then raise exception 'Automation duplicated notification'; end if;
  select count(*) into v_count from public.reminders where business_id=b;
  if v_count<>1 then raise exception 'Automation duplicated reminder'; end if;
- if exists(select 1 from public.reminders where business_id=b and status='sent') then raise exception 'Reminder falsely marked sent'; end if;
+ -- The in-app notification is the delivery, so the reminder is recorded as sent
+ -- (20261219170000); it no longer sits in 'queued' forever.
+ if not exists(select 1 from public.reminders where business_id=b and status='sent' and sent_at is not null) then raise exception 'Delivered reminder not marked sent'; end if;
 
  if has_function_privilege('anon','public.register_android_push_token(uuid,text)','execute') then raise exception 'Anonymous token registration allowed'; end if;
  if has_function_privilege('authenticated','public.service_dispatch_automation(uuid,uuid,public.notification_type,text,text,text,uuid,jsonb,boolean)','execute') then raise exception 'Client can dispatch automation'; end if;
