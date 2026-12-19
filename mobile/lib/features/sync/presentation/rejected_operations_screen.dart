@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_scale.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -49,7 +50,7 @@ class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
       await SyncEngine.instance.triggerSync();
     } on StateError catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        TopNotice.of(
           context,
         ).showSnackBar(SnackBar(content: Text(error.message)));
       }
@@ -125,8 +126,8 @@ class _RejectedOperationCard extends StatelessWidget {
     final payload = _payload(operation['payload_json']);
     final amount = payload['p_amount'] ?? payload['amount'];
     final currency = payload['p_currency_code'] ?? payload['currencyCode'];
-    final error = operation['last_error'] as String? ?? 'رفض الخادم العملية';
     final code = operation['last_error_code'] as String?;
+    final error = rejectionReason(operation['last_error'] as String?);
     final name = operation['customer_name'] as String?;
     final dependents = operation['dependent_count'] as num? ?? 0;
     return Card(
@@ -260,4 +261,25 @@ class _RejectedOperationCard extends StatelessWidget {
     'customer_directory' => 'إضافة عميل مرفوضة',
     _ => 'عملية مرفوضة ($command)',
   };
+}
+
+/// The server's reason for refusing an operation, in words the merchant can
+/// act on. Unknown reasons are shown as the server sent them.
+String rejectionReason(String? serverError) {
+  final text = serverError?.trim() ?? '';
+  if (text.isEmpty) return 'رفض الخادم العملية';
+  const known = {
+    'Accounting period is closed':
+        'تاريخ العملية يقع في فترة محاسبية مقفلة، فلا يقبلها الخادم. سجّلها من جديد بتاريخ اليوم.',
+    'Currency not allowed':
+        'عملة العملية غير مفعّلة في المتجر. فعّلها من «العملات» ثم سجّل العملية من جديد.',
+    'Currencies with ledger entries':
+        'لا يمكن إيقاف عملة عليها قيود مسجلة؛ بقيت العملات كما كانت.',
+    'Business is not active': 'المتجر مغلق، فلا تُقبل عمليات جديدة عليه.',
+    'Not authorized': 'لم تعد لديك صلاحية لهذه العملية في المتجر.',
+  };
+  for (final entry in known.entries) {
+    if (text.contains(entry.key)) return entry.value;
+  }
+  return text;
 }

@@ -70,7 +70,7 @@ class CountryCodePickerButton extends StatelessWidget {
       context: context,
       backgroundColor: AppColors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
       ),
       builder: (ctx) {
         return SafeArea(

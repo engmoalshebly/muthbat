@@ -16,7 +16,7 @@ void main() {
   const owner = 'f1960000-0000-0000-0000-000000000001';
   const other = 'f1960000-0000-0000-0000-000000000002';
   late SupabaseClient client;
-  var failPage = false, replyClosed = false;
+  var failPage = false, replyClosed = false, refuseShortObjection = false;
   final actions = <Map<String, dynamic>>[];
   final store = AppDatabase.instance;
   setUpAll(() async {
@@ -103,6 +103,14 @@ void main() {
               'message': 'Dispute is already resolved',
             }, 400);
           }
+          if (refuseShortObjection &&
+              (payload['p_payload'] as Map)['kind'] == 'dispute') {
+            return respond({
+              'code': '23514',
+              'message':
+                  'new row for relation "disputes" violates check constraint "disputes_description_check"',
+            }, 400);
+          }
           return respond({'completed': true});
         }
         throw StateError('Unexpected request ${request.url}');
@@ -160,6 +168,77 @@ void main() {
       expect(await repo.pendingActions(), isEmpty);
       expect(actions.map((a) => a['p_request_id']).toSet(), {first['id']});
       expect(CustomerOutbox.changes.value, greaterThan(0));
+    },
+  );
+  test(
+    'an objection the server refuses fails clearly, does not hold back later requests and can be deleted',
+    () async {
+      final repo = CustomerRepository(client: client);
+      await repo.openDispute(
+        entryId: 'entry-short',
+        reason: 'wrong_amount',
+        description: 'المبلغ خطأ',
+      );
+      await repo.replyToDispute('dispute-1', 'رد بعد الاعتراض');
+      refuseShortObjection = true;
+      await repo.flushOutbox();
+      refuseShortObjection = false;
+      final left = await repo.pendingActions();
+      expect(left, hasLength(1));
+      expect(left.single['status'], 'failed');
+      expect(left.single['error'], contains('5 أحرف'));
+      expect(
+        CustomerRepository.isFinalRefusal(left.single['error'] as String),
+        isTrue,
+      );
+      await repo.discardAction(left.single['id'] as String);
+      expect(await repo.pendingActions(), isEmpty);
+    },
+  );
+  test(
+    'a refused objection can be corrected and sent under the same request id',
+    () async {
+      final repo = CustomerRepository(client: client);
+      await repo.openDispute(
+        entryId: 'entry-fix',
+        reason: 'wrong_amount',
+        description: 'المبلغ خطأ',
+      );
+      refuseShortObjection = true;
+      await repo.flushOutbox();
+      refuseShortObjection = false;
+      final failed = (await repo.pendingActions()).single;
+      await expectLater(
+        repo.reviseDispute(failed['id'] as String, 'خطأ'),
+        throwsArgumentError,
+      );
+      await repo.reviseDispute(
+        failed['id'] as String,
+        'المبلغ المسجل 500 والصحيح 50',
+      );
+      await repo.flushOutbox();
+      expect(await repo.pendingActions(), isEmpty);
+      final sent = actions.last;
+      expect(sent['p_request_id'], failed['id']);
+      expect(
+        (sent['p_payload'] as Map)['description'],
+        'المبلغ المسجل 500 والصحيح 50',
+      );
+    },
+  );
+  test(
+    'objections shorter than the server allows are refused before saving',
+    () async {
+      final repo = CustomerRepository(client: client);
+      await expectLater(
+        repo.openDispute(
+          entryId: 'entry-tiny',
+          reason: 'wrong_amount',
+          description: 'خطأ',
+        ),
+        throwsArgumentError,
+      );
+      expect(await repo.pendingActions(), isEmpty);
     },
   );
   test(

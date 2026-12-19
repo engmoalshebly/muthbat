@@ -1,0 +1,51 @@
+---
+import { Image } from 'astro:assets';
+import markWhite from '../assets/brand/mark-white.png';
+import { footerColumns, site } from '../data/site';
+
+const year = new Date().getFullYear();
+---
+
+<footer class="bg-brand-dark text-white/80">
+  <div class="container-page grid gap-10 py-16 md:grid-cols-[1.4fr_repeat(3,1fr)]">
+    <div>
+      <a href="/" class="inline-flex items-center gap-3" aria-label={`${site.name} — الرئيسية`}>
+        <Image src={markWhite} alt="" width={56} height={56} densities={[1, 2, 3]} class="size-14" />
+        <span class="text-2xl font-extrabold text-white">{site.name}</span>
+      </a>
+      <p class="mt-4 font-bold text-white">{site.slogan}</p>
+      <p class="mt-2 max-w-xs text-sm">دفتر ديون رقمي يحفظ حق التاجر والزبون معًا.</p>
+    </div>
+
+    {
+      footerColumns.map((column) => (
+        <nav aria-label={column.title}>
+          <h2 class="text-sm font-bold text-white">{column.title}</h2>
+          <ul class="mt-4 space-y-3 text-sm">
+            {column.links.map((link) => (
+              <li>
+                <a href={link.href} class="hover:text-white">
+                  {link.label}
+                </a>
+              </li>
+            ))}
+            {column.title === 'المساعدة' && (
+              <li>
+                <a href={`mailto:${site.supportEmail}`} class="hover:text-white" dir="ltr">
+                  {site.supportEmail}
+                </a>
+              </li>
+            )}
+          </ul>
+        </nav>
+      ))
+    }
+  </div>
+
+  <div class="border-t border-white/10">
+    <div class="container-page flex flex-col gap-2 py-6 text-xs sm:flex-row sm:justify-between">
+      <p>© {year} {site.name} <span dir="ltr">{site.nameLatin}</span> — جميع الحقوق محفوظة</p>
+      <p>مُثبَت أداة توثيق، وليس بنكًا أو وسيط دفع.</p>
+    </div>
+  </div>
+</footer>

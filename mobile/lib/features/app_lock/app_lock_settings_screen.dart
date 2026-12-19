@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_scale.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
 import '../auth/presentation/widgets/pin_code_fields.dart';
 
@@ -60,10 +61,11 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
     final pin = await _askPin(confirm: false, title: 'تحقق من الرمز الحالي');
     if (pin == null) return false;
     final ok = await AppLockService.instance.verifyPin(pin);
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('رمز القفل غير صحيح')));
+    if (!ok) {
+      final message = await AppLockService.instance.pinRefusalMessage();
+      if (mounted) {
+        TopNotice.of(context).showSnackBar(SnackBar(content: Text(message)));
+      }
     }
     return ok;
   }
@@ -99,17 +101,30 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
     if (!_enabled || !_biometricAvailable) return;
     if (!await _verifyCurrentPin()) return;
     if (value) {
-      final verified = await BiometricAuth.instance.authenticate(
+      final result = await BiometricAuth.instance.attempt(
         reason: 'فعّل فتح مُثبَت بالبصمة',
       );
-      if (!verified) return;
+      if (!result.succeeded) {
+        if (mounted && result.message != null) {
+          TopNotice.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(result.message!)));
+        }
+        // The phone's enrolment may have changed since this screen opened.
+        final available = await BiometricAuth.instance.isAvailable;
+        if (mounted) setState(() => _biometricAvailable = available);
+        return;
+      }
     }
     await AppLockService.instance.setBiometricEnabled(value);
     if (mounted) setState(() => _biometric = value);
   }
 
   Future<void> _setTimeout(int? seconds) async {
-    if (seconds == null) return;
+    if (seconds == null || seconds == _timeoutSeconds) return;
+    // A longer delay leaves the app open longer: only the PIN holder may
+    // allow it. Locking sooner needs no check.
+    if (seconds > _timeoutSeconds && !await _verifyCurrentPin()) return;
     await AppLockService.instance.setAutoLockTimeout(
       Duration(seconds: seconds),
     );
@@ -141,6 +156,14 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
                   'رمز القفل يحمي فتح التطبيق على هذا الجهاز، ولا يستبدل كلمة سر الحساب أو تشفير النسخة الاحتياطية.',
                   textAlign: TextAlign.center,
                 ),
+                const SizedBox(height: 8),
+                const Text(
+                  'إن نسيت الرمز يُعاد ضبطه بكلمة مرور حسابك. أما بلا حساب فلا '
+                  'يُزال إلا بمسح بيانات التطبيق، ومعها دفتر الجهاز؛ لذا احفظ '
+                  'نسخة احتياطية من دفترك خارج الهاتف.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.warning),
+                ),
                 const SizedBox(height: 24),
                 FilledButton.icon(
                   onPressed: _saving ? null : _enableOrChangePin,
@@ -158,7 +181,7 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
                     subtitle: Text(
                       _biometricAvailable
                           ? 'يتطلب التحقق بالرمز قبل التفعيل'
-                          : 'غير متاح أو غير مهيأ على هذا الجهاز',
+                          : 'سجّل بصمة أو وجهًا في إعدادات الهاتف أولًا، ثم ارجع هنا',
                     ),
                   ),
                   ListTile(

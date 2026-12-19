@@ -78,6 +78,13 @@ void main() {
     resolutionSent = null;
     disputeGate = null;
     now = DateTime.utc(2026, 10, 19, 10);
+    // Every test starts as a device that has not downloaded the currency
+    // catalog yet, which is otherwise refreshed only every few hours.
+    await (await AppDatabase.instance.database).delete(
+      'local_sync_state',
+      where: 'key=?',
+      whereArgs: ['currency_catalog_pulled_at'],
+    );
     client = SupabaseClient(
       'https://example.test',
       'test-key',
@@ -327,8 +334,9 @@ void main() {
         }
         if (withDispute &&
             table == 'dispute_messages' &&
-            request.url.queryParameters['dispute_id'] ==
-                'eq.f1900000-0000-0000-0000-000000000070') {
+            (request.url.queryParameters['dispute_id'] ?? '').contains(
+              'f1900000-0000-0000-0000-000000000070',
+            )) {
           return respond([
             {
               'id': 'f1900000-0000-0000-0000-000000000072',
@@ -526,12 +534,19 @@ void main() {
           'f1900000-0000-0000-0000-000000000075',
         ]),
       );
+      // Both conversations are requested together, in one request (the
+      // client library itself repeats a request that got a 503).
+      final conversations = requests
+          .where((uri) => uri.path.endsWith('/dispute_messages'))
+          .map((uri) => uri.queryParameters['dispute_id'])
+          .toSet();
+      expect(conversations, hasLength(1));
       expect(
-        requests
-            .where((uri) => uri.path.endsWith('/dispute_messages'))
-            .map((uri) => uri.queryParameters['dispute_id'])
-            .toSet(),
-        hasLength(2),
+        conversations.single,
+        allOf(
+          contains('f1900000-0000-0000-0000-000000000070'),
+          contains('f1900000-0000-0000-0000-000000000075'),
+        ),
       );
     },
   );
@@ -732,7 +747,8 @@ void main() {
         expect(lastSuccess, now);
         events.clear();
         failingTable = table;
-        now = now.add(const Duration(hours: 1));
+        // Past the currency catalog refresh interval, so every table is read.
+        now = now.add(const Duration(hours: 7));
         expect(await engine.triggerSync(), isFalse);
         await Future<void>.delayed(Duration.zero);
         expect(events.last.state, SyncState.error);

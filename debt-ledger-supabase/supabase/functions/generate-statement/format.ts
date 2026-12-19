@@ -58,6 +58,54 @@ export function formatPeriodEnd(
   return formatDateInZone(lastIncluded.toISOString(), timeZone);
 }
 
+/** A YYYY-MM-DD date as every Muthbat document prints it: 2026/12/19. */
+export function slashDate(isoDate: string): string {
+  return isoDate.replaceAll("-", "/");
+}
+
+/**
+ * The one way amounts are written in documents, as in the app's
+ * documentAmount: grouped digits, at least two decimals, and a stored
+ * third or fourth decimal digit never dropped. The sign is not printed.
+ */
+export function documentAmount(amount: number): string {
+  return Math.abs(Number(amount) || 0).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  });
+}
+
+/**
+ * A balance that may be in the customer's favour: a negative balance is
+ * printed as the amount followed by «له», as the app's statements do.
+ */
+export function signedDocumentAmount(amount: number): string {
+  const value = Number(amount) || 0;
+  return value < 0 ? `${documentAmount(value)} له` : documentAmount(value);
+}
+
+export type CurrencyLabel = { name: string; symbol: string };
+
+const currencyLabels: Record<string, CurrencyLabel> = {
+  YER: { name: "ريال يمني", symbol: "ر.ي" },
+  SAR: { name: "ريال سعودي", symbol: "ر.س" },
+  USD: { name: "دولار أمريكي", symbol: "$" },
+  EUR: { name: "يورو", symbol: "€" },
+  AED: { name: "درهم إماراتي", symbol: "د.إ" },
+  KWD: { name: "دينار كويتي", symbol: "د.ك" },
+  QAR: { name: "ريال قطري", symbol: "ر.ق" },
+  BHD: { name: "دينار بحريني", symbol: "د.ب" },
+  OMR: { name: "ريال عماني", symbol: "ر.ع" },
+  GBP: { name: "جنيه إسترليني", symbol: "£" },
+  JPY: { name: "ين ياباني", symbol: "¥" },
+};
+
+/** Arabic name and symbol of a currency, matching the app's catalog. */
+export function currencyLabel(code: string): CurrencyLabel {
+  const upper = (code || "").toUpperCase();
+  return currencyLabels[upper] ?? { name: upper, symbol: upper };
+}
+
 export type ClosingSummary = {
   label: string;
   value: number;

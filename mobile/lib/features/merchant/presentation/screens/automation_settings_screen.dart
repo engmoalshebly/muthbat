@@ -260,15 +260,29 @@ class _AutomationSettingsScreenState
     _ => triggerType,
   };
 
+  /// The variables process-automation-rules fills for [triggerType], with
+  /// their Arabic names for the chips.
+  static Map<String, String> _templateVariables(String triggerType) =>
+      triggerType == 'dispute_sla'
+      ? const {'{business_name}': 'اسم المتجر', '{sla_days}': 'مدة المهلة'}
+      : const {
+          '{customer_name}': 'اسم العميل',
+          '{business_name}': 'اسم المتجر',
+          '{amount}': 'المبلغ المتبقي',
+          '{currency}': 'العملة',
+          '{due_date}': 'تاريخ الاستحقاق',
+        };
+
   String _ruleSubtitle(Map<String, dynamic> rule) {
     final type = rule['trigger_type']?.toString() ?? '';
     final days = (rule['offset_days'] as num?)?.toInt() ?? 0;
+    final period = arabicDays(days.abs());
     return switch (type) {
-      'before_due' => 'قبل الاستحقاق بـ ${days.abs()} يوم',
+      'before_due' => 'قبل الاستحقاق بـ$period',
       'on_due' => 'في نفس يوم الاستحقاق',
-      'after_due' => 'بعد الاستحقاق بـ ${days.abs()} يوم',
-      'dispute_sla' => 'بعد مرور ${days.abs()} يوم على الاعتراض',
-      _ => '$days يوم',
+      'after_due' => 'بعد الاستحقاق بـ$period',
+      'dispute_sla' => 'بعد مرور $period على الاعتراض',
+      _ => period,
     };
   }
 
@@ -305,6 +319,16 @@ class _AutomationSettingsScreenState
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (triggerType == 'dispute_sla') ...[
+                  Text(
+                    'تنبيه داخلي للمالك والمديرين: يصل مرة كل يوم ما دام '
+                    'اعتراض بلا رد بعد هذه المهلة، ولا يُرسل للعميل.',
+                    style: AppTypography.bodySmall(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (triggerType != 'on_due') ...[
                   TextField(
                     controller: daysCtrl,
@@ -331,18 +355,16 @@ class _AutomationSettingsScreenState
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final token in const [
-                      '{customer_name}',
-                      '{business_name}',
-                      '{sla_days}',
-                    ])
+                    // Only what the server fills for this kind of rule.
+                    for (final token in _templateVariables(triggerType).entries)
                       ActionChip(
-                        label: Text(token, textDirection: TextDirection.ltr),
+                        label: Text(token.value),
+                        tooltip: token.key,
                         onPressed: () {
                           final text = templateCtrl.text;
                           templateCtrl.text = text.isEmpty
-                              ? token
-                              : '$text $token';
+                              ? token.key
+                              : '$text ${token.key}';
                         },
                       ),
                   ],
@@ -358,15 +380,12 @@ class _AutomationSettingsScreenState
         ),
       ),
     );
-    if (saved != true || !mounted) {
-      daysCtrl.dispose();
-      templateCtrl.dispose();
-      return;
-    }
+    // The controllers are not disposed here: the sheet is still closing and
+    // its fields still use them. Nothing else listens to them, so they are
+    // simply collected with the sheet.
+    if (saved != true || !mounted) return;
     final template = templateCtrl.text.trim();
     final parsedDays = int.tryParse(daysCtrl.text.trim()) ?? initialDays;
-    daysCtrl.dispose();
-    templateCtrl.dispose();
     if (template.isEmpty || template.length > 1000) {
       TopNotice.of(context).showSnackBar(
         const SnackBar(
@@ -379,16 +398,16 @@ class _AutomationSettingsScreenState
     // The server shifts before_due forward (today + offset) and after_due
     // back (today - offset), so every stored offset is a positive day count.
     // before_due with 0 days would duplicate the on_due rule.
-    final clampedDays = parsedDays.clamp(triggerType == 'before_due' ? 1 : 0, 365);
+    final clampedDays = parsedDays.clamp(
+      triggerType == 'before_due' ? 1 : 0,
+      365,
+    );
     final signedOffset = triggerType == 'on_due' ? 0 : clampedDays;
     setState(() => _saving = true);
     try {
       await Supabase.instance.client
           .from('automation_rules')
-          .update({
-            'offset_days': signedOffset,
-            'message_template': template,
-          })
+          .update({'offset_days': signedOffset, 'message_template': template})
           .eq('id', rule['id'])
           .timeout(_timeout);
       await _load();
@@ -472,7 +491,7 @@ class _AutomationSettingsScreenState
                           style: TextStyle(fontWeight: FontWeight.w500),
                         ),
                         subtitle: const Text(
-                          'يرسل الخادم إشعارات الاستحقاق والمتأخرات تلقائيًا حسب القواعد النشطة',
+                          'يرسل الخادم تذكيرات الاستحقاق والمتأخرات حسب القواعد النشطة. عند إيقافه لا يُرسل أي تذكير للعملاء. تصل التذكيرات داخل التطبيق للعملاء الذين ربطوا حساباتهم فقط.',
                         ),
                       ),
                       const Divider(),
@@ -493,7 +512,10 @@ class _AutomationSettingsScreenState
                                       }
                                     }
                                   : null,
-                              icon: const Icon(Icons.schedule_rounded, size: 18),
+                              icon: const Icon(
+                                Icons.schedule_rounded,
+                                size: 18,
+                              ),
                               label: Text(
                                 'من ${_formatDisplayTime(_sendFrom)}',
                               ),
@@ -618,3 +640,11 @@ class _AutomationSettingsScreenState
     );
   }
 }
+
+/// Arabic counts agree with the noun: يوم واحد، يومين، 3 أيام، 11 يومًا.
+String arabicDays(int n) => switch (n) {
+  1 => 'يوم واحد',
+  2 => 'يومين',
+  >= 3 && <= 10 => '$n أيام',
+  _ => '$n يومًا',
+};

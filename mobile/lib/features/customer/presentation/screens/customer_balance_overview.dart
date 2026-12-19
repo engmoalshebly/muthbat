@@ -1,14 +1,11 @@
 import 'package:muthbat/core/finance/money.dart';
-import 'package:muthbat/shared/widgets/summary_card.dart';
-import 'package:muthbat/app/theme/app_scale.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
+import 'package:muthbat/shared/widgets/home_components.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart' show NumberFormat;
-import '../../../../app/theme/app_colors.dart';
-import '../../../../app/theme/app_decorations.dart';
 import '../../data/models/customer_summary_model.dart';
 
-/// Compact customer portfolio header. Currency totals stay separate to avoid
-/// presenting unlike currencies as one misleading amount.
+/// The customer's balance card: the same card as the merchant home, one
+/// page per currency, so unlike currencies are never added together.
 class CustomerBalanceOverview extends StatelessWidget {
   const CustomerBalanceOverview({super.key, required this.summaries});
 
@@ -17,187 +14,39 @@ class CustomerBalanceOverview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final totals = <String, List<int>>{};
+    final shops = <String, Set<String>>{};
     for (final account in summaries) {
       final values = totals.putIfAbsent(account.currencyCode, () => [0, 0]);
+      shops.putIfAbsent(account.currencyCode, () => {}).add(account.businessId);
       if (account.currentBalance > 0) {
         values[0] += Money.fromNum(account.currentBalance).minorUnits;
       } else if (account.currentBalance < 0) {
         values[1] += Money.fromNum(account.currentBalance.abs()).minorUnits;
       }
     }
-    final shopsCount = summaries.map((s) => s.businessId).toSet().length;
-    final format = NumberFormat('#,##0.####');
-
-    return SummaryCard(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'أرصدتك لدى المتاجر',
-                      style: TextStyle(
-                        color: AppColors.white,
-                        fontSize: AppTypeSize.body,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'ملخص الحساب',
-                      style: TextStyle(
-                        color: AppColors.onSummary,
-                        fontSize: AppTypeSize.caption,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Text(
-                '$shopsCount بقالات',
-                style: const TextStyle(
-                  color: AppColors.onSummary,
-                  fontSize: AppTypeSize.caption,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (totals.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.summaryTile,
-                borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
-              ),
-              child: const Text(
-                'ستظهر أرصدتك هنا بعد ربط حسابك بالمتاجر.',
-                style: TextStyle(color: AppColors.white),
-                textAlign: TextAlign.center,
-              ),
-            )
-          else
-            for (final total in totals.entries)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final amounts = total.value
-                        .map(
-                          (v) =>
-                              format.format(Money.fromMinorUnits(v).toDouble()),
-                        )
-                        .toList();
-                    final longest = amounts
-                        .map((a) => a.length + total.key.length + 1)
-                        .reduce((a, b) => a > b ? a : b);
-                    final needed =
-                        MediaQuery.textScalerOf(
-                              context,
-                            ).scale(AppTypeSize.action) *
-                            longest *
-                            .6 +
-                        48;
-                    final stack =
-                        constraints.maxWidth < 2 * needed + AppSpace.sm;
-                    return Wrap(
-                      spacing: AppSpace.sm,
-                      runSpacing: AppSpace.sm,
-                      children: [
-                        for (int i = 0; i < 2; i++)
-                          SizedBox(
-                            width: stack
-                                ? constraints.maxWidth
-                                : (constraints.maxWidth - AppSpace.sm) / 2,
-                            child: _BalanceTile(
-                              label: i == 0 ? 'عليك' : 'لك',
-                              amount: amounts[i],
-                              currency: total.key,
-                              icon: i == 0
-                                  ? Icons.arrow_upward_rounded
-                                  : Icons.arrow_downward_rounded,
-                              tint: i == 0
-                                  ? AppColors.summaryPayable
-                                  : AppColors.summaryReceivable,
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-          if (totals.length > 1)
-            Text(
-              'الأرصدة مفصولة حسب العملة',
-              style: TextStyle(
-                color: AppColors.onSummary,
-                fontSize: AppTypeSize.caption,
-              ),
-              textAlign: TextAlign.center,
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BalanceTile extends StatelessWidget {
-  const _BalanceTile({
-    required this.label,
-    required this.amount,
-    required this.currency,
-    required this.icon,
-    required this.tint,
-  });
-
-  final String label;
-  final String amount;
-  final String currency;
-  final IconData icon;
-  final Color tint;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: AppColors.summaryTile,
-        borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
-        border: Border.all(color: AppColors.white24),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: tint, size: 16),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: AppColors.onSummary,
-                    fontSize: AppTypeSize.detail,
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: BalanceHeroCarousel(
+        title: 'أرصدتك لدى المتاجر',
+        icon: Icons.account_balance_wallet_outlined,
+        emptyMessage: 'ستظهر أرصدتك هنا بعد ربط حسابك بالمتاجر.',
+        pages: [
+          for (final total in totals.entries)
+            BalanceHeroPage(
+              currencyCode: total.key,
+              label: 'إجمالي ما عليك',
+              amount: Money.fromMinorUnits(total.value[0]).toDouble(),
+              stats: [
+                (
+                  'لك لدى المتاجر',
+                  formatMoneyAmount(
+                    Money.fromMinorUnits(total.value[1]).toDouble(),
+                    total.key,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '$amount $currency',
-                  textDirection: TextDirection.ltr,
-                  style: TextStyle(
-                    color: tint,
-                    fontSize: AppTypeSize.action,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                ('المتاجر', '${shops[total.key]!.length}'),
               ],
             ),
-          ),
         ],
       ),
     );

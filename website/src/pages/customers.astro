@@ -1,0 +1,33 @@
+---
+import SolutionPage from '../components/SolutionPage.astro';
+import Hero3D from '../components/Hero3D.astro';
+import CustomerScreen from '../components/CustomerScreen.astro';
+import { Bell, History, MessageSquareWarning, ShoppingBasket, Store } from '@lucide/astro';
+
+const benefits = [
+  { icon: Store, title: 'كل حساباتك في مكان واحد', text: 'رصيدك لدى كل محل، مفصولًا حسب العملة.' },
+  { icon: Bell, title: 'إشعار بكل حركة', text: 'لا تُسجل عليك حركة دون أن تعلم.' },
+  { icon: MessageSquareWarning, title: 'اعتراض بضغطة', text: 'افتح اعتراضًا من تفاصيل الحركة وتابع الرد.' },
+  { icon: ShoppingBasket, title: 'اطلب من المحل', text: 'أرسل طلب بضاعة أو استفسارًا، مثل «أحتاج كيس أرز 25 كجم».' },
+  { icon: History, title: 'سجلك السابق معك', text: 'إن سجلك المحل قبل تسجيلك، يرتبط حسابك بعد إثبات رقم هاتفك.' },
+];
+---
+
+<SolutionPage
+  seoTitle="مُثبَت للزبائن — حساباتك لدى المحلات في هاتفك"
+  seoDescription="اعرف ما عليك لدى كل محل، واستلم إشعارًا بكل حركة، واعترض على أي خطأ من هاتفك."
+  eyebrow="للزبائن"
+  title="اعرف ما عليك لدى كل محل، بوضوح"
+  lead="إن كان لك حساب لدى محل يستخدم مُثبَت، ترى كل حركة يسجلها في حسابك من هاتفك، وتعترض إن وجدت خطأ."
+  ctaLabel="أنشئ حساب زبون"
+  highlights={['إشعار بكل حركة', 'اعتراض من هاتفك', 'كل محل يرى حسابك لديه فقط']}
+  benefitsTitle="حسابك واضح أمامك، دائمًا"
+  benefitsLead="ما يسجله المحل عليك تراه في هاتفك فورًا، ولك أن تعترض عليه."
+  benefits={benefits}
+  stepsTitle="ثلاث خطوات وتظهر حساباتك"
+  steps={['سجّل برقمك الذي يعرفه المحل', 'تحقق برمز واتساب', 'تظهر حساباتك تلقائيًا']}
+>
+  <Hero3D slot="visual" variant="customer">
+    <CustomerScreen />
+  </Hero3D>
+</SolutionPage>

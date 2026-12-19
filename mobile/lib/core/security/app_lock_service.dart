@@ -1,7 +1,11 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'dart:io';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_sqlcipher/sqflite.dart' show getDatabasesPath;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'pbkdf2_isolate.dart';
@@ -13,12 +17,40 @@ import 'pbkdf2_isolate.dart';
 /// cannot disable the lock. Non-secret preferences (biometric toggle,
 /// timeout and failed-attempt lockout) live in [SharedPreferences].
 class AppLockService {
-  AppLockService({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
+  AppLockService({
+    FlutterSecureStorage? storage,
+    Future<bool> Function()? hasLocalData,
+  }) : _hasLocalData = hasLocalData ?? _anyAppDatabase,
+       _storage =
+           storage ??
+           // resetOnError off, as for the database keys sharing this store:
+           // by default a Keystore error erases every stored value.
+           const FlutterSecureStorage(
+             aOptions: AndroidOptions(resetOnError: false),
+           );
 
   static final instance = AppLockService();
 
   final FlutterSecureStorage _storage;
+  final Future<bool> Function() _hasLocalData;
+
+  /// Whether any database of this app is on the device. Uninstalling
+  /// removes them (unlike the iOS Keychain). Unknown counts as yes, so the
+  /// lock is never dropped on a guess.
+  static Future<bool> _anyAppDatabase() async {
+    try {
+      final directory = Directory(await getDatabasesPath());
+      if (!await directory.exists()) return false;
+      await for (final entity in directory.list()) {
+        if (entity is File && p.basename(entity.path).startsWith('muthbat')) {
+          return true;
+        }
+      }
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
 
   static const _pinHashKey = 'app_lock_pin_hash_v1';
   static const _pinSaltKey = 'app_lock_pin_salt_v1';
@@ -26,6 +58,7 @@ class AppLockService {
   static const _timeoutSecondsKey = 'app_lock_timeout_seconds_v1';
   static const _failedAttemptsKey = 'app_lock_failed_attempts_v1';
   static const _lockoutUntilKey = 'app_lock_lockout_until_v1';
+  static const _installMarkerKey = 'app_lock_install_marker_v1';
 
   static const _pbkdf2Iterations = 100000;
   static const defaultTimeout = Duration(seconds: 30);
@@ -33,6 +66,24 @@ class AppLockService {
   static const lockoutDuration = Duration(seconds: 30);
 
   Future<bool> get isEnabled => isConfigured;
+
+  /// iOS keeps the Keychain after the app is uninstalled, but not its
+  /// preferences or files. A PIN found with no preferences and no app
+  /// database at all is from an earlier installation whose data is gone:
+  /// keeping it would lock a fresh install with a PIN nobody may remember
+  /// and no account to reset it. Call once at startup, before the notebook
+  /// database is created and before deciding whether to lock.
+  Future<void> forgetLockFromPreviousInstall() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_installMarkerKey) == true) return;
+    if (prefs.getKeys().isEmpty &&
+        await isConfigured &&
+        !await _hasLocalData()) {
+      await _storage.delete(key: _pinHashKey);
+      await _storage.delete(key: _pinSaltKey);
+    }
+    await prefs.setBool(_installMarkerKey, true);
+  }
 
   Future<bool> get isConfigured async =>
       (await _storage.read(key: _pinHashKey)) != null;
@@ -70,6 +121,10 @@ class AppLockService {
     final hash = await _hashPin(pin, salt);
     await _storage.write(key: _pinSaltKey, value: base64Encode(salt));
     await _storage.write(key: _pinHashKey, value: base64Encode(hash));
+    await (await SharedPreferences.getInstance()).setBool(
+      _installMarkerKey,
+      true,
+    );
   }
 
   /// Turns the lock off entirely and forgets the PIN. Callers must verify
@@ -92,6 +147,16 @@ class AppLockService {
     if (until.isAfter(DateTime.now())) return until;
     await (await SharedPreferences.getInstance()).remove(_lockoutUntilKey);
     return null;
+  }
+
+  /// Why a PIN was refused, for the screen to show: the wait after too many
+  /// wrong attempts (including the attempt that just started it), or a plain
+  /// wrong PIN.
+  Future<String> pinRefusalMessage() async {
+    final until = await lockedOutUntil;
+    if (until == null) return 'رمز القفل غير صحيح';
+    final seconds = until.difference(DateTime.now()).inSeconds.clamp(1, 999);
+    return 'محاولات كثيرة خاطئة، حاول بعد $seconds ثانية';
   }
 
   Future<bool> verifyPin(String pin) async {

@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../../app/router/app_routes.dart';
 import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/database/app_database.dart';
+import '../../../shared/widgets/account_components.dart';
+import '../../../shared/widgets/home_components.dart';
+import '../../../shared/widgets/thread_components.dart';
 import '../../../shared/widgets/top_notice.dart';
 import '../data/shop_request_repository.dart';
 import 'shop_request_chat_screen.dart';
@@ -216,17 +218,47 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
   Widget build(BuildContext context) {
     final title = widget.title ??
         (widget.isCustomer ? 'طلباتي للمحلات' : 'طلبات العملاء');
+    final open = _requests.where((r) => ShopRequestStatus.isOpen(r.status));
+    final waiting = _requests
+        .where((r) => r.status == ShopRequestStatus.pending)
+        .length;
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
+        elevation: 0,
+        scrolledUnderElevation: 0,
         backgroundColor: AppColors.backgroundLight,
-        title: Text(title),
+        centerTitle: false,
+        titleSpacing: 4,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: AppTypography.titleMedium(color: AppColors.textPrimary),
+            ),
+            Text(
+              widget.isCustomer
+                  ? 'اطلب بضاعة أو استفسر وتابع رد المحل'
+                  : waiting == 0
+                  ? 'لا طلبات جديدة تنتظر ردك'
+                  : '$waiting طلب بانتظار ردك',
+              style: AppTypography.caption(
+                color: !widget.isCustomer && waiting > 0
+                    ? AppColors.warning
+                    : AppColors.textMuted,
+              ),
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'تحديث',
-            onPressed: () => _load(),
+            style: pageActionStyle,
+            onPressed: _loading ? null : () => _load(),
             icon: const Icon(Icons.refresh_rounded),
           ),
+          const SizedBox(width: 12),
         ],
       ),
       floatingActionButton: widget.isCustomer
@@ -239,18 +271,26 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: 'open', label: Text('المفتوحة')),
-                ButtonSegment(value: 'closed', label: Text('المنتهية')),
-                ButtonSegment(value: 'all', label: Text('الكل')),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+            child: SegmentedPills<String>(
+              options: [
+                ('open', 'المفتوحة (${open.length})'),
+                ('closed', 'المنتهية (${_requests.length - open.length})'),
+                ('all', 'الكل'),
               ],
-              selected: {_filter},
-              onSelectionChanged: (s) => setState(() => _filter = s.first),
+              selected: _filter,
+              onSelected: (value) => setState(() => _filter = value),
             ),
           ),
+          if (_error != null && _requests.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: ComposerBanner(
+                icon: Icons.cloud_off_rounded,
+                text: _error!,
+                color: AppColors.warning,
+              ),
+            ),
           Expanded(child: _body()),
         ],
       ),
@@ -260,11 +300,20 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
   Widget _body() {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null && _requests.isEmpty) {
-      return _Empty(
-        icon: Icons.cloud_off_rounded,
-        title: 'تعذر تحميل الطلبات',
-        subtitle: _error!,
-        action: FilledButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+      return ListView(
+        children: [
+          ThreadEmptyState(
+            icon: Icons.cloud_off_rounded,
+            color: AppColors.warning,
+            title: 'تعذر تحميل الطلبات',
+            message: _error!,
+            action: FilledButton.icon(
+              onPressed: _load,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('إعادة المحاولة'),
+            ),
+          ),
+        ],
       );
     }
     final rows = _visible;
@@ -273,11 +322,16 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
         onRefresh: _load,
         child: ListView(
           children: [
-            const SizedBox(height: 60),
-            _Empty(
-              icon: Icons.storefront_outlined,
-              title: widget.isCustomer ? 'لا توجد طلبات' : 'لا توجد طلبات واردة',
-              subtitle: widget.isCustomer
+            ThreadEmptyState(
+              icon: widget.isCustomer
+                  ? Icons.storefront_outlined
+                  : Icons.move_to_inbox_outlined,
+              title: _requests.isNotEmpty
+                  ? 'لا توجد طلبات في هذا القسم'
+                  : widget.isCustomer
+                  ? 'لا توجد طلبات'
+                  : 'لا توجد طلبات واردة',
+              message: widget.isCustomer
                   ? 'أرسل طلبًا للمحل، مثل طلب بضاعة أو استفسار عن حسابك، وتابع الرد هنا.'
                   : 'ستظهر هنا طلبات عملائك ومراسلاتهم، ويمكنك قبولها أو رفضها والرد عليها.',
             ),
@@ -287,97 +341,29 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
     }
     return RefreshIndicator(
       onRefresh: _load,
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-        itemCount: rows.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 8),
-        itemBuilder: (_, i) {
-          final r = rows[i];
-          final name = _names[r.businessCustomerId];
-          return Material(
-            color: AppColors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: AppDecorations.roundedMedium,
-              side: const BorderSide(color: AppColors.borderLight),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+        children: [
+          for (final r in rows)
+            ThreadListCard(
+              icon: widget.isCustomer
+                  ? Icons.storefront_outlined
+                  : Icons.person_outline_rounded,
+              accent: shopStatusColor(r.status),
+              highlight:
+                  !widget.isCustomer && r.status == ShopRequestStatus.pending,
+              title: _names[r.businessCustomerId]?.isNotEmpty == true
+                  ? _names[r.businessCustomerId]!
+                  : (widget.isCustomer ? 'المحل' : 'عميل'),
+              subtitle: r.subject,
+              time: shopTimeLabel(r.updatedAt),
+              status: ShopStatusChip(r.status),
               onTap: () => _openRequest(r),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              leading: CircleAvatar(
-                backgroundColor: shopStatusColor(r.status).withValues(alpha: .12),
-                child: Icon(
-                  widget.isCustomer ? Icons.storefront_outlined : Icons.person_outline,
-                  color: shopStatusColor(r.status),
-                ),
-              ),
-              title: Text(
-                name?.isNotEmpty == true
-                    ? name!
-                    : (widget.isCustomer ? 'المحل' : 'عميل'),
-                style: AppTypography.titleSmall(color: AppColors.textPrimary),
-              ),
-              subtitle: Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text(
-                  r.subject,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.caption(color: AppColors.textSecondary),
-                ),
-              ),
-              trailing: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  ShopStatusChip(r.status),
-                  const SizedBox(height: 4),
-                  Text(
-                    shopTimeLabel(r.updatedAt),
-                    style: AppTypography.caption(color: AppColors.textMuted),
-                  ),
-                ],
-              ),
             ),
-          );
-        },
+        ],
       ),
     );
   }
-}
-
-class _Empty extends StatelessWidget {
-  const _Empty({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    this.action,
-  });
-  final IconData icon;
-  final String title, subtitle;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 44, color: AppColors.primary),
-          const SizedBox(height: 12),
-          Text(title, style: AppTypography.titleMedium(color: AppColors.textPrimary)),
-          const SizedBox(height: 6),
-          Text(
-            subtitle,
-            textAlign: TextAlign.center,
-            style: AppTypography.bodySmall(color: AppColors.textSecondary),
-          ),
-          if (action != null) ...[const SizedBox(height: 16), action!],
-        ],
-      ),
-    ),
-  );
 }
 
 class _NewRequestSheet extends StatefulWidget {

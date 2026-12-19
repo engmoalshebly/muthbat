@@ -103,7 +103,7 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
         leading: Icon(icon, color: AppColors.primary),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
         subtitle: Text(subtitle),
-        trailing: const Icon(Icons.chevron_left_rounded),
+        trailing: const Icon(Icons.chevron_right_rounded),
         onTap: busy ? null : action,
       ),
     ),
@@ -188,26 +188,31 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
               Icons.person_outline_rounded,
               () => _open('customer'),
             ),
-            _tile(
-              auth.businessAccessChecked &&
-                      auth.activeBusinessId != null &&
-                      auth.businessRole != null
-                  ? 'نشاطي التجاري'
-                  : auth.requiresBusinessSetup
-                  ? 'إعداد النشاط التجاري'
-                  : 'الرجوع إلى حساب التاجر',
-              auth.businessAccessChecked &&
-                      auth.activeBusinessId != null &&
-                      auth.businessRole != null
-                  ? 'العملاء والعمليات والمزامنة'
-                  : auth.requiresBusinessSetup
-                  ? 'أكمل إنشاء متجرك على هذا الحساب'
-                  : checkingMembership
-                  ? 'جارٍ التحقق من عضويتك التجارية… اضغط لإعادة المحاولة'
-                  : 'اضغط للتحقق من عضوية نشاطك التجاري وفتحه',
-              Icons.storefront_outlined,
-              () => _open('merchant'),
-            ),
+            // A checked account without any store has no merchant workspace
+            // to return to; offering one only led to an error.
+            if (!(auth.businessAccessChecked &&
+                auth.activeBusinessId == null &&
+                !auth.requiresBusinessSetup))
+              _tile(
+                auth.businessAccessChecked &&
+                        auth.activeBusinessId != null &&
+                        auth.businessRole != null
+                    ? 'نشاطي التجاري'
+                    : auth.requiresBusinessSetup
+                    ? 'إعداد النشاط التجاري'
+                    : 'الرجوع إلى حساب التاجر',
+                auth.businessAccessChecked &&
+                        auth.activeBusinessId != null &&
+                        auth.businessRole != null
+                    ? 'العملاء والعمليات والمزامنة'
+                    : auth.requiresBusinessSetup
+                    ? 'أكمل إنشاء متجرك على هذا الحساب'
+                    : checkingMembership
+                    ? 'جارٍ التحقق من عضويتك التجارية… اضغط لإعادة المحاولة'
+                    : 'اضغط للتحقق من عضوية نشاطك التجاري وفتحه',
+                Icons.storefront_outlined,
+                () => _open('merchant'),
+              ),
           ] else
             _tile(
               'تسجيل الدخول',

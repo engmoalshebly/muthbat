@@ -1,8 +1,8 @@
-import 'package:muthbat/core/constants/asset_paths.dart';
-import '../../../app/theme/app_document_colors.dart';
 import 'package:flutter/services.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:muthbat/core/finance/currency_info.dart';
+import 'package:muthbat/core/finance/money.dart';
+import 'package:muthbat/core/pdf/official_document.dart';
+import 'package:muthbat/core/pdf/pdf_text.dart';
 import '../../merchant/data/models/ledger_entry_item_model.dart';
 import 'models/customer_summary_model.dart';
 
@@ -13,6 +13,7 @@ Future<Uint8List> customerLedgerPdf({
   required String updatedAt,
   bool isComplete = false,
   Map<String, List<LedgerEntryItemModel>> itemsByEntryId = const {},
+  DateTime? generatedAt,
 }) async {
   if (entries.isEmpty) throw ArgumentError('لا توجد حركات محمّلة للتصدير');
   if (entries.any(
@@ -22,10 +23,6 @@ Future<Uint8List> customerLedgerPdf({
   )) {
     throw ArgumentError('لا يمكن خلط حسابات البقالات أو العملات في هذا الكشف');
   }
-  final font = pw.Font.ttf(
-    await rootBundle.load(AssetPaths.fontRegular),
-  );
-  final document = pw.Document();
   const labels = {
     'opening_balance': 'رصيد افتتاحي',
     'debt': 'دين',
@@ -33,81 +30,155 @@ Future<Uint8List> customerLedgerPdf({
     'discount': 'خصم',
     'reversal': 'عكس',
   };
-  document.addPage(
-    pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      maxPages: entries.length + 10,
-      theme: pw.ThemeData.withFont(base: font, bold: font),
-      textDirection: pw.TextDirection.rtl,
-      header: (_) => pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          pw.Text(
-            summary.businessName,
-            style: const pw.TextStyle(fontSize: 22),
-          ),
-          pw.Text('حركات حساب الزبون - ${summary.currencyCode}'),
-          pw.SizedBox(height: 12),
+  final businessName = pdfSafe(summary.businessName);
+  final currency = CurrencyCatalog.forCode(summary.currencyCode);
+  final doc = await OfficialDocument.create(
+    title: 'كشف حركات الحساب • $businessName',
+    author: businessName,
+  );
+  String amount(num value) => documentAmountOf(value);
+
+  var debits = Money.fromMinorUnits(0);
+  var credits = Money.fromMinorUnits(0);
+  final rows = <List<DocumentCell>>[];
+  for (final e in entries) {
+    final entry = CustomerPendingEntry.fromMap(e);
+    final parsed = DateTime.tryParse(entry.occurredAt)?.toLocal();
+    final date = parsed == null
+        ? '-'
+        : OfficialDocument.dateFormat.format(parsed);
+    final reversed = e['is_reversed'] == true || e['is_reversed'] == 1;
+    final disputed = e['dispute_status'] == 'open';
+    final (status, statusTone) = reversed
+        ? ('معكوسة', DocumentTone.muted)
+        : disputed
+        ? ('اعتراض مفتوح', DocumentTone.debt)
+        : ('مسجلة', DocumentTone.brand);
+    final credit = entry.direction == 'credit';
+    final value = Money.fromNum(entry.amount);
+    if (credit) {
+      credits += value;
+    } else {
+      debits += value;
+    }
+    final items = itemsByEntryId[e['id']?.toString() ?? ''] ?? const [];
+    final itemLines = items
+        .map(
+          (it) =>
+              '${pdfSafe(it.itemName)}: ${LedgerEntryItemModel.formatTrimmedDecimal(it.quantity, 3)}'
+              '${it.unit != null ? ' ${it.unit}' : ''} × ${amount(it.unitPrice)} = ${amount(it.lineTotal)}',
+        )
+        .join('\n');
+    final description = pdfSafe(entry.description.trim());
+    rows.add([
+      DocumentCell(date),
+      DocumentCell(
+        labels[entry.entryType] ?? entry.entryType,
+        tone: reversed ? DocumentTone.muted : DocumentTone.neutral,
+        bold: true,
+      ),
+      DocumentCell(
+        description.isEmpty ? '—' : description,
+        tone: reversed ? DocumentTone.muted : DocumentTone.neutral,
+        detail: itemLines,
+      ),
+      DocumentCell(
+        credit ? '' : amount(entry.amount),
+        tone: reversed ? DocumentTone.muted : DocumentTone.debt,
+      ),
+      DocumentCell(
+        credit ? amount(entry.amount) : '',
+        tone: reversed ? DocumentTone.muted : DocumentTone.credit,
+      ),
+      DocumentCell(status, tone: statusTone),
+    ]);
+  }
+
+  final balance = summary.currentBalance;
+  doc.addPage(
+    maxPages: entries.length + 10,
+    issuer: businessName,
+    issuerDetail: 'حسابك لدى المتجر',
+    title: 'كشف حركات الحساب',
+    subtitle: isComplete
+        ? 'يشمل جميع حركات الحساب بهذه العملة حتى وقت اللقطة.'
+        : 'الحركات المحمّلة فقط؛ قد توجد حركات أخرى لم تُحمّل أو تغيّرت بعد التحديث.',
+    info: [
+      DocumentInfo('المتجر', businessName, flex: 2),
+      DocumentInfo('العملة', '${currency.name} (${summary.currencyCode})'),
+      DocumentInfo('آخر تحديث للبيانات', updatedAt, flex: 2),
+      DocumentInfo('عدد الحركات', '${entries.length}'),
+    ],
+    notice:
+        '${isComplete ? 'كشف كامل حتى وقت اللقطة' : 'الحركات المحمّلة فقط'} • ليس إقرارًا بالدين',
+    issuedAt: generatedAt ?? DateTime.now(),
+    runningTitle: summary.currencyCode,
+    body: [
+      doc.figures([
+        DocumentFigure(
+          'إجمالي عليه (مدين)',
+          documentAmount(debits),
+          tone: DocumentTone.debt,
+        ),
+        DocumentFigure(
+          'إجمالي له (دائن)',
+          documentAmount(credits),
+          tone: DocumentTone.credit,
+        ),
+        DocumentFigure(
+          balance > 0
+              ? 'الرصيد المستحق عليك'
+              : balance < 0
+              ? 'رصيد لصالحك'
+              : 'الرصيد',
+          amount(balance.abs()),
+          tone: balance > 0
+              ? DocumentTone.debt
+              : balance < 0
+              ? DocumentTone.credit
+              : DocumentTone.brand,
+        ),
+      ]),
+      doc.section('الحركات', trailing: 'المبالغ بـ${currency.name}'),
+      doc.table(
+        columns: const [
+          DocumentColumn('التاريخ', flex: 1.2, center: true),
+          DocumentColumn('النوع', flex: .8),
+          DocumentColumn('البيان', flex: 2.6),
+          DocumentColumn('عليه (مدين)', flex: 1.2, numeric: true),
+          DocumentColumn('له (دائن)', flex: 1.2, numeric: true),
+          DocumentColumn('الحالة', flex: 1.1, center: true),
+        ],
+        rows: rows,
+        total: [
+          const DocumentCell(''),
+          const DocumentCell(''),
+          const DocumentCell('الإجمالي'),
+          DocumentCell(documentAmount(debits), tone: DocumentTone.debt),
+          DocumentCell(documentAmount(credits), tone: DocumentTone.credit),
+          const DocumentCell(''),
         ],
       ),
-      footer: (context) => pw.Text(
-        '${isComplete ? 'كشف كامل حتى وقت اللقطة' : 'الحركات المحملة فقط'} - ليست إقرارًا بالدين | ${context.pageNumber} / ${context.pagesCount}',
-        style: const pw.TextStyle(fontSize: 9),
+      doc.balance(
+        label: balance > 0
+            ? 'الرصيد المستحق عليك'
+            : balance < 0
+            ? 'رصيد لصالحك لدى المتجر'
+            : 'الحساب مسدد بالكامل',
+        value: amount(balance.abs()),
+        unit: currency.symbol,
+        tone: balance > 0
+            ? DocumentTone.debt
+            : balance < 0
+            ? DocumentTone.credit
+            : DocumentTone.brand,
+        caption: 'الرصيد الحالي للحساب كما في آخر تحديث للبيانات',
       ),
-      build: (_) => [
-        pw.Text('آخر تحديث للبيانات: $updatedAt'),
-        pw.Text(
-          'عدد الحركات المصدرة: ${entries.length}. ${isComplete ? 'يشمل جميع حركات الحساب بهذه العملة حتى وقت اللقطة.' : 'قد توجد حركات أخرى لم تُحمّل أو تغيّرت بعد التحديث.'}',
-        ),
-        pw.SizedBox(height: 14),
-        pw.TableHelper.fromTextArray(
-          headers: ['الحالة', 'له / دائن', 'عليه / مدين', 'البيان', 'التاريخ'],
-          data: entries.map((e) {
-            final entry = CustomerPendingEntry.fromMap(e);
-            final date =
-                DateTime.tryParse(
-                  entry.occurredAt,
-                )?.toLocal().toIso8601String().substring(0, 10) ??
-                '-';
-            final status = e['is_reversed'] == true
-                ? 'معكوسة'
-                : e['dispute_status'] == 'open'
-                ? 'اعتراض مفتوح'
-                : 'مسجلة';
-            final items = itemsByEntryId[e['id']?.toString() ?? ''] ?? const [];
-            final itemLines = items
-                .map(
-                  (it) =>
-                      '• ${it.itemName}: ${LedgerEntryItemModel.formatTrimmedDecimal(it.quantity, 3)}'
-                      '${it.unit != null ? ' ${it.unit}' : ''} × ${it.unitPrice} = ${it.lineTotal}',
-                )
-                .join('\n');
-            final baseDesc =
-                '${labels[entry.entryType] ?? entry.entryType}: ${entry.description}';
-            return [
-              status,
-              entry.direction == 'credit' ? '${entry.amount}' : '-',
-              entry.direction == 'debit' ? '${entry.amount}' : '-',
-              itemLines.isEmpty ? baseDesc : '$baseDesc\n$itemLines',
-              date,
-            ];
-          }).toList(),
-          cellStyle: const pw.TextStyle(fontSize: 9),
-          headerStyle: pw.TextStyle(fontSize: 10, color: PdfColors.white),
-          cellAlignment: pw.Alignment.centerRight,
-          headerDecoration: pw.BoxDecoration(
-            color: AppDocumentColors.tableHeader,
-          ),
-          columnWidths: {
-            0: const pw.FlexColumnWidth(1.2),
-            1: const pw.FlexColumnWidth(1),
-            2: const pw.FlexColumnWidth(1),
-            3: const pw.FlexColumnWidth(2.5),
-            4: const pw.FlexColumnWidth(1.3),
-          },
-        ),
-      ],
-    ),
+      doc.note(
+        'الحركات المعكوسة تبقى ظاهرة للأمانة ويقابلها قيد عكس، '
+        'والاعتراض المفتوح لم يُحسم بعد.',
+      ),
+    ],
   );
-  return document.save();
+  return doc.save();
 }

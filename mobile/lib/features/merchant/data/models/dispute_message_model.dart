@@ -7,6 +7,14 @@ class DisputeMessageModel {
   final String? senderName;
   final String? senderWorkspace;
 
+  /// Delivery state of a message written on this device: pending or failed
+  /// (still being retried), dead_letter (refused by the server), synced or
+  /// null once it is on the server.
+  final String? syncStatus;
+
+  bool get isSending => syncStatus == 'pending' || syncStatus == 'failed';
+  bool get isRejected => syncStatus == 'dead_letter' || syncStatus == 'blocked';
+
   const DisputeMessageModel({
     required this.id,
     required this.disputeId,
@@ -15,6 +23,7 @@ class DisputeMessageModel {
     required this.createdAt,
     this.senderName,
     this.senderWorkspace,
+    this.syncStatus,
   });
 
   factory DisputeMessageModel.fromMap(
@@ -29,6 +38,7 @@ class DisputeMessageModel {
       message: map['message'] as String,
       createdAt: map['created_at'] as String,
       senderWorkspace: map['sender_workspace'] as String?,
+      syncStatus: map['sync_status'] as String?,
       // تسمية المرسل تُشتق في العميل (لا تضمين profiles — خطة 06 خطوة 3.4)
       senderName:
           map['sender_name'] as String? ??

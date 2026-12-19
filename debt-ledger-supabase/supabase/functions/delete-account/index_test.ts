@@ -10,6 +10,7 @@ Deno.test("account deletion needs a session, an explicit confirmation and the pa
   const userId = "d1950000-0000-4000-8000-000000000001";
   const calls: string[] = [];
   let passwordAccepted = false;
+  let blockers = { open_balances: 0, open_disputes: 0 };
   let handler: (request: Request) => Promise<Response>;
   try {
     Deno.serve = ((callback: typeof handler) => { handler = callback; return {}; }) as unknown as typeof Deno.serve;
@@ -31,6 +32,15 @@ Deno.test("account deletion needs a session, an explicit confirmation and the pa
         return passwordAccepted
           ? reply({ access_token: "a", refresh_token: "r", token_type: "bearer", expires_in: 900, user: { id: userId, aud: "authenticated" } })
           : reply({ error_code: "invalid_credentials", msg: "Invalid login credentials" }, 400);
+      }
+      if (url.pathname.endsWith("/service_account_deletion_blockers")) { calls.push("blockers"); return reply(blockers); }
+      if (url.pathname === "/rest/v1/businesses") { calls.push("stores"); return reply([{ id: "store-1" }]); }
+      if (url.pathname.startsWith("/storage/v1/object/list/")) {
+        return reply([{ name: url.pathname.endsWith("/avatars") ? "avatar-1.jpg" : "logo-1.png" }]);
+      }
+      if (url.pathname.startsWith("/storage/v1/object/") && method === "DELETE") {
+        calls.push(`remove:${url.pathname.split("/").pop()}:${init?.body as string}`);
+        return reply([]);
       }
       if (url.pathname.endsWith("/service_close_user_account")) { calls.push("close"); return reply({ status: "closed" }); }
       if (url.pathname === `/auth/v1/admin/users/${userId}` && method === "DELETE") {
@@ -54,9 +64,19 @@ Deno.test("account deletion needs a session, an explicit confirmation and the pa
     if (await send("valid-user-token", ok) !== 403) throw new Error("A wrong password must be refused");
     if (calls.some((call) => call !== "password")) throw new Error("Nothing may be closed or deleted before the password is proven");
     passwordAccepted = true;
+    blockers = { open_balances: 2, open_disputes: 1 };
+    if (await send("valid-user-token", ok) !== 409) throw new Error("A store with open customer balances must not be closed");
+    if (calls.includes("close")) throw new Error("Nothing may be closed while customers still have balances or disputes");
+    blockers = { open_balances: 0, open_disputes: 0 };
     if (await send("valid-user-token", ok) !== 200) throw new Error("A confirmed request must succeed");
-    const tail = calls.slice(-3);
-    if (tail[0] !== "password" || tail[1] !== "close" || tail[2] !== 'delete:{"should_soft_delete":true}') {
+    const removed = calls.filter((call) => call.startsWith("remove:"));
+    if (!removed.some((c) => c.includes("avatars") && c.includes(`${userId}/avatar-1.jpg`)) ||
+        !removed.some((c) => c.includes("business-assets") && c.includes("store-1/logo/logo-1.png"))) {
+      throw new Error(`The avatar and store logo must be removed, got ${removed.join(" | ")}`);
+    }
+    const tail = calls.filter((call) => !call.startsWith("remove:")).slice(-5);
+    if (tail[0] !== "password" || tail[1] !== "blockers" || tail[2] !== "stores" || tail[3] !== "close" ||
+        tail[4] !== 'delete:{"should_soft_delete":true}') {
       throw new Error(`Deletion must close data then soft-delete the auth user, got ${tail.join(" > ")}`);
     }
   } finally {

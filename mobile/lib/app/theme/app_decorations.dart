@@ -7,7 +7,7 @@ class AppDecorations {
 
   static const double radiusLine = 2;
   static const double radiusTiny = 4;
-  static const double radiusSheet = 20;
+  static const double radiusSheet = 24;
   static const double radiusHero = 32;
   static const double radiusSmall = 8.0;
   static const double radiusControl = 12.0;

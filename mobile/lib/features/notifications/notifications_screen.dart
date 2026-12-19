@@ -1,5 +1,11 @@
 import 'package:muthbat/shared/widgets/account_components.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'package:muthbat/core/formatting/date_display.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
+import 'package:muthbat/app/theme/app_colors.dart';
+import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/shared/widgets/home_components.dart';
 import 'dart:async';
 import '../../core/database/app_database.dart';
 import '../../core/sync/sync_engine.dart';
@@ -21,6 +27,16 @@ import '../auth/presentation/workspace_preference.dart';
 import '../merchant/data/models/dispute_model.dart';
 import '../merchant/data/models/business_customer_model.dart';
 import '../shop_requests/presentation/shop_request_chat_screen.dart';
+
+/// Server texts carry raw amounts such as "SAR 200.0000"; show them the way
+/// the rest of the app does: "200 ر.س".
+String readableNotificationText(Object? text) =>
+    '${text ?? ''}'.replaceAllMapped(
+      RegExp(r'\b(?:([A-Z]{3}) (\d+(?:\.\d+)?)|(\d+(?:\.\d+)?) ([A-Z]{3}))\b'),
+      (m) => m[1] != null
+          ? formatMoneyAmount(num.parse(m[2]!), m[1]!)
+          : formatMoneyAmount(num.parse(m[3]!), m[4]!),
+    );
 
 class NotificationBell extends StatefulWidget {
   const NotificationBell({super.key, required this.workspace});
@@ -237,7 +253,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       if (row != null && _current) await _open(row);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopNotice.of(context).showSnackBar(
           const SnackBar(content: Text('تعذر فتح الإشعار. أعد المحاولة.')),
         );
       }
@@ -485,7 +501,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       await _showNotice(row);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopNotice.of(context).showSnackBar(
           const SnackBar(
             content: Text('تعذر فتح الإشعار المحفوظ. أعد المحاولة.'),
           ),
@@ -505,25 +521,67 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       isScrollControlled: true,
       builder: (sheet) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(AppSpace.xxl),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                row['title'] as String,
-                style: Theme.of(context).textTheme.titleLarge,
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: _kind(row).$2.withValues(alpha: .10),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
+                    ),
+                    child: Icon(_kind(row).$1, color: _kind(row).$2, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      row['title'] as String,
+                      style: const TextStyle(
+                        fontSize: AppTypeSize.body,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              Text(row['body'] as String),
+              const SizedBox(height: 14),
+              Text(
+                readableNotificationText(row['body']),
+                style: const TextStyle(
+                  fontSize: AppTypeSize.label,
+                  height: 1.6,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              if (DateTime.tryParse('${row['created_at'] ?? ''}')
+                  case final created?) ...[
+                const SizedBox(height: 6),
+                Text(
+                  formatDateTime(created),
+                  style: const TextStyle(
+                    fontSize: AppTypeSize.caption,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
               if (note != null) ...[
                 const SizedBox(height: 12),
                 Text(
                   note,
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: const TextStyle(
+                    fontSize: AppTypeSize.caption,
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ],
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               FilledButton(
                 onPressed: () async {
                   Navigator.pop(sheet);
@@ -536,7 +594,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                         : AppRoutes.customerHome,
                   );
                 },
-                child: const Text('فتح الحساب ومراجعة التفاصيل'),
+                child: const Text('فتح الحساب'),
               ),
             ],
           ),
@@ -545,103 +603,325 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     );
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('الإشعارات'),
-      actions: [
-        IconButton(
-          tooltip: 'إعدادات الإشعارات',
-          icon: const Icon(Icons.tune),
-          onPressed: () => Navigator.of(context).push(
-            AppRoutes.accountPage(
-              builder: (_) => const NotificationSettingsScreen(),
+  bool _unreadOnly = false;
+
+  Future<void> _markAllRead() async {
+    try {
+      await _repository.markRead(_owner!, _workspace);
+      _reload();
+      PushNotificationService.instance.changes.value++;
+    } catch (_) {
+      if (mounted) {
+        TopNotice.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('تعذر حفظ حالة القراءة.')));
+      }
+    }
+  }
+
+  static (IconData, Color) _kind(Map<String, dynamic> row) {
+    final title = '${row['title'] ?? ''}';
+    return switch (row['entity_type']) {
+      'dispute' => (Icons.flag_outlined, AppColors.warningStrong),
+      'shop_request' => (Icons.forum_outlined, AppColors.secondary),
+      'link_request' => (Icons.link_rounded, AppColors.primary),
+      'business_customer' => (Icons.speed_rounded, AppColors.warningStrong),
+      'ledger_entry' when title.contains('خصم') => (
+        Icons.percent_rounded,
+        AppColors.warningStrong,
+      ),
+      'ledger_entry' when title.contains('تصحيح') || title.contains('عكس') => (
+        Icons.undo_rounded,
+        AppColors.textSecondary,
+      ),
+      'ledger_entry' when title.contains('دفع') || title.contains('سداد') => (
+        Icons.south_west_rounded,
+        AppColors.paymentGreen,
+      ),
+      'ledger_entry' => (Icons.north_east_rounded, AppColors.debtRed),
+      _ => (Icons.notifications_none_rounded, AppColors.primary),
+    };
+  }
+
+  Widget _tile(Map<String, dynamic> row) {
+    final unread = row['read_at'] == null;
+    final (icon, color) = _kind(row);
+    final when = DateTime.tryParse('${row['created_at'] ?? ''}');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: unread ? AppColors.primaryContainer : AppColors.white,
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+        child: InkWell(
+          key: ValueKey('notice-${row['id']}'),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+          onTap: () => _open(row),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+              border: Border.all(
+                color: unread
+                    ? AppColors.primary.withValues(alpha: .25)
+                    : AppColors.borderLight,
+              ),
             ),
-          ),
-        ),
-        IconButton(
-          tooltip: 'تحديد الكل كمقروء',
-          icon: const Icon(Icons.done_all),
-          onPressed: () async {
-            try {
-              await _repository.markRead(_owner!, _workspace);
-              _reload();
-              PushNotificationService.instance.changes.value++;
-            } catch (_) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تعذر حفظ حالة القراءة.')),
-                );
-              }
-            }
-          },
-        ),
-      ],
-    ),
-    body: _loading
-        ? const Center(child: CircularProgressIndicator())
-        : RefreshIndicator(
-            onRefresh: () async {
-              PushNotificationService.instance.changes.value++;
-              await _load();
-            },
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(AppSpace.lg),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_error != null)
-                  ListTile(
-                    title: Text(_error!),
-                    trailing: TextButton(
-                      onPressed: _reload,
-                      child: const Text('إعادة المحاولة'),
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: unread
+                        ? AppColors.white
+                        : color.withValues(alpha: .10),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
                     ),
                   ),
-                if (_rows.isEmpty && _error == null)
-                  const Padding(
-                    padding: EdgeInsets.all(48),
-                    child: Column(
-                      children: [
-                        Icon(Icons.notifications_none, size: 56),
-                        SizedBox(height: 16),
-                        Text('لا توجد إشعارات بعد'),
-                      ],
-                    ),
-                  ),
-                ..._rows.map(
-                  (row) => Card(
-                    child: ListTile(
-                      leading: Icon(
-                        row['read_at'] == null
-                            ? Icons.notifications_active
-                            : Icons.notifications_none,
-                        color: row['read_at'] == null
-                            ? Theme.of(context).colorScheme.primary
-                            : null,
+                  child: Icon(icon, size: 19, color: color),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${row['title'] ?? ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: AppTypeSize.label,
+                                fontWeight: unread
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (when != null) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              formatTimeOfDay(when),
+                              style: const TextStyle(
+                                fontSize: AppTypeSize.caption - 1,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      trailing: const Icon(Icons.chevron_left),
-                      title: Text(row['title'] as String),
-                      subtitle: Text(
-                        '${row['body']}\n${DateTime.tryParse(row['created_at'] as String)?.toLocal().toString().substring(0, 16) ?? ''}',
+                      const SizedBox(height: 3),
+                      Text(
+                        readableNotificationText(row['body']),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: AppTypeSize.caption,
+                          height: 1.45,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
-                      isThreeLine: true,
-                      onTap: () => _open(row),
-                    ),
+                    ],
                   ),
                 ),
-                if (_more)
-                  TextButton(
-                    onPressed: () => _load(more: true),
-                    child: const Text('عرض المزيد'),
+                if (unread)
+                  Container(
+                    key: const ValueKey('unread-dot'),
+                    margin: const EdgeInsetsDirectional.only(start: 8, top: 4),
+                    width: 8,
+                    height: 8,
+                    decoration: const BoxDecoration(
+                      color: AppColors.primary,
+                      shape: BoxShape.circle,
+                    ),
                   ),
               ],
             ),
           ),
-  );
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final unreadCount = _rows.where((r) => r['read_at'] == null).length;
+    final visible = _unreadOnly
+        ? _rows.where((r) => r['read_at'] == null).toList()
+        : _rows;
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final row in visible) {
+      final when = DateTime.tryParse('${row['created_at'] ?? ''}');
+      groups
+          .putIfAbsent(when == null ? '—' : formatDayHeading(when), () => [])
+          .add(row);
+    }
+    return Scaffold(
+      backgroundColor: AppColors.backgroundLight,
+      appBar: AppBar(
+        backgroundColor: AppColors.backgroundLight,
+        elevation: 0,
+        title: const Text(
+          'الإشعارات',
+          style: TextStyle(
+            fontSize: AppTypeSize.action,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actions: [
+          IconButton(
+            style: pageActionStyle,
+            tooltip: 'تحديد الكل كمقروء',
+            icon: const Icon(Icons.done_all_rounded),
+            onPressed: unreadCount == 0 ? null : _markAllRead,
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            style: pageActionStyle,
+            tooltip: 'إعدادات الإشعارات',
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: () => Navigator.of(context).push(
+              AppRoutes.accountPage(
+                builder: (_) =>
+                    NotificationSettingsScreen(workspace: _workspace),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: () async {
+                PushNotificationService.instance.changes.value++;
+                await _load();
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                children: [
+                  if (_rows.isNotEmpty)
+                    SegmentedPills<bool>(
+                      options: [
+                        (false, 'الكل'),
+                        (
+                          true,
+                          unreadCount == 0
+                              ? 'غير المقروءة'
+                              : 'غير المقروءة ($unreadCount)',
+                        ),
+                      ],
+                      selected: _unreadOnly,
+                      onSelected: (value) =>
+                          setState(() => _unreadOnly = value),
+                    ),
+                  if (_error != null)
+                    Container(
+                      margin: const EdgeInsets.only(top: 10),
+                      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withValues(alpha: .06),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _error!,
+                              style: const TextStyle(
+                                fontSize: AppTypeSize.caption,
+                                color: AppColors.error,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _reload,
+                            child: const Text('إعادة'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (visible.isEmpty && _error == null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 64),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 64,
+                            height: 64,
+                            decoration: const BoxDecoration(
+                              color: AppColors.primaryContainer,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              _unreadOnly
+                                  ? Icons.mark_email_read_outlined
+                                  : Icons.notifications_none_rounded,
+                              size: 30,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            _unreadOnly
+                                ? 'قرأت كل الإشعارات'
+                                : 'لا توجد إشعارات بعد',
+                            style: const TextStyle(
+                              fontSize: AppTypeSize.body,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'ستظهر هنا الحركات والاعتراضات والرسائل الجديدة.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: AppTypeSize.caption,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final group in groups.entries) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+                      child: Text(
+                        group.key,
+                        style: const TextStyle(
+                          fontSize: AppTypeSize.caption,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    for (final row in group.value) _tile(row),
+                  ],
+                  if (_more)
+                    TextButton(
+                      onPressed: () => _load(more: true),
+                      child: const Text('عرض المزيد'),
+                    ),
+                ],
+              ),
+            ),
+    );
+  }
 }
 
 class NotificationSettingsScreen extends StatefulWidget {
-  const NotificationSettingsScreen({super.key});
+  const NotificationSettingsScreen({super.key, this.workspace});
+
+  /// 'customer' or 'merchant': the switches apply to that workspace only.
+  final String? workspace;
   @override
   State<NotificationSettingsScreen> createState() =>
       _NotificationSettingsScreenState();
@@ -654,21 +934,50 @@ class _NotificationSettingsScreenState
   Map<String, dynamic>? _prefs;
   bool _saving = false;
   String? _error;
-  static const _labels = {
+  bool? _phoneAllows;
+  String? get _workspace =>
+      NotificationRepository.workspaces.contains(widget.workspace)
+      ? widget.workspace
+      : null;
+  static const _customerLabels = {
     'push_enabled': 'إشعارات الهاتف',
     'financial_enabled': 'الديون والسداد والقيود',
     'disputes_enabled': 'الاعتراضات والردود',
     'reminders_enabled': 'تذكيرات الاستحقاق',
   };
+
+  /// Merchants get no due reminders; the server sends their customer
+  /// requests, link answers and invites under the fourth switch instead.
+  static const _merchantLabels = {
+    'push_enabled': 'إشعارات الهاتف',
+    'financial_enabled': 'تأكيد القيود وتجاوز حد الائتمان',
+    'disputes_enabled': 'الاعتراضات والردود',
+    'reminders_enabled': 'طلبات العملاء والربط والدعوات',
+  };
+  Map<String, String> get _labels =>
+      _workspace == 'merchant' ? _merchantLabels : _customerLabels;
   @override
   void initState() {
     super.initState();
     _load();
   }
 
+  Future<void> _checkPermission() async {
+    final allowed = await PushNotificationService.instance
+        .notificationsAllowed();
+    if (mounted) setState(() => _phoneAllows = allowed);
+  }
+
+  Future<void> _askPermission() async {
+    final allowed = await PushNotificationService.instance
+        .requestNotificationPermission();
+    if (mounted) setState(() => _phoneAllows = allowed ?? _phoneAllows);
+  }
+
   Future<void> _load() async {
+    unawaited(_checkPermission());
     try {
-      final row = await _repository.preferences(_owner!);
+      final row = await _repository.preferences(_owner!, workspace: _workspace);
       if (mounted && AppDatabase.instance.accountId == _owner) {
         setState(() => _prefs = row);
       }
@@ -681,14 +990,19 @@ class _NotificationSettingsScreenState
     if (_saving || AppDatabase.instance.accountId != _owner) return;
     setState(() => _saving = true);
     try {
-      await _repository.savePreference(_owner!, key, value);
+      await _repository.savePreference(
+        _owner!,
+        key,
+        value,
+        workspace: _workspace,
+      );
       if (mounted && AppDatabase.instance.accountId == _owner) {
         setState(() => _prefs![key] = value);
       }
       PushNotificationService.instance.changes.value++;
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopNotice.of(context).showSnackBar(
           const SnackBar(content: Text('تعذر حفظ الإعداد. أعد المحاولة.')),
         );
       }
@@ -711,17 +1025,48 @@ class _NotificationSettingsScreenState
           )
         : ListView(
             children: [
-              const Padding(
-                padding: EdgeInsets.all(AppSpace.xl),
+              Padding(
+                padding: const EdgeInsets.all(AppSpace.xl),
                 child: Text(
-                  'تبقى جميع الإشعارات محفوظة داخل حسابك. تتحكم الخيارات التالية بتنبيهات الهاتف. يمكنك إدارة الصوت والإذن من إعدادات أندرويد.',
+                  'تبقى جميع الإشعارات محفوظة داخل حسابك. تتحكم الخيارات التالية بتنبيهات الهاتف${switch (_workspace) {
+                    'customer' => ' لحساب العميل فقط',
+                    'merchant' => ' لحساب التاجر فقط',
+                    _ => '',
+                  }}. يمكنك إدارة الصوت والإذن من إعدادات أندرويد.',
                 ),
               ),
+              if (_phoneAllows == false)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Material(
+                    color: AppColors.warningLight,
+                    borderRadius: BorderRadius.circular(12),
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.notifications_off_outlined,
+                        color: AppColors.warningStrong,
+                      ),
+                      title: const Text('الهاتف يمنع إشعارات التطبيق'),
+                      subtitle: const Text(
+                        'لن تصلك أي تنبيهات مهما كانت الخيارات أدناه. اسمح بها، أو افتح إعدادات الهاتف ← التطبيقات ← مُثبَت ← الإشعارات.',
+                      ),
+                      trailing: TextButton(
+                        onPressed: _askPermission,
+                        child: const Text('السماح'),
+                      ),
+                    ),
+                  ),
+                ),
               for (final item in _labels.entries)
                 SwitchListTile(
                   title: Text(item.value),
                   value: _prefs![item.key] as bool,
-                  onChanged: _saving ? null : (value) => _save(item.key, value),
+                  onChanged:
+                      _saving ||
+                          (item.key != 'push_enabled' &&
+                              _prefs!['push_enabled'] == false)
+                      ? null
+                      : (value) => _save(item.key, value),
                 ),
             ],
           ),

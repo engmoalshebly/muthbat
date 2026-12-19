@@ -120,7 +120,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(
-            Icons.arrow_forward_rounded,
+            Icons.arrow_back_rounded,
             color: AppColors.textPrimary,
           ),
           onPressed: () => Navigator.pop(context),

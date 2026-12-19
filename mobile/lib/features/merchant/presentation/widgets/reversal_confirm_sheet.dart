@@ -93,7 +93,7 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
       ),
       decoration: const BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
       ),
       child: Form(
         key: _formKey,
@@ -200,7 +200,7 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                DateFormat('yyyy/MM/dd - hh:mm a').format(
+                                DateFormat('yyyy/MM/dd - hh:mm a', 'ar').format(
                                   DateTime.parse(widget.entry.occurredAt).toLocal(),
                                 ),
                                 style: AppTypography.caption(
@@ -225,7 +225,7 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
                             ),
                           ),
                           child: Text(
-                            '${isDebt ? '+' : '-'}${formatter.format(widget.entry.amount)} ${ref.read(merchantControllerProvider).currency}',
+                            '\u2066${isDebt ? '+' : '-'}${formatter.format(widget.entry.amount)}\u2069 ${ref.read(merchantControllerProvider).currency}',
                             style: TextStyle(
                               fontSize: AppTypeSize.action,
                               fontWeight: FontWeight.w700,

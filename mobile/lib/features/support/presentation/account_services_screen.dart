@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/router/app_routes.dart';
@@ -28,7 +31,9 @@ class AccountServiceRequest {
         message: map['message'] as String? ?? '',
         response: map['response'] as String?,
         createdAt: DateTime.parse(map['created_at'] as String).toLocal(),
-        handledAt: DateTime.tryParse(map['handled_at'] as String? ?? '')?.toLocal(),
+        handledAt: DateTime.tryParse(
+          map['handled_at'] as String? ?? '',
+        )?.toLocal(),
       );
 
   final String id, kind, status, message;
@@ -92,12 +97,22 @@ class AccountServiceRepository {
     return id as String;
   }
 
+  /// The caller's own data as JSON, built by the server on request.
+  Future<Map<String, dynamic>> exportMyData() async {
+    final data = await _client
+        .rpc('export_my_data')
+        .timeout(const Duration(seconds: 45));
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   static String errorText(Object e) => cloudErrorText(
     e,
     known: const {
       'Daily request limit reached':
           'بلغت الحد اليومي للطلبات (10 طلبات). حاول غدًا.',
       'Message exceeds 2000 characters': 'الرسالة أطول من 2000 حرف.',
+      'Open request message limit reached':
+          'طلبك المفتوح بلغ حده من الرسائل. انتظر رد الفريق ثم أرسل طلبًا جديدًا.',
       'Invalid request kind': 'نوع الطلب غير صالح.',
     },
   );
@@ -130,7 +145,10 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
   void initState() {
     super.initState();
     _load().then((_) {
-      if (mounted && widget.initialKind != null) _compose(widget.initialKind!);
+      if (!mounted || widget.initialKind == null) return;
+      widget.initialKind == 'data_export'
+          ? _exportNow()
+          : _compose(widget.initialKind!);
     });
   }
 
@@ -154,21 +172,54 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
     }
   }
 
+  bool _exporting = false;
+
+  /// Builds the export now and hands the file to the share sheet, so the
+  /// user can save it to Files or send it; nothing waits on the team.
+  Future<void> _exportNow() async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final data = await _repository.exportMyData();
+      final bytes = utf8.encode(
+        const JsonEncoder.withIndent('  ').convert(data),
+      );
+      final stamp = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      if (!mounted) return;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              bytes,
+              mimeType: 'application/json',
+              name: 'muthbat-my-data-$stamp.json',
+            ),
+          ],
+          fileNameOverrides: ['muthbat-my-data-$stamp.json'],
+          subject: 'بياناتي في مُثبَت',
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        TopNotice.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تعذر تصدير بياناتك الآن. ${AccountServiceRepository.errorText(e)}',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   AccountServiceRequest? _open(String kind) =>
       _requests.where((r) => r.kind == kind && r.isOpen).firstOrNull;
 
   Future<void> _compose(String kind) async {
+    // A message sent while a request is open is added to that request.
     final existing = _open(kind);
-    if (existing != null) {
-      TopNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'لديك طلب «${existing.kindLabel}» مفتوح. سيصلك الرد هنا فور معالجته.',
-          ),
-        ),
-      );
-      return;
-    }
     final sent = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -179,8 +230,12 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
       await _load();
       if (!mounted) return;
       TopNotice.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم إرسال طلبك. ستجد رد الفريق في هذه الصفحة.'),
+        SnackBar(
+          content: Text(
+            existing == null
+                ? 'تم إرسال طلبك. ستجد رد الفريق في هذه الصفحة.'
+                : 'أُضيفت رسالتك إلى طلبك المفتوح. ستجد رد الفريق في هذه الصفحة.',
+          ),
           backgroundColor: AppColors.success,
         ),
       );
@@ -209,13 +264,17 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
           const SizedBox(height: 10),
           _ServiceCard(
             icon: Icons.download_for_offline_outlined,
-            title: 'صدّر بياناتي',
-            subtitle: 'اطلب نسخة من بياناتك الشخصية وسجلاتك المحفوظة لدى المنصة.',
-            open: _open('data_export'),
-            onTap: () => _compose('data_export'),
+            title: _exporting ? 'جارٍ تجهيز بياناتك…' : 'صدّر بياناتي',
+            subtitle:
+                'احصل فورًا على ملف ببياناتك الشخصية: ملفك، وحساباتك كعميل لدى المتاجر وقيودها، واعتراضاتك وطلباتك. أما عملاء متجرك وقيوده فتُصدَّر من «التقارير» في حساب التاجر.',
+            open: null,
+            onTap: _exporting ? () {} : _exportNow,
           ),
           const SizedBox(height: 22),
-          Text('طلباتي السابقة', style: AppTypography.titleMedium(color: AppColors.textPrimary)),
+          Text(
+            'طلباتي السابقة',
+            style: AppTypography.titleMedium(color: AppColors.textPrimary),
+          ),
           const SizedBox(height: 10),
           if (_loading)
             const Padding(
@@ -227,7 +286,10 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
               children: [
                 Text(_error!, textAlign: TextAlign.center),
                 const SizedBox(height: 8),
-                OutlinedButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+                OutlinedButton(
+                  onPressed: _load,
+                  child: const Text('إعادة المحاولة'),
+                ),
               ],
             )
           else if (_requests.isEmpty)
@@ -274,7 +336,9 @@ class _ServiceCard extends StatelessWidget {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: AppColors.primary.withValues(alpha: .09),
-                borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusControl,
+                ),
               ),
               child: Icon(icon, color: AppColors.primary),
             ),
@@ -283,22 +347,32 @@ class _ServiceCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: AppTypography.titleSmall(color: AppColors.textPrimary)),
+                  Text(
+                    title,
+                    style: AppTypography.titleSmall(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
                   const SizedBox(height: 2),
-                  Text(subtitle, style: AppTypography.caption(color: AppColors.textSecondary)),
+                  Text(
+                    subtitle,
+                    style: AppTypography.caption(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
                   if (open != null) ...[
                     const SizedBox(height: 6),
                     Text(
                       'طلب مفتوح • ${open!.statusLabel}',
-                      style: AppTypography.caption(color: open!.statusColor).copyWith(
-                        fontWeight: FontWeight.w500,
-                      ),
+                      style: AppTypography.caption(
+                        color: open!.statusColor,
+                      ).copyWith(fontWeight: FontWeight.w500),
                     ),
                   ],
                 ],
               ),
             ),
-            const Icon(Icons.chevron_left_rounded, color: AppColors.textMuted),
+            const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
           ],
         ),
       ),
@@ -336,13 +410,15 @@ class _RequestTile extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: request.statusColor.withValues(alpha: .1),
-                  borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusSmall,
+                  ),
                 ),
                 child: Text(
                   request.statusLabel,
-                  style: AppTypography.caption(color: request.statusColor).copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: AppTypography.caption(
+                    color: request.statusColor,
+                  ).copyWith(fontWeight: FontWeight.w500),
                 ),
               ),
             ],
@@ -354,19 +430,26 @@ class _RequestTile extends StatelessWidget {
           ),
           if (request.message.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(request.message, style: AppTypography.bodySmall(color: AppColors.textSecondary)),
+            Text(
+              request.message,
+              style: AppTypography.bodySmall(color: AppColors.textSecondary),
+            ),
           ],
           if (request.response?.trim().isNotEmpty == true) ...[
             const Divider(height: 20),
             Row(
               children: [
-                const Icon(Icons.support_agent_rounded, size: 16, color: AppColors.primary),
+                const Icon(
+                  Icons.support_agent_rounded,
+                  size: 16,
+                  color: AppColors.primary,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   'رد فريق الدعم',
-                  style: AppTypography.caption(color: AppColors.primary).copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: AppTypography.caption(
+                    color: AppColors.primary,
+                  ).copyWith(fontWeight: FontWeight.w500),
                 ),
                 if (request.handledAt != null) ...[
                   const Spacer(),
@@ -442,7 +525,12 @@ class _ComposeSheetState extends State<_ComposeSheet> {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+    padding: EdgeInsets.fromLTRB(
+      20,
+      0,
+      20,
+      20 + MediaQuery.viewInsetsOf(context).bottom,
+    ),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -473,12 +561,19 @@ class _ComposeSheetState extends State<_ComposeSheet> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(_error!, style: AppTypography.bodySmall(color: AppColors.error)),
+            child: Text(
+              _error!,
+              style: AppTypography.bodySmall(color: AppColors.error),
+            ),
           ),
         FilledButton.icon(
           onPressed: _sending ? null : _send,
           icon: _sending
-              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
               : const Icon(Icons.send_rounded),
           label: const Text('إرسال الطلب'),
         ),

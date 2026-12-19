@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../shared/widgets/thread_components.dart';
 import '../data/shop_request_repository.dart';
 
 Color shopStatusColor(String status) => switch (status) {
@@ -14,36 +16,27 @@ Color shopStatusColor(String status) => switch (status) {
   _ => AppColors.textMuted,
 };
 
+IconData shopStatusIcon(String status) => switch (status) {
+  ShopRequestStatus.pending => Icons.hourglass_top_rounded,
+  ShopRequestStatus.accepted => Icons.thumb_up_alt_outlined,
+  ShopRequestStatus.completed => Icons.task_alt_rounded,
+  ShopRequestStatus.declined => Icons.block_rounded,
+  _ => Icons.close_rounded,
+};
+
 class ShopStatusChip extends StatelessWidget {
   const ShopStatusChip(this.status, {super.key});
   final String status;
 
   @override
-  Widget build(BuildContext context) {
-    final color = shopStatusColor(status);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: .1),
-        borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
-      ),
-      child: Text(
-        ShopRequestStatus.label(status),
-        style: AppTypography.caption(color: color).copyWith(
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => StatusPill(
+    ShopRequestStatus.label(status),
+    color: shopStatusColor(status),
+    icon: shopStatusIcon(status),
+  );
 }
 
-String shopTimeLabel(DateTime time) {
-  final now = DateTime.now();
-  if (now.year == time.year && now.month == time.month && now.day == time.day) {
-    return DateFormat('hh:mm a', 'ar').format(time);
-  }
-  return DateFormat('yyyy/MM/dd', 'ar').format(time);
-}
+String shopTimeLabel(DateTime time) => threadTimeLabel(time);
 
 /// Card showing an entry referenced by a message.
 class ShopEntryCard extends StatelessWidget {
@@ -54,11 +47,10 @@ class ShopEntryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = AppColors.transactionColor(entry.entryType);
-    final amount = NumberFormat('#,##0.##').format(entry.amount);
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: .07),
+        color: Color.alphaBlend(color.withValues(alpha: .07), AppColors.white),
         borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         border: Border.all(color: color.withValues(alpha: .25)),
       ),
@@ -71,7 +63,7 @@ class ShopEntryCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${entry.typeLabel} • \u2066$amount\u2069 ${entry.currencyCode}',
+                  '${entry.typeLabel} • ${formatMoneyAmount(entry.amount, entry.currencyCode)}',
                   style: AppTypography.bodySmall(color: color).copyWith(
                     fontWeight: FontWeight.w500,
                   ),

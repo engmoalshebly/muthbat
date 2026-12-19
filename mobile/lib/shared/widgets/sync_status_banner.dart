@@ -1,3 +1,4 @@
+import '../../core/formatting/arabic_elapsed.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import '../../app/theme/app_colors.dart';
@@ -91,11 +92,7 @@ class SyncStatusBanner extends StatelessWidget {
         if (progress.state != SyncState.syncing &&
             progress.isStale(DateTime.now())) {
           final age = DateTime.now().difference(progress.oldestUnsyncedAt!);
-          final since = age.inDays >= 2
-              ? 'منذ ${age.inDays} أيام'
-              : age.inDays == 1
-              ? 'منذ يوم'
-              : 'منذ ${age.inHours} ساعة';
+          final since = arabicSince(age);
           bgColor = AppColors.errorLight;
           fgColor = AppColors.error;
           icon = Icons.warning_amber_rounded;
@@ -138,7 +135,7 @@ class SyncStatusBanner extends StatelessWidget {
                     ),
                   ),
                   if (onTap != null)
-                    Icon(AppIcons.chevronStart, size: 16, color: fgColor),
+                    Icon(AppIcons.chevronEnd, size: 16, color: fgColor),
                 ],
               ),
             ),

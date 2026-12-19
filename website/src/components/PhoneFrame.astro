@@ -1,0 +1,24 @@
+---
+// A phone outline with a status bar. The screen content goes in the slot.
+// Screens drawn inside are illustrations with sample data, so the whole
+// frame is hidden from screen readers.
+interface Props {
+  class?: string;
+}
+
+const { class: extra = '' } = Astro.props;
+---
+
+<div class:list={['relative mx-auto w-[290px] sm:w-[310px]', extra]} aria-hidden="true">
+  <div class="rounded-[44px] bg-ink p-3 shadow-2xl shadow-brand/30">
+    <div class="min-h-[520px] overflow-hidden rounded-[34px] bg-surface">
+      <div class="flex items-center justify-between px-6 pt-3 text-[11px] font-bold text-ink">
+        <span>9:41</span>
+        <span class="h-5 w-20 rounded-full bg-ink"></span>
+        <span>100%</span>
+      </div>
+      <slot />
+    </div>
+  </div>
+  <slot name="overlay" />
+</div>

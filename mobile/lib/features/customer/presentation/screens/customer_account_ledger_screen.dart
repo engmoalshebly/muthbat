@@ -1,4 +1,7 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/shared/widgets/empty_state.dart';
+import 'package:muthbat/core/formatting/date_display.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_icons.dart';
@@ -6,7 +9,8 @@ import '../../../../app/router/app_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
-import 'package:intl/intl.dart';
+import '../../../../shared/widgets/account_components.dart';
+import '../../../../shared/widgets/home_components.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../data/customer_ledger_pdf.dart';
 import '../../../../shared/widgets/top_notice.dart';
@@ -296,44 +300,210 @@ class _CustomerAccountLedgerScreenState
     }
   }
 
-  Widget _balanceAmount({
-    required String label,
-    required double amount,
-    required Color color,
-    required NumberFormat formatter,
-  }) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-    decoration: BoxDecoration(
-      color: AppColors.white.withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+  static const _types = {
+    'debt': 'دين',
+    'payment': 'دفعة',
+    'discount': 'خصم',
+    'reversal': 'قيد تصحيحي',
+    'opening_balance': 'رصيد افتتاحي',
+  };
+
+  void _openRow(Map<String, dynamic> row) => Navigator.push(
+    context,
+    AppRoutes.accountPage(
+      builder: (_) => CustomerEntryDetailsScreen(
+        ownerId: _owner,
+        businessName: widget.summary.businessName,
+        entry: Map<String, dynamic>.from(row),
+      ),
     ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: AppTypeSize.caption,
-            color: AppColors.white70,
+  );
+
+  Widget _hero() {
+    final balance = _displaySummary.currentBalance;
+    final last = DateTime.tryParse(_displaySummary.lastEntryAt ?? '');
+    return BalanceHeroCarousel(
+      title: 'رصيد حسابك',
+      icon: AppIcons.store,
+      inset: false,
+      pages: [
+        BalanceHeroPage(
+          currencyCode: widget.summary.currencyCode,
+          label: balance > 0
+              ? 'المستحق عليك'
+              : balance < 0
+              ? 'رصيدك لدى المتجر'
+              : 'الحساب خالص',
+          amount: balance.abs(),
+          stats: [
+            ('الحركات', '${_displaySummary.entryCount}'),
+            ('آخر حركة', last == null ? '—' : formatDayHeading(last)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _row(Map<String, dynamic> row, {required bool last}) {
+    final entry = CustomerPendingEntry.fromMap(row);
+    final focused = row['id'] == widget.focusEntryId;
+    final debit = entry.direction == 'debit';
+    final color = entry.entryType == 'discount'
+        ? AppColors.transactionColor('discount')
+        : debit
+        ? AppColors.debtRed
+        : AppColors.paymentGreen;
+    final when = DateTime.tryParse(entry.occurredAt);
+    final reversed = row['is_reversed'] == true;
+    final disputed = row['dispute_status'] == 'open';
+    final title = entry.description.trim().isEmpty
+        ? (_types[entry.entryType] ?? 'حركة')
+        : entry.description.trim();
+    return Material(
+      color: focused ? AppColors.primaryContainer : Colors.transparent,
+      child: InkWell(
+        onTap: () => _openRow(row),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          decoration: BoxDecoration(
+            border: last
+                ? null
+                : const Border(
+                    bottom: BorderSide(color: AppColors.borderLight),
+                  ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: .10),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
+                ),
+                child: Icon(
+                  AppIcons.transaction(entry.entryType),
+                  size: 18,
+                  color: color,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTypeSize.label,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textPrimary,
+                        decoration: reversed
+                            ? TextDecoration.lineThrough
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Text(
+                          [
+                            _types[entry.entryType] ?? 'حركة',
+                            if (when != null) formatTimeOfDay(when),
+                          ].join(' • '),
+                          style: const TextStyle(
+                            fontSize: AppTypeSize.caption,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        if (disputed || reversed) ...[
+                          const SizedBox(width: 6),
+                          _tag(
+                            disputed ? 'معترض عليه' : 'معكوس',
+                            disputed ? AppColors.warningStrong : AppColors.textMuted,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '\u2066${debit ? '+' : '-'}${formatAmountNumber(entry.amount, entry.currencyCode)}\u2069 ${CurrencyCatalog.forCode(entry.currencyCode).symbol}',
+                style: TextStyle(
+                  fontSize: AppTypeSize.label,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 5),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: AlignmentDirectional.centerStart,
+      ),
+    );
+  }
+
+  Widget _tag(String label, Color color) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .12),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusPill),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: AppTypeSize.caption - 1,
+        fontWeight: FontWeight.w500,
+        color: color,
+      ),
+    ),
+  );
+
+  /// Movements grouped under one heading per day, each day in one card.
+  List<Widget> _groupedRows(List<Map<String, dynamic>> rows) {
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final row in rows) {
+      final when = DateTime.tryParse('${row['occurred_at'] ?? ''}');
+      groups
+          .putIfAbsent(when == null ? '—' : formatDayHeading(when), () => [])
+          .add(row);
+    }
+    return [
+      for (final group in groups.entries) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
           child: Text(
-            '\u2066${formatter.format(amount)}\u2069 ${widget.summary.currencyCode}',
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: AppTypeSize.action,
-              fontWeight: FontWeight.w700,
-              color: color,
+            group.key,
+            style: const TextStyle(
+              fontSize: AppTypeSize.caption,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
             ),
           ),
         ),
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+            border: Border.all(color: AppColors.borderLight),
+          ),
+          child: Column(
+            children: [
+              for (var i = 0; i < group.value.length; i++)
+                _row(group.value[i], last: i == group.value.length - 1),
+            ],
+          ),
+        ),
       ],
-    ),
-  );
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -345,19 +515,21 @@ class _CustomerAccountLedgerScreenState
         body: Center(child: Text('تغير الحساب. افتح السجل من حسابك الحالي.')),
       );
     }
-    const types = {
-      'debt': 'دين',
-      'payment': 'دفعة',
-      'discount': 'خصم',
-      'reversal': 'عكس',
-    };
-    final formatter = NumberFormat('#,##0.####');
+    final visible = _rows
+        .where(
+          (row) =>
+              (_filter == 'all' || row['entry_type'] == _filter) &&
+              (row['description'] ?? '').toString().toLowerCase().contains(
+                _query,
+              ),
+        )
+        .toList();
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         backgroundColor: AppColors.backgroundLight,
         elevation: 0,
-        toolbarHeight: 60,
+        toolbarHeight: 62,
         titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -368,12 +540,12 @@ class _CustomerAccountLedgerScreenState
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: AppTypeSize.body,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 2),
             Text(
-              'كشف الحساب • ${widget.summary.currencyCode}',
+              'كشف الحساب • ${CurrencyCatalog.forCode(widget.summary.currencyCode).name}',
               style: const TextStyle(
                 fontSize: AppTypeSize.caption,
                 color: AppColors.textSecondary,
@@ -383,7 +555,8 @@ class _CustomerAccountLedgerScreenState
         ),
         actions: [
           IconButton(
-            tooltip: 'طلبات ومراسلات المحل',
+            style: pageActionStyle,
+            tooltip: 'مراسلة المتجر',
             onPressed: () => ShopRequestsScreen.openCustomer(
               context,
               targets: [
@@ -394,91 +567,46 @@ class _CustomerAccountLedgerScreenState
               ],
               businessCustomerId: widget.summary.businessCustomerId,
             ),
-            icon: const Icon(Icons.forum_outlined, size: 22),
+            icon: const Icon(Icons.forum_outlined),
           ),
+          const SizedBox(width: 8),
           IconButton(
-            tooltip: _exporting ? 'جارٍ تجهيز الكشف' : 'تصدير الكشف الكامل PDF',
+            style: pageActionStyle,
+            tooltip: _exporting ? 'جارٍ تجهيز الكشف' : 'تصدير الكشف PDF',
             onPressed: _busy || _exporting ? null : _exportPdf,
             icon: _exporting
                 ? const SizedBox(
-                    width: 18,
-                    height: 18,
+                    width: 16,
+                    height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.picture_as_pdf_outlined, size: 22),
+                : const Icon(Icons.file_download_outlined),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 12),
         ],
       ),
       body: RefreshIndicator(
         onRefresh: () => _load(reset: true),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(AppSpace.lg),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
-            Container(
-              padding: const EdgeInsets.all(AppSpace.md),
-              decoration: BoxDecoration(
-                gradient: AppColors.cardGradient,
-                borderRadius: BorderRadius.circular(
-                  AppDecorations.radiusControl,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'رصيد حسابك',
-                    style: TextStyle(
-                      fontSize: AppTypeSize.caption,
-                      color: AppColors.white70,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _balanceAmount(
-                          label: 'عليك',
-                          amount: _displaySummary.currentBalance > 0
-                              ? _displaySummary.currentBalance
-                              : 0,
-                          color: AppColors.summaryPayable,
-                          formatter: formatter,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _balanceAmount(
-                          label: 'لك',
-                          amount: _displaySummary.currentBalance < 0
-                              ? _displaySummary.currentBalance.abs()
-                              : 0,
-                          color: AppColors.summaryReceivable,
-                          formatter: formatter,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'صافي الرصيد حسب آخر ملخص محفوظ',
-                    style: TextStyle(
-                      fontSize: AppTypeSize.caption,
-                      color: AppColors.white70,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _hero(),
             const SizedBox(height: 16),
-            const Text(
+            HomeSectionTitle(
               'حركات الحساب',
-              style: TextStyle(
-                fontSize: AppTypeSize.label,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
+              inset: false,
+              action: _updated == null
+                  ? null
+                  : Text(
+                      _cached
+                          ? 'محفوظ • ${formatTimeOfDay(DateTime.parse(_updated!))}'
+                          : 'محدّث • ${formatTimeOfDay(DateTime.parse(_updated!))}',
+                      style: const TextStyle(
+                        fontSize: AppTypeSize.caption,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -489,8 +617,8 @@ class _CustomerAccountLedgerScreenState
                   horizontal: 12,
                   vertical: 10,
                 ),
-                hintText: 'ابحث في وصف الحركات المحمّلة',
-                prefixIcon: const Icon(Icons.search, size: 20),
+                hintText: 'ابحث في وصف الحركات',
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
                 filled: true,
                 fillColor: AppColors.white,
                 border: OutlineInputBorder(
@@ -510,68 +638,75 @@ class _CustomerAccountLedgerScreenState
                   setState(() => _query = value.trim().toLowerCase()),
             ),
             const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                spacing: 6,
-                children: [
-                  for (final option in const {
-                    'all': 'الكل',
-                    'debt': 'الديون',
-                    'payment': 'الدفعات',
-                    'discount': 'الخصومات',
-                  }.entries)
-                    ChoiceChip(
-                      label: Text(
-                        option.value,
-                        style: const TextStyle(fontSize: AppTypeSize.caption),
-                      ),
-                      showCheckmark: false,
-                      selectedColor: AppColors.primaryContainer,
-                      side: BorderSide.none,
-                      visualDensity: VisualDensity.compact,
-                      selected: _filter == option.key,
-                      onSelected: (_) => setState(() => _filter = option.key),
-                    ),
-                ],
-              ),
+            SegmentedPills<String>(
+              options: const [
+                ('all', 'الكل'),
+                ('debt', 'الديون'),
+                ('payment', 'الدفعات'),
+                ('discount', 'الخصومات'),
+              ],
+              selected: _filter,
+              onSelected: (value) => setState(() => _filter = value),
             ),
-            const SizedBox(height: 6),
-            if (_updated != null)
-              Text(
-                '${_cached ? 'نسخة الجهاز • آخر مزامنة' : 'آخر تحديث'}: ${DateFormat('yyyy/MM/dd HH:mm').format(DateTime.parse(_updated!).toLocal())}',
-                style: const TextStyle(
-                  fontSize: AppTypeSize.caption,
-                  color: AppColors.textMuted,
+            if (_error != null)
+              Container(
+                margin: const EdgeInsets.only(top: 10),
+                padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withValues(alpha: .06),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.cloud_off_rounded,
+                      size: 18,
+                      color: AppColors.error,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(
+                          fontSize: AppTypeSize.caption,
+                          color: AppColors.error,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _busy ? null : () => _load(reset: true),
+                      child: const Text('إعادة'),
+                    ),
+                  ],
                 ),
               ),
-            if (_error != null) ...[
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-              TextButton(
-                onPressed: _busy ? null : () => _load(reset: true),
-                child: const Text('تحديث من الخادم'),
-              ),
-            ],
             if (widget.focusEntryId != null && _rows.isNotEmpty)
               Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(AppSpace.md),
+                margin: const EdgeInsets.only(top: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: .08),
+                  color: AppColors.primaryContainer,
                   borderRadius: BorderRadius.circular(
                     AppDecorations.radiusControl,
                   ),
                 ),
                 child: const Row(
                   children: [
-                    Icon(Icons.notifications_active_outlined, size: 20),
+                    Icon(
+                      Icons.notifications_active_outlined,
+                      size: 18,
+                      color: AppColors.primaryDark,
+                    ),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'تم فتح الحساب المرتبط بالإشعار. الحركة المعنية مميزة أدناه إن كانت ضمن القائمة.',
+                        'الحركة المرتبطة بالإشعار مظللة أدناه.',
+                        style: TextStyle(fontSize: AppTypeSize.caption),
                       ),
                     ),
                   ],
@@ -579,97 +714,33 @@ class _CustomerAccountLedgerScreenState
               ),
             if (!_busy && _rows.isEmpty && _error == null)
               const Padding(
-                padding: EdgeInsets.all(AppSpace.section),
-                child: Text('لا توجد حركات بهذه العملة.'),
+                padding: EdgeInsets.only(top: 12),
+                child: EmptyState(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'لا توجد حركات بهذه العملة.',
+                ),
               ),
-            ..._rows
-                .where(
-                  (row) =>
-                      (_filter == 'all' || row['entry_type'] == _filter) &&
-                      (row['description'] ?? '')
-                          .toString()
-                          .toLowerCase()
-                          .contains(_query),
-                )
-                .map((row) {
-                  final entry = CustomerPendingEntry.fromMap(row);
-                  final focused = row['id'] == widget.focusEntryId;
-                  return Card(
-                    elevation: 0,
-                    margin: const EdgeInsets.only(top: 6),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusControl,
-                      ),
-                    ),
-                    color: focused
-                        ? AppColors.primary.withValues(alpha: .08)
-                        : AppColors.white,
-                    child: ListTile(
-                      onTap: () => Navigator.push(
-                        context,
-                        AppRoutes.accountPage(
-                          builder: (_) => CustomerEntryDetailsScreen(
-                            ownerId: _owner,
-                            businessName: widget.summary.businessName,
-                            entry: Map<String, dynamic>.from(row),
-                          ),
-                        ),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 2,
-                      ),
-                      dense: true,
-                      minLeadingWidth: 28,
-                      horizontalTitleGap: 8,
-                      trailing: const Icon(Icons.chevron_left, size: 18),
-                      leading: CircleAvatar(
-                        radius: 15,
-                        backgroundColor: AppColors.transactionColor(
-                          entry.entryType,
-                        ).withValues(alpha: .10),
-                        child: Icon(
-                          AppIcons.transaction(entry.entryType),
-                          size: 16,
-                          color: AppColors.transactionColor(entry.entryType),
-                        ),
-                      ),
-                      title: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              types[entry.entryType] ?? entry.entryType,
-                              style: const TextStyle(
-                                fontSize: AppTypeSize.label,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              '\u2066${formatter.format(entry.amount)}\u2069 ${entry.currencyCode}',
-                              textAlign: TextAlign.end,
-                              style: TextStyle(
-                                fontSize: AppTypeSize.label,
-                                fontWeight: FontWeight.w700,
-                                color: entry.direction == 'debit'
-                                    ? AppColors.debtRed
-                                    : AppColors.paymentGreen,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-            if (_busy) const Center(child: CircularProgressIndicator()),
+            if (_rows.isNotEmpty && visible.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: EmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'لا توجد حركات مطابقة.',
+                ),
+              ),
+            ..._groupedRows(visible),
+            if (_busy)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              ),
             if (!_busy && _more && !_cached && _error == null)
-              OutlinedButton(
-                onPressed: () => _load(),
-                child: const Text('تحميل حركات أقدم'),
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: OutlinedButton(
+                  onPressed: () => _load(),
+                  child: const Text('تحميل حركات أقدم'),
+                ),
               ),
           ],
         ),

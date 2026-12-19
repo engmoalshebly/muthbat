@@ -1,0 +1,30 @@
+---
+import { Download } from '@lucide/astro';
+import { site, downloadLabel } from '../data/site';
+
+interface Props {
+  variant?: 'primary' | 'on-dark';
+  /** Text for when the Play listing is live, e.g. "أنشئ حساب متجرك". */
+  label?: string;
+  class?: string;
+}
+
+const { variant = 'primary', label = downloadLabel, class: extra = '' } = Astro.props;
+const style = variant === 'on-dark' ? 'btn-on-dark' : 'btn-primary';
+const href = site.playStoreUrl;
+---
+
+{
+  href ? (
+    <a href={href} class:list={[style, extra]} rel="noopener">
+      <Download size={20} aria-hidden="true" />
+      {label}
+    </a>
+  ) : (
+    // Until the Play listing exists, the button says so instead of linking nowhere.
+    <span class:list={[style, extra, 'cursor-default opacity-90']} aria-disabled="true">
+      <Download size={20} aria-hidden="true" />
+      قريبًا على Google Play
+    </span>
+  )
+}

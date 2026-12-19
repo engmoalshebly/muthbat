@@ -1,0 +1,336 @@
+---
+// A small, illustrative piece of the app for each feature group on
+// /features. Names and amounts are examples; the whole block is hidden
+// from screen readers because the feature list beside it says the same.
+import { Bell, Check, EyeOff, Fingerprint, Lock, RefreshCw, WifiOff } from '@lucide/astro';
+
+interface Props {
+  kind:
+    | 'recording'
+    | 'offline'
+    | 'currencies'
+    | 'reports'
+    | 'customers'
+    | 'business'
+    | 'ledger'
+    | 'protection'
+    | 'permissions';
+}
+
+const { kind } = Astro.props;
+
+const ledger = [
+  { type: 'دين', note: 'كيس أرز 25 كجم', amount: '5,000', balance: '5,000', tone: 'text-danger' },
+  { type: 'دين', note: 'زيت 4 لتر', amount: '2,500', balance: '7,500', tone: 'text-danger' },
+  { type: 'دفعة', note: 'نقدًا', amount: '3,000−', balance: '4,500', tone: 'text-success' },
+  { type: 'خصم', note: 'خصم نهاية الشهر', amount: '500−', balance: '4,000', tone: 'text-success' },
+];
+
+const queue = [
+  { what: 'دين على خالد عمر', amount: '1,200', state: 'بانتظار الاتصال', tone: 'bg-[#fdf1df] text-warning' },
+  { what: 'دفعة من سارة محمد', amount: '800', state: 'أُرسلت', tone: 'bg-brand-soft text-success' },
+  { what: 'دين على محل النور', amount: '3,000', state: 'مرفوضة: الفترة مقفلة', tone: 'bg-[#fbe9eb] text-danger' },
+];
+
+const balances = [
+  { name: 'ريال يمني', amount: '12,500', unit: 'ر.ي' },
+  { name: 'ريال سعودي', amount: '450', unit: 'ر.س' },
+  { name: 'دولار أمريكي', amount: '120', unit: '$' },
+];
+---
+
+<div class="specimen" aria-hidden="true">
+  {
+    kind === 'recording' && (
+      <div class="specimen__paper">
+        <div class="flex items-center justify-between">
+          <p class="font-bold">سجل أحمد سالم</p>
+          <span class="rounded-full bg-[#fbe9eb] px-3 py-1 text-xs font-bold text-danger">مديون</span>
+        </div>
+        <table class="num mt-4 w-full text-sm">
+          <thead>
+            <tr class="text-start text-xs text-muted">
+              <th class="pb-2 text-start font-medium">الحركة</th>
+              <th class="pb-2 text-start font-medium">المبلغ</th>
+              <th class="pb-2 text-start font-medium">الرصيد بعدها</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ledger.map((r) => (
+              <tr class="border-t border-line">
+                <td class="py-2.5">
+                  <span class="font-bold">{r.type}</span>
+                  <span class="block text-xs text-muted">{r.note}</span>
+                </td>
+                <td class:list={['py-2.5 font-bold', r.tone]}>{r.amount}</td>
+                <td class="py-2.5 text-muted">{r.balance}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div class="mt-3 flex items-center justify-between border-t border-line pt-3">
+          <span class="font-bold">الرصيد الحالي</span>
+          <span class="total text-lg font-extrabold">4,000 ر.ي</span>
+        </div>
+      </div>
+    )
+  }
+
+  {
+    kind === 'offline' && (
+      <div class="specimen__paper">
+        <div class="flex items-center justify-between">
+          <p class="font-bold">حركات اليوم</p>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-[#fdf1df] px-3 py-1 text-xs font-bold text-warning">
+            <WifiOff size={14} /> دون اتصال
+          </span>
+        </div>
+        <ul class="mt-4">
+          {queue.map((q) => (
+            <li class="num flex items-center justify-between gap-3 border-t border-line py-3 text-sm">
+              <span>
+                <span class="block font-bold">{q.what}</span>
+                <span class="text-muted">{q.amount} ر.ي</span>
+              </span>
+              <span class:list={['shrink-0 rounded-full px-3 py-1 text-xs font-bold', q.tone]}>{q.state}</span>
+            </li>
+          ))}
+        </ul>
+        <p class="mt-2 flex items-center gap-2 border-t border-line pt-3 text-xs text-muted">
+          <RefreshCw size={14} class="text-brand" /> تُرسل تلقائيًا عند عودة الاتصال، ومرة واحدة فقط
+        </p>
+      </div>
+    )
+  }
+
+  {
+    kind === 'currencies' && (
+      <div class="grid gap-3">
+        {balances.map((b) => (
+          <div class="specimen__paper flex items-center justify-between">
+            <span class="text-sm text-muted">{b.name}</span>
+            <span class="num text-2xl font-extrabold">
+              {b.amount} <span class="text-base font-bold text-muted">{b.unit}</span>
+            </span>
+          </div>
+        ))}
+        <p class="mt-1 text-center text-sm text-muted">ثلاثة أرصدة منفصلة، لا رقم واحد مجمّع</p>
+      </div>
+    )
+  }
+
+  {
+    kind === 'reports' && (
+      <div class="specimen__paper relative pt-7">
+        <span class="seal absolute -top-6 -left-4 -rotate-12">
+          <Check size={30} stroke-width={3} />
+        </span>
+        <p class="font-bold">كشف حساب أحمد سالم</p>
+        <p class="text-xs text-muted">1 – 30 نوفمبر</p>
+        <dl class="num mt-4 text-sm">
+          <div class="flex justify-between border-t border-line py-2.5">
+            <dt class="text-muted">الرصيد الافتتاحي</dt>
+            <dd class="font-bold">8,000</dd>
+          </div>
+          <div class="flex justify-between border-t border-line py-2.5">
+            <dt class="text-muted">الديون</dt>
+            <dd class="font-bold text-danger">9,500</dd>
+          </div>
+          <div class="flex justify-between border-t border-line py-2.5">
+            <dt class="text-muted">الدفعات</dt>
+            <dd class="font-bold text-success">5,000−</dd>
+          </div>
+          <div class="flex justify-between border-t border-line pt-3">
+            <dt class="font-bold">الرصيد الختامي</dt>
+            <dd class="total text-lg font-extrabold">12,500 ر.ي</dd>
+          </div>
+        </dl>
+        <p class="mt-5 flex items-center justify-between rounded-control bg-surface px-3 py-2 text-xs">
+          <span class="text-muted">رمز التحقق</span>
+          <span class="font-bold tracking-wider" dir="ltr">4F9A-21C7</span>
+        </p>
+      </div>
+    )
+  }
+
+  {
+    kind === 'customers' && (
+      <div class="grid gap-3">
+        <div class="specimen__paper">
+          <div class="flex items-start gap-3">
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand">
+              <Bell size={18} />
+            </span>
+            <p class="num text-sm">
+              <span class="font-bold">بقالة الأمانة</span> سجّلت دينًا بقيمة 5,000 ر.ي
+              <span class="block text-xs text-muted">كيس أرز 25 كجم</span>
+            </p>
+          </div>
+          <div class="mt-3 flex gap-2 text-xs font-bold">
+            <span class="rounded-full bg-surface px-3 py-1.5">التفاصيل</span>
+            <span class="rounded-full border border-danger/40 px-3 py-1.5 text-danger">اعتراض</span>
+          </div>
+        </div>
+        <div class="me-10 rounded-card rounded-tr-sm bg-white px-4 py-3 text-sm shadow-sm">
+          <span class="block text-xs font-bold text-muted">اعتراض من أحمد</span>
+          الكيس كان 20 كجم وليس 25
+        </div>
+        <div class="ms-10 rounded-card rounded-tl-sm bg-brand px-4 py-3 text-sm text-white">
+          <span class="block text-xs font-bold text-white/70">رد المحل</span>
+          <span class="num">صحيح، أضفت قيدًا تصحيحيًا بقيمة 1,000− والأصل باقٍ في السجل.</span>
+        </div>
+      </div>
+    )
+  }
+
+  {
+    kind === 'business' && (
+      <div class="specimen__paper">
+        <div class="flex items-center justify-between">
+          <p class="font-bold">قيد يومية</p>
+          <span class="inline-flex items-center gap-1 rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-success">
+            <Check size={14} /> متوازن
+          </span>
+        </div>
+        <table class="num mt-4 w-full text-sm">
+          <thead>
+            <tr class="text-xs text-muted">
+              <th class="pb-2 text-start font-medium">الحساب</th>
+              <th class="pb-2 text-start font-medium">مدين</th>
+              <th class="pb-2 text-start font-medium">دائن</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="border-t border-line">
+              <td class="py-2.5">ذمم العملاء</td>
+              <td class="py-2.5 font-bold">5,000</td>
+              <td class="py-2.5 text-muted">–</td>
+            </tr>
+            <tr class="border-t border-line">
+              <td class="py-2.5">المبيعات</td>
+              <td class="py-2.5 text-muted">–</td>
+              <td class="py-2.5 font-bold">5,000</td>
+            </tr>
+            <tr class="border-t border-line">
+              <td class="pt-3 font-bold">المجموع</td>
+              <td class="pt-3">
+                <span class="total font-extrabold">5,000</span>
+              </td>
+              <td class="pt-3">
+                <span class="total font-extrabold">5,000</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="mt-4 rounded-control bg-surface px-3 py-2 text-xs text-muted">
+          فترة أكتوبر مقفلة بعد المراجعة، ولا تقبل حركات جديدة.
+        </p>
+      </div>
+    )
+  }
+
+  {
+    kind === 'ledger' && (
+      <div class="specimen__paper">
+        <p class="font-bold">سجل أحمد سالم</p>
+        <ul class="num mt-4 text-sm">
+          <li class="flex items-start justify-between gap-3 border-t border-line py-3">
+            <span>
+              <span class="block font-bold">دين: كيس أرز 25 كجم</span>
+              <span class="text-xs text-muted">12 نوفمبر، 10:42 ص</span>
+            </span>
+            <span class="font-bold text-danger">5,000</span>
+          </li>
+          <li class="flex items-start justify-between gap-3 border-t border-line py-3">
+            <span>
+              <span class="flex items-center gap-2 font-bold">
+                قيد تصحيحي
+                <span class="rounded-full bg-[#fdf1df] px-2 py-0.5 text-[11px] text-warning">يخص حركة 12 نوفمبر</span>
+              </span>
+              <span class="text-xs text-muted">الكيس 20 كجم وليس 25</span>
+            </span>
+            <span class="font-bold text-success">1,000−</span>
+          </li>
+          <li class="flex items-center justify-between border-t border-line pt-3">
+            <span class="font-bold">الرصيد</span>
+            <span class="total text-lg font-extrabold">4,000 ر.ي</span>
+          </li>
+        </ul>
+        <p class="mt-4 rounded-control bg-surface px-3 py-2 text-xs text-muted">
+          الحركة الأصلية باقية بتاريخها، والتصحيح قيد جديد بجانبها.
+        </p>
+      </div>
+    )
+  }
+
+  {
+    kind === 'protection' && (
+      <div class="specimen__paper mx-auto max-w-xs py-8 text-center">
+        <span class="mx-auto flex size-12 items-center justify-center rounded-full bg-brand-soft text-brand">
+          <Lock size={22} />
+        </span>
+        <p class="mt-4 font-bold">أدخل رمز القفل</p>
+        <div class="mt-5 flex justify-center gap-3">
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <span class:list={['size-3.5 rounded-full', n <= 4 ? 'bg-brand' : 'border-2 border-line']} />
+          ))}
+        </div>
+        <span class="mx-auto mt-7 inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm font-bold text-brand">
+          <Fingerprint size={18} /> استخدم البصمة
+        </span>
+        <p class="mt-6 border-t border-line pt-4 text-xs text-muted">قاعدة البيانات على هذا الهاتف مشفرة</p>
+      </div>
+    )
+  }
+
+  {
+    kind === 'permissions' && (
+      <div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div class="specimen__paper">
+            <p class="text-xs font-bold text-muted">ما يراه صاحب بقالة الأمانة</p>
+            <ul class="mt-3 text-sm">
+              {['أحمد سالم', 'سارة محمد', 'خالد عمر'].map((n) => (
+                <li class="border-t border-line py-2 font-bold">{n}</li>
+              ))}
+            </ul>
+            <p class="mt-1 text-xs text-muted">عملاء محله فقط</p>
+          </div>
+          <div class="specimen__paper">
+            <p class="text-xs font-bold text-muted">ما يراه أحمد سالم</p>
+            <ul class="mt-3 text-sm">
+              {['بقالة الأمانة', 'صيدلية الشفاء'].map((n) => (
+                <li class="border-t border-line py-2 font-bold">{n}</li>
+              ))}
+            </ul>
+            <p class="mt-1 text-xs text-muted">حساباته فقط</p>
+          </div>
+        </div>
+        <p class="mt-4 flex items-center justify-center gap-2 text-sm text-muted">
+          <EyeOff size={16} class="text-brand" /> لا يرى أحد حسابات غيره
+        </p>
+      </div>
+    )
+  }
+</div>
+
+<style>
+  .specimen {
+    border-radius: var(--radius-panel);
+    background: var(--color-surface);
+    padding: 1.75rem 1.25rem;
+  }
+  @media (min-width: 640px) {
+    .specimen {
+      padding: 2.5rem;
+    }
+  }
+  .specimen__paper {
+    border-radius: var(--radius-card);
+    background: #fff;
+    padding: 1.25rem;
+    box-shadow:
+      0 1px 0 rgb(5 72 61 / 0.04),
+      0 20px 40px -28px rgb(5 72 61 / 0.4);
+  }
+</style>

@@ -27,6 +27,11 @@ class _FakeAccountServiceRepository implements AccountServiceRepository {
 
   @override
   Future<String> submit(String kind, String message) async => 'req-2';
+
+  @override
+  Future<Map<String, dynamic>> exportMyData() async => {
+    'format': 'muthbat-personal-data-v1',
+  };
 }
 
 class _FakeShopRequestRepository implements ShopRequestRepository {
@@ -222,8 +227,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('طلباتي للمحلات'), findsOneWidget);
-      expect(find.text('المفتوحة'), findsOneWidget);
-      expect(find.text('المنتهية'), findsOneWidget);
+      expect(find.text('المفتوحة (0)'), findsOneWidget);
+      expect(find.text('المنتهية (0)'), findsOneWidget);
       expect(find.text('طلب جديد'), findsOneWidget);
     });
   });

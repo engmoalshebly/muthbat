@@ -2,6 +2,7 @@ import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../../app/router/app_routes.dart';
@@ -129,7 +130,7 @@ class _GenerateStatementSheetState
       ),
       decoration: const BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -203,6 +204,13 @@ class _GenerateStatementSheetState
             children: [
               ChoiceChip(
                 label: const Text('كل العملات'),
+                showCheckmark: false,
+                selectedColor: AppColors.primaryContainer,
+                side: BorderSide(
+                  color: _allCurrencies
+                      ? AppColors.primary
+                      : AppColors.borderLight,
+                ),
                 selected: _allCurrencies,
                 onSelected: (_) => setState(() => _allCurrencies = true),
               ),
@@ -216,7 +224,14 @@ class _GenerateStatementSheetState
                   .where((code) => code.length == 3)
                   .map(
                     (code) => ChoiceChip(
-                      label: Text(code),
+                      label: Text(CurrencyCatalog.forCode(code).name),
+                      showCheckmark: false,
+                      selectedColor: AppColors.primaryContainer,
+                      side: BorderSide(
+                        color: !_allCurrencies && _selectedCurrency == code
+                            ? AppColors.primary
+                            : AppColors.borderLight,
+                      ),
                       selected: !_allCurrencies && _selectedCurrency == code,
                       onSelected: (_) => setState(() {
                         _allCurrencies = false;
@@ -229,8 +244,8 @@ class _GenerateStatementSheetState
           const SizedBox(height: 6),
           Text(
             _allCurrencies
-                ? 'سيتم إنشاء قسم مستقل لكل عملة داخل ملف واحد.'
-                : 'سيتم إنشاء التقرير بعملة $_selectedCurrency فقط.',
+                ? 'ملف واحد، وكل عملة في صفحة مستقلة.'
+                : 'كشف بعملة ${CurrencyCatalog.forCode(_selectedCurrency).name} فقط.',
             style: AppTypography.caption(color: AppColors.textSecondary),
           ),
           const SizedBox(height: 16),

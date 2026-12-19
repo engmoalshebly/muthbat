@@ -52,7 +52,7 @@ class _AttachmentPickerWidgetState extends State<AttachmentPickerWidget> {
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
         decoration: const BoxDecoration(
           color: AppColors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

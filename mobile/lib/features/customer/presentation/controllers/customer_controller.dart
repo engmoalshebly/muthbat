@@ -343,6 +343,56 @@ class CustomerController extends StateNotifier<CustomerHomeState> {
     }
   }
 
+  /// Queues a confirmation for every entry; returns how many were saved.
+  Future<int> confirmEntries(List<String> entryIds) async {
+    final owner = _repository.userId;
+    var saved = 0;
+    for (final id in entryIds) {
+      if (!mounted || owner != _repository.userId) return saved;
+      try {
+        await _repository.confirmEntry(id);
+        saved++;
+      } catch (_) {
+        /* Reported as a partial count; the entry stays in the list. */
+      }
+    }
+    if (!mounted || owner != _repository.userId) return saved;
+    state = state.copyWith(outbox: await _repository.pendingActions());
+    if (saved > 0) unawaited(load(force: true));
+    return saved;
+  }
+
+  /// Sends a request the server refused earlier once more.
+  Future<bool> retryAction(String actionId) async {
+    final owner = _repository.userId;
+    try {
+      await _repository.retryAction(actionId);
+      if (!mounted || owner != _repository.userId) return false;
+      state = state.copyWith(outbox: await _repository.pendingActions());
+      unawaited(load(force: true));
+      return true;
+    } catch (e) {
+      if (!mounted || owner != _repository.userId) return false;
+      state = state.copyWith(
+        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
+  /// Forgets a refused request on this device so the item can be acted on
+  /// again; the server never applied it.
+  Future<void> discardAction(String actionId) async {
+    final owner = _repository.userId;
+    try {
+      await _repository.discardAction(actionId);
+    } catch (_) {
+      /* The row stays listed and can be discarded again. */
+    }
+    if (!mounted || owner != _repository.userId) return;
+    state = state.copyWith(outbox: await _repository.pendingActions());
+  }
+
   Future<bool> openDispute({
     required String entryId,
     required String reason,

@@ -42,7 +42,10 @@ class AccountIdentity extends StatelessWidget {
               ),
               if (phone?.trim().isNotEmpty == true)
                 Text(
-                  phone!,
+                  // Auth stores E.164 numbers without the leading plus.
+                  RegExp(r'^\d{8,15}$').hasMatch(phone!.trim())
+                      ? '+${phone!.trim()}'
+                      : phone!,
                   textDirection: TextDirection.ltr,
                   style: AppTypography.bodySmall(color: AppColors.white),
                 ),
@@ -62,11 +65,15 @@ class AccountOption extends StatelessWidget {
     required this.subtitle,
     required this.onTap,
     this.destructive = false,
+    this.leading,
   });
   final String title, subtitle;
   final IconData icon;
   final VoidCallback? onTap;
   final bool destructive;
+
+  /// Replaces the icon box, e.g. with the person's own photo.
+  final Widget? leading;
   @override
   Widget build(BuildContext context) {
     final color = destructive ? AppColors.error : AppColors.primary;
@@ -86,14 +93,18 @@ class AccountOption extends StatelessWidget {
             horizontal: 12,
             vertical: 5,
           ),
-          leading: Container(
-            padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: .09),
-              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
+          leading:
+              leading ??
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: .09),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
+                ),
+                child: Icon(icon, color: color, size: 20),
+              ),
           title: Text(
             title,
             style: AppTypography.titleSmall(
@@ -105,7 +116,7 @@ class AccountOption extends StatelessWidget {
             style: AppTypography.caption(color: AppColors.textMuted),
           ),
           trailing: const Icon(
-            Icons.chevron_left_rounded,
+            Icons.chevron_right_rounded,
             size: 18,
             color: AppColors.textMuted,
           ),
@@ -165,15 +176,34 @@ class ReportMetrics extends StatelessWidget {
 
 // The 48dp tap target stays from the default padded tap target size; only
 // the drawn circle is smaller.
+/// Header actions (sync, notifications, menu): soft rounded squares that
+/// sit lightly on the page instead of outlined circles.
 ButtonStyle get accountActionStyle => IconButton.styleFrom(
-  minimumSize: const Size(40, 40),
-  fixedSize: const Size(40, 40),
+  minimumSize: const Size(42, 42),
+  fixedSize: const Size(42, 42),
   padding: EdgeInsets.zero,
-  iconSize: 20,
+  iconSize: 21,
   foregroundColor: AppColors.primaryDark,
-  backgroundColor: AppColors.white,
-  side: const BorderSide(color: AppColors.borderLight),
-  shape: const CircleBorder(),
+  backgroundColor: AppColors.primaryContainer,
+  shape: RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+  ),
+);
+
+/// Actions in the bar of an inner page (export, messages, menu): the same
+/// soft square as [accountActionStyle], a little smaller.
+ButtonStyle get pageActionStyle => IconButton.styleFrom(
+  minimumSize: const Size(38, 38),
+  fixedSize: const Size(38, 38),
+  padding: EdgeInsets.zero,
+  iconSize: 19,
+  foregroundColor: AppColors.primaryDark,
+  backgroundColor: AppColors.primaryContainer,
+  disabledBackgroundColor: AppColors.primaryContainer.withValues(alpha: .45),
+  disabledForegroundColor: AppColors.textMuted,
+  shape: RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+  ),
 );
 
 class MovementChart extends StatelessWidget {

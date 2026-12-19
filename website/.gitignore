@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.astro/
+
+# Copied from ../web by scripts/sync-legacy.mjs before dev and build.
+# ../web stays the single source for these pages.
+public/privacy/
+public/terms/
+public/verify/
+public/account-deletion/

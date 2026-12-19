@@ -1,0 +1,96 @@
+---
+// Hosts the three.js scene. The HTML phone in the slot shows first and stays
+// as the fallback: without WebGL, or if the scene fails, nothing changes.
+// three.js is only downloaded when the scene is about to scroll into view.
+interface Props {
+  variant: 'merchant' | 'customer' | 'personal';
+  class?: string;
+}
+
+const { variant, class: extra = '' } = Astro.props;
+---
+
+<div class:list={['hero-3d relative mx-auto w-full max-w-[600px]', extra]} data-hero-3d={variant}>
+  <div class="hero-3d__fallback">
+    <slot />
+  </div>
+  <div class="hero-3d__stage absolute -inset-x-6 inset-y-0" aria-hidden="true"></div>
+</div>
+
+<style>
+  /* A fixed shape, so swapping the static phone for the 3D scene never
+     moves the page. The static phone is scaled to fit inside it. */
+  .hero-3d {
+    aspect-ratio: 6 / 7;
+  }
+  .hero-3d__fallback {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+  }
+  .hero-3d__fallback > :global(*) {
+    scale: 0.9;
+  }
+  @media (max-width: 640px) {
+    .hero-3d {
+      aspect-ratio: 1 / 1.05;
+    }
+    .hero-3d__fallback > :global(*) {
+      scale: 0.58;
+    }
+  }
+  .hero-3d__stage {
+    opacity: 0;
+    transition: opacity 0.9s ease;
+    pointer-events: none;
+  }
+  .hero-3d__fallback {
+    transition: opacity 0.5s ease;
+  }
+  .hero-3d.is-ready .hero-3d__stage {
+    opacity: 1;
+  }
+  .hero-3d.is-ready .hero-3d__fallback {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 0.5s ease,
+      visibility 0s linear 0.5s;
+  }
+</style>
+
+<script>
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const supportsWebGL = () => {
+    try {
+      const c = document.createElement('canvas');
+      return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+    } catch {
+      return false;
+    }
+  };
+
+  if (supportsWebGL()) {
+    document.querySelectorAll<HTMLElement>('[data-hero-3d]').forEach((host) => {
+      const stage = host.querySelector<HTMLElement>('.hero-3d__stage');
+      if (!stage) return;
+      const io = new IntersectionObserver(
+        async ([entry]) => {
+          if (!entry.isIntersecting) return;
+          io.disconnect();
+          try {
+            const { mountLedgerScene } = await import('../scripts/ledger-scene');
+            await mountLedgerScene(stage, (host.getAttribute('data-hero-3d') ?? 'merchant') as 'merchant', { reducedMotion: reduce });
+            host.classList.add('is-ready');
+          } catch (error) {
+            console.warn('The 3D scene could not start; showing the static version.', error);
+          }
+        },
+        { rootMargin: '200px' },
+      );
+      io.observe(host);
+    });
+  }
+</script>

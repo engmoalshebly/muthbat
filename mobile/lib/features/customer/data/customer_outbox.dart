@@ -74,6 +74,33 @@ class CustomerOutbox {
     changes.value++;
   }
 
+  /// Drops a request the server refused, so the entry or dispute it was for
+  /// can be acted on again.
+  Future<void> discard(String owner, String id) async {
+    await (await _database(owner)).delete(
+      'customer_outbox',
+      where: "id=? AND status='failed'",
+      whereArgs: [id],
+    );
+    changes.value++;
+  }
+
+  /// Replaces the content of a request the server refused and queues it
+  /// again under the same request id; a refused request left no receipt.
+  Future<void> revise(
+    String owner,
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    await (await _database(owner)).update(
+      'customer_outbox',
+      {'payload': jsonEncode(payload), 'status': 'pending', 'error': null},
+      where: "id=? AND status='failed'",
+      whereArgs: [id],
+    );
+    changes.value++;
+  }
+
   Future<void> retry(String owner, String id) async {
     await (await _database(owner)).update(
       'customer_outbox',

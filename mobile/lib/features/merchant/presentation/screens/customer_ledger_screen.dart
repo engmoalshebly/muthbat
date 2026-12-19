@@ -9,6 +9,7 @@ import '../../../../core/sync/sync_engine.dart';
 import '../../../../core/database/app_database.dart';
 
 import 'package:flutter/material.dart';
+import '../../../../shared/widgets/account_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -156,7 +157,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           decoration: const BoxDecoration(
             color: AppColors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -422,7 +423,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
         decoration: const BoxDecoration(
           color: AppColors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -610,6 +611,72 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     );
   }
 
+  PopupMenuItem<String> _menuItem(
+    String value,
+    IconData icon,
+    String label, {
+    Color color = AppColors.textPrimary,
+  }) => PopupMenuItem<String>(
+    value: value,
+    height: 44,
+    child: Row(
+      children: [
+        Icon(icon, size: 19, color: color == AppColors.textPrimary
+            ? AppColors.primaryDark
+            : color),
+        const SizedBox(width: 12),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: AppTypeSize.label,
+            fontWeight: FontWeight.w500,
+            color: color,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _onHeaderMenu(String value) async {
+    switch (value) {
+      case 'messages':
+        final resolvedCustomerId =
+            await AppDatabase.instance.getServerId(_customer.id) ??
+            _customer.id;
+        final bizId = ref.read(merchantControllerProvider).businessId;
+        final resolvedBizId =
+            await AppDatabase.instance.getServerId(bizId) ?? bizId;
+        if (!mounted) return;
+        await ShopRequestsScreen.openMerchant(
+          context,
+          businessId: resolvedBizId,
+          businessCustomerId: resolvedCustomerId,
+          title: 'طلبات ${_customer.localDisplayName}',
+        );
+      case 'whatsapp':
+        final bizName = ref.read(merchantControllerProvider).businessName;
+        final sent =
+            await StatementSharingService.shareCustomerSummaryViaWhatsApp(
+              businessName: bizName.isNotEmpty ? bizName : 'دفتر الحساب',
+              customer: _customer,
+              recentEntries: _entries,
+            );
+        if (!sent && mounted) {
+          TopNotice.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('تعذر فتح واتساب. تأكد من تثبيته.'),
+              backgroundColor: AppColors.warning,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      case 'edit':
+        _editCustomer();
+      case 'archive':
+        _archiveCustomer();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final formatter = NumberFormat('#,##0.##', 'ar');
@@ -625,22 +692,25 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         label: const Text('إضافة عملية'),
       ),
       appBar: AppBar(
-        backgroundColor: AppColors.surfaceLight,
-        surfaceTintColor: AppColors.transparent,
         elevation: 0,
-        centerTitle: true,
+        backgroundColor: AppColors.backgroundLight,
         iconTheme: const IconThemeData(color: AppColors.textPrimary),
+        titleSpacing: 0,
+        toolbarHeight: 62,
         title: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               _customer.localDisplayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: AppTypography.titleMedium(
                 color: AppColors.textPrimary,
               ).copyWith(fontWeight: FontWeight.w700),
             ),
+            const SizedBox(height: 2),
             const Text(
-              'دفتر الحساب والذمم المالية',
+              'دفتر حساب العميل',
               style: TextStyle(
                 fontSize: AppTypeSize.caption,
                 color: AppColors.textSecondary,
@@ -651,63 +721,54 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'طلبات ومراسلات العميل',
-            icon: const Icon(Icons.forum_outlined),
-            onPressed: () async {
-              final resolvedCustomerId =
-                  await AppDatabase.instance.getServerId(_customer.id) ??
-                  _customer.id;
-              final bizId = ref.read(merchantControllerProvider).businessId;
-              final resolvedBizId =
-                  await AppDatabase.instance.getServerId(bizId) ?? bizId;
-              if (!context.mounted) return;
-              await ShopRequestsScreen.openMerchant(
-                context,
-                businessId: resolvedBizId,
-                businessCustomerId: resolvedCustomerId,
-                title: 'طلبات ${_customer.localDisplayName}',
-              );
-            },
-          ),
-          if (ref.watch(merchantControllerProvider).isBusinessOwner)
-            PopupMenuButton<String>(
-              tooltip: 'إدارة العميل',
-              onSelected: (value) =>
-                  value == 'edit' ? _editCustomer() : _archiveCustomer(),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'edit', child: Text('تحرير العميل')),
-                PopupMenuItem(value: 'archive', child: Text('أرشفة العميل')),
-              ],
-            ),
-          IconButton(
-            icon: const Icon(AppIcons.whatsapp),
-            tooltip: 'مشاركة ملخص الحساب عبر واتساب',
-            onPressed: () async {
-              final bizName = ref.read(merchantControllerProvider).businessName;
-              final sent =
-                  await StatementSharingService.shareCustomerSummaryViaWhatsApp(
-                    businessName: bizName.isNotEmpty ? bizName : 'دفتر الحساب',
-                    customer: _customer,
-                    recentEntries: _entries,
-                  );
-              if (!sent && context.mounted) {
-                TopNotice.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'تعذر فتح تطبيق واتساب. يرجى التأكد من تثبيته على جهازك.',
-                    ),
-                    backgroundColor: AppColors.warning,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.picture_as_pdf_outlined),
+            style: pageActionStyle,
+            icon: const Icon(Icons.file_download_outlined),
             tooltip: 'تصدير كشف حساب',
             onPressed: _openStatement,
           ),
+          const SizedBox(width: 8),
+          PopupMenuButton<String>(
+            tooltip: 'خيارات العميل',
+            position: PopupMenuPosition.under,
+            offset: const Offset(0, 6),
+            color: AppColors.white,
+            elevation: 3,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+              side: const BorderSide(color: AppColors.borderLight),
+            ),
+            onSelected: _onHeaderMenu,
+            itemBuilder: (_) => [
+              _menuItem('messages', Icons.forum_outlined, 'المراسلات والطلبات'),
+              _menuItem('whatsapp', AppIcons.whatsapp, 'مشاركة الملخص بواتساب'),
+              if (ref.read(merchantControllerProvider).isBusinessOwner) ...[
+                const PopupMenuDivider(height: 8),
+                _menuItem('edit', Icons.edit_outlined, 'تعديل بيانات العميل'),
+                _menuItem(
+                  'archive',
+                  Icons.archive_outlined,
+                  'أرشفة العميل',
+                  color: AppColors.error,
+                ),
+              ],
+            ],
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: AppColors.primaryContainer,
+                borderRadius: BorderRadius.circular(
+                  AppDecorations.radiusControl,
+                ),
+              ),
+              child: const Icon(
+                Icons.more_horiz_rounded,
+                size: 20,
+                color: AppColors.primaryDark,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
         ],
       ),
       body: RefreshIndicator(
@@ -755,7 +816,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                 const SizedBox(width: 6),
                                 Flexible(
                                   child: Text(
-                                    _customer.phone ?? 'بدون رقم مسجل',
+                                    _customer.phone != null ? '\u2066${_customer.phone}\u2069' : 'بدون رقم مسجل',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTypography.bodySmall(
@@ -790,7 +851,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                       : Icons.link_off_rounded,
                                   size: 14,
                                   color: _customer.linkStatus == 'linked'
-                                      ? AppColors.paymentGreen
+                                      ? AppColors.secondaryLight
                                       : AppColors.accentGold,
                                 ),
                                 const SizedBox(width: 4),
@@ -802,7 +863,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                     fontSize: AppTypeSize.caption,
                                     fontWeight: FontWeight.w500,
                                     color: _customer.linkStatus == 'linked'
-                                        ? AppColors.paymentGreen
+                                        ? AppColors.secondaryLight
                                         : AppColors.accentGold,
                                   ),
                                 ),
@@ -1229,7 +1290,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(
-                                    '$entrySign${formatter.format(entry.amount)}',
+                                    '\u2066$entrySign${formatter.format(entry.amount)}\u2069',
                                     style: TextStyle(
                                       fontSize: AppTypeSize.body,
                                       fontWeight: FontWeight.w700,
@@ -1521,14 +1582,14 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           Row(
             children: [
               breakdownCard(
-                label: 'لك (دفعة مقدمة)',
+                label: 'له (دفعة مقدمة)',
                 amount: first.value < 0 ? first.value.abs() : 0,
                 icon: Icons.south_west_rounded,
                 color: AppColors.secondaryLight,
               ),
               const SizedBox(width: 8),
               breakdownCard(
-                label: 'عليك (دين)',
+                label: 'عليه (دين)',
                 amount: first.value > 0 ? first.value : 0,
                 icon: Icons.north_east_rounded,
                 color: AppColors.accentGold,
@@ -1906,7 +1967,6 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final formatter = NumberFormat('#,##0.####', 'ar');
     final amountSign = entry.direction == 'credit' ? '-' : '+';
 
     return Container(
@@ -1915,7 +1975,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
       ),
       decoration: const BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
       ),
       child: SafeArea(
         top: false,
@@ -1979,7 +2039,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '$amountSign${formatter.format(entry.amount)} $currencySymbol',
+                      '\u2066$amountSign${formatAmountNumber(entry.amount, entry.currencyCode)}\u2069 $currencySymbol',
                       style: TextStyle(
                         color: _accentColor,
                         fontSize: AppTypeSize.heading,
@@ -1997,7 +2057,8 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                 value: _formatDate(entry.occurredAt),
               ),
               _detailRow(label: 'التصنيف', value: _categoryLabel()),
-              _detailRow(label: 'طريقة السداد', value: _paymentMethodLabel()),
+              if (entry.entryType == 'payment')
+                _detailRow(label: 'طريقة السداد', value: _paymentMethodLabel()),
               if (entry.referenceNumber?.trim().isNotEmpty == true)
                 _detailRow(
                   label: 'رقم المرجع',

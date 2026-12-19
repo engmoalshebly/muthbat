@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+// Comes with flutter_local_notifications, whose scheduling API takes it.
+// ignore: depend_on_referenced_packages
+import 'package:timezone/timezone.dart' as tz;
 import 'package:uuid/uuid.dart';
 import '../../firebase_options.dart';
 import '../database/app_database.dart';
@@ -46,15 +49,33 @@ class PushNotificationService with WidgetsBindingObserver {
   /// that no backup contains, and removes it once a backup covers them. The
   /// reminder is scheduled on the device, so it works without any account or
   /// connection. Never throws: a reminder must not break saving or backup.
-  Future<void> syncBackupReminder({required bool needed}) async {
+  /// The first reminder comes when the notebook screen turns its warning
+  /// red: a week after [lastBackupAt] (see [backupReminderDue]), then weekly.
+  Future<void> syncBackupReminder({
+    required bool needed,
+    DateTime? lastBackupAt,
+  }) async {
     if (!supported || !_localReady) return;
     try {
       if (!needed) {
         await _local.cancel(id: backupReminderId);
         return;
       }
-      final pending = await _local.pendingNotificationRequests();
-      if (pending.any((request) => request.id == backupReminderId)) return;
+      final pending = (await _local.pendingNotificationRequests())
+          .where((request) => request.id == backupReminderId)
+          .toList();
+      String? armedDue;
+      if (pending.isNotEmpty) {
+        try {
+          armedDue = (jsonDecode(pending.first.payload ?? '') as Map)['due']
+              ?.toString();
+        } catch (_) {}
+      }
+      // Never backed up: keep an armed reminder rather than pushing it back.
+      if (lastBackupAt == null && pending.isNotEmpty) return;
+      final due = backupReminderDue(lastBackupAt, DateTime.now());
+      if (armedDue == due.toIso8601String()) return;
+      await _local.cancel(id: backupReminderId);
       final android = _local
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -63,9 +84,10 @@ class PushNotificationService with WidgetsBindingObserver {
       // A local-only user was never asked; without this Android 13+ would
       // silently drop the reminder. The system asks at most once.
       await android?.requestNotificationsPermission();
-      await _local.periodicallyShow(
+      await _local.zonedSchedule(
         id: backupReminderId,
-        repeatInterval: RepeatInterval.weekly,
+        scheduledDate: tz.TZDateTime.from(due, tz.UTC),
+        matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
         title: 'احفظ نسخة احتياطية من دفترك',
         body:
             'لديك عمليات محفوظة على هذا الهاتف فقط. احفظ نسخة احتياطية حتى لا تفقدها إن تعطل الهاتف أو ضاع.',
@@ -79,11 +101,29 @@ class PushNotificationService with WidgetsBindingObserver {
           ),
         ),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        payload: jsonEncode({'type': 'backup_reminder'}),
+        payload: jsonEncode({
+          'type': 'backup_reminder',
+          'due': due.toIso8601String(),
+        }),
       );
     } catch (error) {
       debugPrint('[Backup] reminder not updated: $error');
     }
+  }
+
+  /// When the next backup reminder is due, in UTC: a week after the last
+  /// backup, the moment the screen's warning turns red. Once that is past,
+  /// the next same time of day after [now], so opening the app does not keep
+  /// pushing it back. Never backed up: a week from [now].
+  @visibleForTesting
+  static DateTime backupReminderDue(DateTime? lastBackupAt, DateTime now) {
+    final current = now.toUtc();
+    if (lastBackupAt == null) return current.add(const Duration(days: 7));
+    var due = lastBackupAt.toUtc().add(const Duration(days: 7));
+    while (!due.isAfter(current)) {
+      due = due.add(const Duration(days: 1));
+    }
+    return due;
   }
 
   bool _signingOut = false;
@@ -187,6 +227,7 @@ class PushNotificationService with WidgetsBindingObserver {
       });
       _initialized = true;
       WidgetsBinding.instance.addObserver(this);
+      unawaited(retryPendingTokenDeletion());
       unawaited(syncDeviceToken());
     } catch (error) {
       debugPrint('[Push] Initialization failed: $error');
@@ -208,7 +249,60 @@ class PushNotificationService with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(syncDeviceToken());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(retryPendingTokenDeletion());
+      unawaited(syncDeviceToken());
+    }
+  }
+
+  /// Whether the phone lets this app show notifications; null when it cannot
+  /// be told (unsupported platform or messaging unavailable).
+  Future<bool?> notificationsAllowed() async {
+    if (!supported) return null;
+    try {
+      final settings = await FirebaseMessaging.instance
+          .getNotificationSettings();
+      return settings.authorizationStatus == AuthorizationStatus.authorized ||
+          settings.authorizationStatus == AuthorizationStatus.provisional;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Asks the phone for permission again; Android shows the prompt only if
+  /// the user has not turned it off for good.
+  Future<bool?> requestNotificationPermission() async {
+    if (!supported) return null;
+    try {
+      final settings = await FirebaseMessaging.instance.requestPermission();
+      final allowed =
+          settings.authorizationStatus == AuthorizationStatus.authorized;
+      if (allowed) unawaited(syncDeviceToken());
+      return allowed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static const _tokenDeletionPendingKey = 'muthbat_push_token_delete_pending';
+
+  /// A sign-out made offline could not delete this device's FCM token, so
+  /// notifications for the signed-out account (with their amounts) kept
+  /// arriving. Deleting the token needs no session: once it succeeds, the
+  /// server's next send fails as unregistered and deactivates the row.
+  Future<void> retryPendingTokenDeletion() async {
+    if (!supported) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_tokenDeletionPendingKey) != true) return;
+    try {
+      // ignore: deprecated_member_use
+      await FirebaseMessaging.instance.deleteToken().timeout(
+        const Duration(seconds: 10),
+      );
+      await prefs.remove(_tokenDeletionPendingKey);
+    } catch (error) {
+      debugPrint('[Push] Pending token deletion still failing: $error');
+    }
   }
 
   Future<String> _deviceId() async {
@@ -226,6 +320,9 @@ class PushNotificationService with WidgetsBindingObserver {
       final client = Supabase.instance.client;
       final user = client.auth.currentUser;
       if (user == null || _signingOut) return;
+      // Drop a token left over from an offline sign-out before this account
+      // registers, so it cannot keep the previous account's registration.
+      await retryPendingTokenDeletion();
       try {
         final permission = await FirebaseMessaging.instance.requestPermission();
         if (permission.authorizationStatus != AuthorizationStatus.authorized) {
@@ -268,13 +365,17 @@ class PushNotificationService with WidgetsBindingObserver {
     } catch (error) {
       debugPrint('[Push] Token deactivation failed: $error');
     }
+    final prefs = await SharedPreferences.getInstance();
     try {
       // ignore: deprecated_member_use
       await FirebaseMessaging.instance.deleteToken().timeout(
         const Duration(seconds: 10),
       );
+      await prefs.remove(_tokenDeletionPendingKey);
     } catch (error) {
       debugPrint('[Push] Token deletion failed: $error');
+      // Retried on the next start, resume and sign-in.
+      await prefs.setBool(_tokenDeletionPendingKey, true);
     }
     _token = null;
     opened.value = null;

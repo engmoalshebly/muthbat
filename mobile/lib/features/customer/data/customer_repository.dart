@@ -74,6 +74,38 @@ class CustomerRepository {
     if (userId != null) await _outbox.retry(userId!, id);
   }
 
+  /// Rewrites the description of an objection the server refused and sends
+  /// it again.
+  Future<void> reviseDispute(String id, String description) async {
+    final owner = userId;
+    if (owner == null) throw StateError('افتح حسابك أولًا');
+    final text = description.trim();
+    if (text.length < 5 || text.length > 2000) {
+      throw ArgumentError('اكتب توضيحًا بين 5 و2000 حرف');
+    }
+    final action = (await _outbox.list(
+      owner,
+    )).where((row) => row['id'] == id).firstOrNull;
+    if (action == null) return;
+    final payload = Map<String, dynamic>.from(
+      jsonDecode(action['payload'] as String) as Map,
+    );
+    if (payload['kind'] != 'dispute') return;
+    await _outbox.revise(owner, id, {...payload, 'description': text});
+  }
+
+  /// Whether [error] means the request itself was refused, so sending it
+  /// again unchanged can never succeed.
+  static bool isFinalRefusal(String? error) =>
+      error != null && error.startsWith(shortObjectionError);
+
+  static const shortObjectionError = 'وصف الاعتراض قصير جدًا.';
+
+  /// Removes a failed request from this device; nothing reached the server.
+  Future<void> discardAction(String id) async {
+    if (userId != null) await _outbox.discard(userId!, id);
+  }
+
   Future<void> replyToDispute(String id, String message) async {
     final text = message.trim();
     if (text.isEmpty || text.length > 4000) {
@@ -122,6 +154,10 @@ class CustomerRepository {
             '22023',
             '22P02',
             '23505',
+            // A check constraint refuses the data itself; resending the same
+            // request can never succeed, and waiting would hold back every
+            // later request.
+            '23514',
             '42501',
             '55000',
           ].contains(e.code)) {
@@ -358,6 +394,16 @@ class CustomerRepository {
     if (raw.contains('Cannot dispute a reversed entry')) {
       return 'تم تصحيح هذه العملية وعكس أثرها. حدّث الكشف لمراجعة القيد التصحيحي.';
     }
+    if (raw.contains('disputes_description_check') ||
+        (raw.contains('23514') && raw.contains('disputes'))) {
+      return '$shortObjectionError عدّله ليكون 5 أحرف على الأقل.';
+    }
+    if (raw.contains('Dispute not found')) {
+      return 'لم نجد هذا الاعتراض. حدّث الصفحة للتحقق من حالته.';
+    }
+    if (raw.contains('Invalid dispute description')) {
+      return 'اكتب سبب الاعتراض بوضوح (من 3 أحرف على الأقل).';
+    }
     if (raw.contains('Not authorized or entry unavailable')) {
       return 'تغير ارتباط الحساب أو لم تعد العملية متاحة. حدّث بياناتك قبل إعادة المحاولة.';
     }
@@ -379,13 +425,22 @@ class CustomerRepository {
         msg.contains('ClientException')) {
       return 'تعذر الاتصال بالخادم — تحقق من اتصالك بالإنترنت';
     }
-    if (e is PostgrestException && e.message.isNotEmpty) {
-      return e.message;
-    }
     if (e is FunctionException) {
       return 'تعذر تنفيذ العملية على الخادم — حاول مرة أخرى';
     }
-    return msg.length > 180 ? '${msg.substring(0, 180)}…' : msg;
+    // Only Arabic text is shown as is; server or framework text in English
+    // gets a plain Arabic message instead.
+    final text = switch (e) {
+      PostgrestException(:final message) => message,
+      StateError(:final message) => message,
+      ArgumentError(:final message) => '${message ?? ''}',
+      FormatException(:final message) => message,
+      _ => msg,
+    };
+    if (RegExp(r'[\u0600-\u06FF]').hasMatch(text)) {
+      return text.length > 180 ? '${text.substring(0, 180)}…' : text;
+    }
+    return 'تعذر إكمال الطلب الآن. حاول مرة أخرى بعد قليل.';
   }
 
   /// حل هوية العميل: سجل `customers` المرتبط بالمستخدم الحالي.
@@ -439,8 +494,10 @@ class CustomerRepository {
     required String reason,
     required String description,
   }) async {
-    if (description.trim().isEmpty || description.length > 4000) {
-      throw ArgumentError('اكتب توضيحًا بين 1 و4000 حرف');
+    // Matches the server's check on disputes.description.
+    final length = description.trim().length;
+    if (length < 5 || length > 2000) {
+      throw ArgumentError('اكتب توضيحًا بين 5 و2000 حرف');
     }
     await _enqueue({
       'kind': 'dispute',

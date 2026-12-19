@@ -56,6 +56,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLabel"] = "مُثبَت"
 
         val splitPerAbi = providers.gradleProperty("split-per-abi").orNull == "true"
         val targetPlatforms = providers.gradleProperty("target-platform").orNull
@@ -95,6 +96,8 @@ android {
         debug {
             if (providers.gradleProperty("authOperationalTest").orNull == "true") {
                 applicationIdSuffix = ".auth_operational_test"
+                // Tell the side-by-side test copy apart on the launcher.
+                manifestPlaceholders["appLabel"] = "مُثبَت تجريبي"
             }
         }
         release {

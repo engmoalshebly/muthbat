@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:muthbat/shared/widgets/empty_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,6 +14,8 @@ import 'package:muthbat/core/services/cloud_error_text.dart';
 import 'package:muthbat/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:muthbat/features/merchant/presentation/controllers/merchant_controller.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'package:muthbat/core/finance/amount_input_formatter.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 
 /// شاشة المحاسبة المتقدمة: ميزان المراجعة، القيود اليومية، القيد اليدوي، وإقفال الفترات.
 class AdvancedAccountingScreen extends ConsumerStatefulWidget {
@@ -43,6 +46,9 @@ class _AdvancedAccountingScreenState
   final _descCtrl = TextEditingController();
   final _refCtrl = TextEditingController();
   DateTime _manualDate = DateTime.now();
+
+  /// Currency of the manual journal; null means the store's base currency.
+  String? _manualCurrency;
   String _manualRequestId = _uuid.v4();
   final List<_ManualLineDraft> _lines = [
     _ManualLineDraft(isDebit: true),
@@ -234,7 +240,9 @@ class _AdvancedAccountingScreenState
     if ((totalDebit - totalCredit).abs() > 0.0001) {
       TopNotice.of(context).showSnackBar(
         const SnackBar(
-          content: Text('القيد غير متوازن: يجب أن يساوي إجمالي المدين إجمالي الدائن.'),
+          content: Text(
+            'القيد غير متوازن: يجب أن يساوي إجمالي المدين إجمالي الدائن.',
+          ),
           backgroundColor: AppColors.error,
         ),
       );
@@ -255,6 +263,7 @@ class _AdvancedAccountingScreenState
               'p_lines': payloadLines,
               'p_source_reference': refText.isEmpty ? null : refText,
               'p_client_request_id': _manualRequestId,
+              if (_manualCurrency != null) 'p_currency_code': _manualCurrency,
             },
           )
           .timeout(_timeout);
@@ -283,6 +292,9 @@ class _AdvancedAccountingScreenState
               e,
               known: const {
                 'closed': 'لا يمكن الترحيل في فترة محاسبية مقفلة.',
+                'Currency not allowed': 'هذه العملة غير مفعّلة في المتجر.',
+                'p_currency_code':
+                    'الخادم لا يدعم اختيار عملة القيد بعد. سجّله بالعملة الأساسية.',
                 'not allowed': 'أحد الحسابات المختارة لا يسمح بالترحيل اليدوي.',
                 'balance': 'القيد المحاسبي غير متوازن.',
               },
@@ -299,14 +311,37 @@ class _AdvancedAccountingScreenState
   Future<void> _closePeriod() async {
     final bizId = _serverBusinessId;
     if (bizId == null || _closingPeriod || !_canWrite) return;
+    // Entries waiting on this device would be refused for good once their
+    // dates fall inside a closed period.
+    var pending = 0;
+    try {
+      pending = await AppDatabase.instance.getPendingMutationsCount();
+    } catch (_) {}
+    if (!mounted) return;
+    if (pending > 0) {
+      TopNotice.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'لديك $pending عملية لم تُرفع بعد. زامن أولًا ثم أقفل الفترة، حتى لا تُرفض عمليات بتاريخ داخلها.',
+          ),
+        ),
+      );
+      return;
+    }
+    // Only finished days can be closed; a closed period never reopens, so a
+    // range reaching today would block every new debt and payment.
+    final today = DateUtils.dateOnly(DateTime.now());
+    final yesterday = today.subtract(const Duration(days: 1));
+    final lastMonthEnd = DateTime(today.year, today.month, 0);
     final range = await showDateRangePicker(
       context: context,
       firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      lastDate: yesterday,
       initialDateRange: DateTimeRange(
-        start: DateTime(DateTime.now().year, DateTime.now().month, 1),
-        end: DateTime.now(),
+        start: DateTime(lastMonthEnd.year, lastMonthEnd.month, 1),
+        end: lastMonthEnd,
       ),
+      helpText: 'اختر فترة منتهية لإقفالها',
     );
     if (range == null || !mounted) return;
     final fmt = DateFormat('yyyy-MM-dd');
@@ -318,7 +353,8 @@ class _AdvancedAccountingScreenState
         title: const Text('إقفال فترة محاسبية'),
         content: Text(
           'سيتم إقفال الفترة من $startStr إلى $endStr.\n'
-          'لن يُسمح بعد ذلك بإضافة أو ترحيل قيود بتاريخ يقع داخل هذه الفترة.',
+          'لن يُسمح بعد ذلك بإضافة أو تعديل أو ترحيل أي قيد بتاريخ داخل هذه الفترة، '
+          'ولا يمكن إعادة فتحها. تأكد أن كل عملياتها مسجلة وصحيحة.',
         ),
         actions: [
           TextButton(
@@ -362,6 +398,7 @@ class _AdvancedAccountingScreenState
               e,
               known: const {
                 'overlaps': 'تتداخل هذه الفترة مع فترة مقفلة سابقًا.',
+                'not ended': 'لا يمكن إقفال فترة تشمل اليوم أو أيامًا قادمة.',
                 'Period end': 'تاريخ النهاية يجب أن يكون بعد تاريخ البداية.',
               },
             ),
@@ -478,7 +515,9 @@ class _AdvancedAccountingScreenState
                     : AppColors.warningLight,
                 borderRadius: AppDecorations.roundedMedium,
                 border: Border.all(
-                  color: reconciled ? AppColors.successBorder : AppColors.warning,
+                  color: reconciled
+                      ? AppColors.successBorder
+                      : AppColors.warning,
                 ),
               ),
               child: Row(
@@ -586,11 +625,12 @@ class _AdvancedAccountingScreenState
 
   Widget _buildJournalsTab() {
     if (_journals.isEmpty) {
-      return const Center(child: Text('لا توجد قيود يومية مرحّلة بعد.'));
+      return const EmptyState(
+        icon: Icons.menu_book_outlined,
+        title: 'لا توجد قيود يومية مرحّلة بعد.',
+      );
     }
-    final accountById = {
-      for (final a in _accounts) a['id'].toString(): a,
-    };
+    final accountById = {for (final a in _accounts) a['id'].toString(): a};
     final fmt = NumberFormat('#,##0.##');
     return RefreshIndicator(
       onRefresh: _load,
@@ -599,13 +639,14 @@ class _AdvancedAccountingScreenState
         itemCount: _journals.length,
         itemBuilder: (_, i) {
           final j = _journals[i];
-          final lines = List<Map<String, dynamic>>.from(
-            j['journal_entry_lines'] as List? ?? const [],
-          )..sort(
-            (a, b) => ((a['line_number'] as num?) ?? 0).compareTo(
-              (b['line_number'] as num?) ?? 0,
-            ),
-          );
+          final lines =
+              List<Map<String, dynamic>>.from(
+                j['journal_entry_lines'] as List? ?? const [],
+              )..sort(
+                (a, b) => ((a['line_number'] as num?) ?? 0).compareTo(
+                  (b['line_number'] as num?) ?? 0,
+                ),
+              );
           final isManual = j['source_type'] == 'manual_adjustment';
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
@@ -695,10 +736,41 @@ class _AdvancedAccountingScreenState
       }
     }
     final balanced = debits > 0 && (debits - credits).abs() <= 0.0001;
+    final merchant = ref.watch(merchantControllerProvider);
+    final journalCurrencies = merchant.supportedCurrencies;
+    final journalCurrency =
+        _manualCurrency != null && journalCurrencies.contains(_manualCurrency)
+        ? _manualCurrency!
+        : merchant.currencyCode;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (journalCurrencies.length > 1) ...[
+          Text(
+            'عملة القيد',
+            style: AppTypography.bodySmall(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final code in journalCurrencies)
+                ChoiceChip(
+                  label: Text(CurrencyCatalog.nameOf(code)),
+                  selected: code == journalCurrency,
+                  onSelected: _postingManual
+                      ? null
+                      : (_) => setState(
+                          () => _manualCurrency = code == merchant.currencyCode
+                              ? null
+                              : code,
+                        ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
         OutlinedButton.icon(
           onPressed: () async {
             final picked = await showDatePicker(
@@ -726,9 +798,7 @@ class _AdvancedAccountingScreenState
         const SizedBox(height: 10),
         TextField(
           controller: _refCtrl,
-          decoration: const InputDecoration(
-            labelText: 'مرجع السند (اختياري)',
-          ),
+          decoration: const InputDecoration(labelText: 'مرجع السند (اختياري)'),
         ),
         const SizedBox(height: 14),
         Row(
@@ -814,6 +884,7 @@ class _AdvancedAccountingScreenState
                       child: TextField(
                         controller: _lines[i].amountCtrl,
                         textDirection: TextDirection.ltr,
+                        inputFormatters: const [AmountInputFormatter()],
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
@@ -886,11 +957,9 @@ class _AdvancedAccountingScreenState
           const SizedBox(height: 16),
         ],
         if (_periods.isEmpty)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('لا توجد فترات محاسبية مقفلة بعد.'),
-            ),
+          const EmptyState(
+            icon: Icons.lock_clock_outlined,
+            title: 'لا توجد فترات محاسبية مقفلة بعد.',
           )
         else
           for (final p in _periods)

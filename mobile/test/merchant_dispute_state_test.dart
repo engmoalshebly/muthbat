@@ -106,7 +106,7 @@ void main() {
       expect(find.text('قرار محفوظ'), findsOneWidget);
       expect(find.text('اتخاذ قرار'), findsNothing);
       expect(find.byType(TextField), findsNothing);
-      expect(find.textContaining('5,000 SAR'), findsOneWidget);
+      expect(find.textContaining('5,000'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -124,7 +124,7 @@ void main() {
       expect(find.text('تعذر اعتماد القرار'), findsOneWidget);
       expect(find.text('مراجعة الإرسال'), findsOneWidget);
       expect(find.text('تحتاج مراجعة'), findsOneWidget);
-      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

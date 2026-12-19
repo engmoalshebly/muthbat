@@ -74,14 +74,10 @@ class WelcomeIllustration extends StatelessWidget {
                   padding: const EdgeInsets.all(17),
                   child: Column(
                     children: [
+                      // The corner badge overlaps the start edge, so the book
+                      // icon sits at the end of the row.
                       Row(
                         children: [
-                          const Icon(
-                            Icons.auto_stories_rounded,
-                            color: AppColors.white,
-                            size: 23,
-                          ),
-                          const Spacer(),
                           Container(
                             width: 32,
                             height: 5,
@@ -91,6 +87,12 @@ class WelcomeIllustration extends StatelessWidget {
                                 AppDecorations.radiusSmall,
                               ),
                             ),
+                          ),
+                          const Spacer(),
+                          const Icon(
+                            Icons.auto_stories_rounded,
+                            color: AppColors.white,
+                            size: 23,
                           ),
                         ],
                       ),

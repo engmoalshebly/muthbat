@@ -379,7 +379,7 @@ class _AddCustomerScreenState extends ConsumerState<AddCustomerScreen> {
                   ),
                   const SizedBox(height: 16),
                   SizedBox(
-                    height: 50,
+                    height: 46,
                     child: FilledButton.icon(
                       onPressed: _isSubmitting ? null : _handleSubmit,
                       icon: _isSubmitting

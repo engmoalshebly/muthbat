@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../local_ledger/local_ledger_store.dart';
 import '../../../../core/services/cloud_error_text.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/services/user_avatar_service.dart';
@@ -7,6 +8,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 // hide AuthState: اسم يتعارض مع AuthState الخاصة بهذا المتحكم.
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 
@@ -57,6 +59,12 @@ enum AccountDeletionResult {
   rateLimited,
   sessionRequired,
   offline,
+
+  /// The user's store still has customers with balances or open disputes.
+  openCustomerAccounts,
+
+  /// The account has no password sign-in to confirm the deletion with.
+  passwordNotAvailable,
   failed,
 }
 
@@ -135,8 +143,10 @@ class AuthState {
     String? phoneNumber,
     String? displayName,
     String? city,
+    bool clearCity = false,
     String? customerDisplayName,
     String? customerCity,
+    bool clearCustomerCity = false,
     String? avatarPath,
     String? userType,
     bool? requiresBusinessSetup,
@@ -157,9 +167,11 @@ class AuthState {
       userId: userId ?? this.userId,
       phoneNumber: phoneNumber ?? this.phoneNumber,
       displayName: displayName ?? this.displayName,
-      city: city ?? this.city,
+      city: clearCity ? null : (city ?? this.city),
       customerDisplayName: customerDisplayName ?? this.customerDisplayName,
-      customerCity: customerCity ?? this.customerCity,
+      customerCity: clearCustomerCity
+          ? null
+          : (customerCity ?? this.customerCity),
       avatarPath: avatarPath ?? this.avatarPath,
       userType: userType ?? this.userType,
       requiresBusinessSetup:
@@ -173,7 +185,9 @@ class AuthState {
       businessAccessChecked:
           businessAccessChecked ?? this.businessAccessChecked,
       errorMessage: errorMessage,
-      errorCode: errorMessage == null ? null : (errorCode ?? AuthErrorCode.generic),
+      errorCode: errorMessage == null
+          ? null
+          : (errorCode ?? AuthErrorCode.generic),
       challengeId: challengeId ?? this.challengeId,
       pendingPassword: pendingPassword ?? this.pendingPassword,
       recoveryOtpCode: recoveryOtpCode ?? this.recoveryOtpCode,
@@ -542,9 +556,7 @@ class AuthController extends StateNotifier<AuthState> {
     }
     await _signInWithPhoneOrEmail(phone, password);
     if (_auth.currentUser != null) {
-      unawaited(
-        UserConsentService.recordSignupConsent(_auth.currentUser!.id),
-      );
+      unawaited(UserConsentService.recordSignupConsent(_auth.currentUser!.id));
     }
     await _loadProfile();
     _requireAuthenticatedAccount();
@@ -588,9 +600,7 @@ class AuthController extends StateNotifier<AuthState> {
 
     await _signInWithPhoneOrEmail(phone, password);
     if (_auth.currentUser != null) {
-      unawaited(
-        UserConsentService.recordSignupConsent(_auth.currentUser!.id),
-      );
+      unawaited(UserConsentService.recordSignupConsent(_auth.currentUser!.id));
     }
     await _bootstrapUserContact();
     await _loadProfile();
@@ -1140,7 +1150,17 @@ class AuthController extends StateNotifier<AuthState> {
         }
       }
       await PushNotificationService.instance.deactivateDeviceToken();
-      await _auth.signOut(scope: SignOutScope.local);
+      try {
+        await _auth.signOut(scope: SignOutScope.local);
+      } catch (e) {
+        // Offline, the SDK removes the local session first and then rethrows
+        // the network error of the revoke call. With the session already
+        // gone the sign-out did happen on this device: finish the cleanup
+        // instead of reporting a failure and leaving the account unlocked.
+        // The server session expires on its own.
+        if (_auth.currentSession != null) rethrow;
+        debugPrint('[AuthController] signOut revoke deferred: $e');
+      }
       // Await durable removal too: SDK auth stream persistence is asynchronous.
       final vault = SecureAuthVault(supabaseUrl: SupabaseConfig.effectiveUrl);
       await vault.remove(vault.legacySessionKey);
@@ -1202,6 +1222,12 @@ class AuthController extends StateNotifier<AuthState> {
           ? details['error']['code']
           : null;
       if (code == 'wrong_password') return AccountDeletionResult.wrongPassword;
+      if (code == 'business_has_open_accounts') {
+        return AccountDeletionResult.openCustomerAccounts;
+      }
+      if (code == 'password_not_available') {
+        return AccountDeletionResult.passwordNotAvailable;
+      }
       if (e.status == 429) return AccountDeletionResult.rateLimited;
       if (e.status == 401) return AccountDeletionResult.sessionRequired;
       return AccountDeletionResult.failed;
@@ -1234,6 +1260,30 @@ class AuthController extends StateNotifier<AuthState> {
     } catch (e) {
       debugPrint(
         '[AuthController] local wipe after deletion: ${e.runtimeType}',
+      );
+    }
+    try {
+      // The account's moved notebooks went with it; an unfinished transfer
+      // returns to the device instead of staying frozen for good.
+      await LocalLedgerStore.instance.releaseDeletedAccount(userId);
+    } catch (e) {
+      debugPrint(
+        '[AuthController] device notebooks after deletion: ${e.runtimeType}',
+      );
+    }
+    // Device leftovers of the closed account: its workspace choice and other
+    // per-account preferences, the cached avatar, and the push token.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key
+          in prefs.getKeys().where((k) => k.contains(userId)).toList()) {
+        await prefs.remove(key);
+      }
+      await UserAvatarService.clearCachedFiles(userId);
+      await PushNotificationService.instance.deactivateDeviceToken();
+    } catch (e) {
+      debugPrint(
+        '[AuthController] device cleanup after deletion: ${e.runtimeType}',
       );
     } finally {
       _explicitSignOut = false;
@@ -1458,8 +1508,10 @@ class AuthController extends StateNotifier<AuthState> {
     state = state.copyWith(
       displayName: name?.isNotEmpty == true ? name : 'حساب العميل',
       city: profile?['city'] as String?,
+      clearCity: profile != null && profile['city'] == null,
       customerDisplayName: profile?['customer_display_name'] as String?,
       customerCity: profile?['customer_city'] as String?,
+      clearCustomerCity: profile != null && profile['customer_city'] == null,
       avatarPath: profile?['avatar_path'] as String?,
       phoneNumber: phone?.isNotEmpty == true ? phone : _auth.currentUser?.phone,
     );
@@ -1508,6 +1560,7 @@ class AuthController extends StateNotifier<AuthState> {
       state = state.copyWith(
         customerDisplayName: trimmedName,
         customerCity: cityVal,
+        clearCustomerCity: cityVal == null,
       );
       return null;
     } catch (e) {
@@ -1552,7 +1605,11 @@ class AuthController extends StateNotifier<AuthState> {
           'updated_at': DateTime.now().toIso8601String(),
         });
       }
-      state = state.copyWith(displayName: trimmedName, city: cityVal);
+      state = state.copyWith(
+        displayName: trimmedName,
+        city: cityVal,
+        clearCity: cityVal == null,
+      );
       return null;
     } catch (e) {
       return cloudErrorText(e);

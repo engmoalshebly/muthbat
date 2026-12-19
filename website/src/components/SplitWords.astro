@@ -1,0 +1,39 @@
+---
+// Splits a headline into words so they can rise in one after another on
+// page load. Each word stays whole, so Arabic letters keep joining.
+// Screen readers get the full sentence once, from aria-label.
+interface Props {
+  text: string;
+  /** Optional last word in the brand colour, e.g. the brand name. */
+  accent?: string;
+  /** Delay before the first word, in steps of the intro sequence. */
+  startAt?: number;
+}
+
+const { text, accent, startAt = 1 } = Astro.props;
+const words = text.split(/\s+/).filter(Boolean);
+const label = accent ? `${text} ${accent}` : text;
+---
+
+<span aria-label={label} role="text">
+  {
+    words.map((word, i) => (
+      <>
+        <span class="word" aria-hidden="true">
+          <span class="word__inner" style={`--w: ${startAt + i}`}>
+            {word}
+          </span>
+        </span>{' '}
+      </>
+    ))
+  }
+  {
+    accent && (
+      <span class="word" aria-hidden="true">
+        <span class="word__inner text-brand" style={`--w: ${startAt + words.length}`}>
+          {accent}
+        </span>
+      </span>
+    )
+  }
+</span>

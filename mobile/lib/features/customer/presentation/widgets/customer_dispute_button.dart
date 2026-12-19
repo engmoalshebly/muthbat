@@ -1,8 +1,9 @@
-import 'package:muthbat/app/theme/app_decorations.dart';
-import 'package:muthbat/app/theme/app_scale.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
+import 'package:muthbat/core/formatting/date_display.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../shared/widgets/form_sheet_components.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../controllers/customer_controller.dart';
 import '../../data/customer_outbox.dart';
@@ -10,7 +11,6 @@ import '../../data/customer_disputes_repository.dart';
 import '../screens/customer_disputes_screen.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
-import '../../../../app/theme/app_typography.dart';
 
 Future<bool> presentCustomerDispute(
   BuildContext context,
@@ -23,10 +23,14 @@ Future<bool> presentCustomerDispute(
   final repository = ref.read(customerRepositoryProvider);
   final owner = repository.userId;
   if (owner == null || (ownerId != null && owner != ownerId)) return false;
-  final request = await showDialog<({String reason, String description})>(
-    context: context,
-    builder: (_) => _DisputeDialog(entry: entry, businessName: businessName),
-  );
+  final request =
+      await showModalBottomSheet<({String reason, String description})>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: AppColors.transparent,
+        builder: (_) => _DisputeForm(entry: entry, businessName: businessName),
+      );
   if (!context.mounted || request == null || repository.userId != owner) {
     return false;
   }
@@ -38,7 +42,7 @@ Future<bool> presentCustomerDispute(
     );
     if (!context.mounted || repository.userId != owner) return false;
     PushNotificationService.instance.changes.value++;
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopNotice.of(context).showSnackBar(
       const SnackBar(
         content: Text(
           'طلبك محفوظ. سنرسله للتاجر عند توفر الإنترنت. تابع رده من «طلباتي للتاجر».',
@@ -48,7 +52,7 @@ Future<bool> presentCustomerDispute(
     return true;
   } catch (e) {
     if (context.mounted && repository.userId == owner) {
-      ScaffoldMessenger.of(
+      TopNotice.of(
         context,
       ).showSnackBar(SnackBar(content: Text(repository.friendlyError(e))));
     }
@@ -146,7 +150,7 @@ class _CustomerDisputeButtonState extends ConsumerState<CustomerDisputeButton> {
         icon: const Icon(Icons.forum_outlined),
         label: Text(
           _failed != null
-              ? 'لم يُرسل طلبك • اضغط للمحاولة'
+              ? 'لم يُرسل طلبك • اضغط للمراجعة'
               : _queued || active
               ? 'متابعة طلبك'
               : 'عرض رد التاجر',
@@ -192,196 +196,148 @@ class _CustomerDisputeButtonState extends ConsumerState<CustomerDisputeButton> {
   }
 }
 
-class _DisputeDialog extends StatefulWidget {
-  const _DisputeDialog({this.entry, this.businessName});
+class _DisputeForm extends StatefulWidget {
+  const _DisputeForm({this.entry, this.businessName});
   final Map<String, dynamic>? entry;
   final String? businessName;
   @override
-  State<_DisputeDialog> createState() => _DisputeDialogState();
+  State<_DisputeForm> createState() => _DisputeFormState();
 }
 
-class _DisputeDialogState extends State<_DisputeDialog> {
+class _DisputeFormState extends State<_DisputeForm> {
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
   String _reason = 'wrong_amount';
-  bool _describe = false;
-  static const _reasons = {
-    'wrong_amount': 'المبلغ غير صحيح',
-    'unknown_transaction': 'لم أقم بهذه العملية',
-    'duplicate': 'العملية مكررة',
-    'already_paid': 'تم سدادها مسبقًا',
-    'wrong_date': 'التاريخ غير صحيح',
-    'wrong_description': 'الوصف غير صحيح',
-    'other': 'سبب آخر',
+
+  /// Each reason with its icon and an example that shows what to write.
+  static const _reasons = <String, (String, IconData, String)>{
+    'wrong_amount': (
+      'المبلغ غير صحيح',
+      Icons.calculate_outlined,
+      'مثال: سُجل 5000 والصحيح 500',
+    ),
+    'unknown_transaction': (
+      'لم أقم بهذه العملية',
+      Icons.help_outline_rounded,
+      'مثال: لم أشترِ شيئًا في هذا اليوم',
+    ),
+    'duplicate': (
+      'العملية مكررة',
+      Icons.copy_all_outlined,
+      'مثال: سُجلت نفس الفاتورة مرتين',
+    ),
+    'already_paid': (
+      'تم سدادها مسبقًا',
+      Icons.price_check_rounded,
+      'مثال: دفعتها نقدًا يوم الخميس',
+    ),
+    'wrong_date': (
+      'التاريخ غير صحيح',
+      Icons.event_busy_outlined,
+      'مثال: كانت العملية في الشهر الماضي',
+    ),
+    'wrong_description': (
+      'الوصف غير صحيح',
+      Icons.edit_note_rounded,
+      'مثال: الأصناف المذكورة ليست مشترياتي',
+    ),
+    'other': ('سبب آخر', Icons.more_horiz_rounded, 'اكتب المشكلة باختصار'),
   };
+
   @override
   void dispose() {
     _description.dispose();
     super.dispose();
   }
 
+  void _submit() {
+    if (!_form.currentState!.validate()) return;
+    Navigator.pop(context, (
+      reason: _reason,
+      description: _description.text.trim(),
+    ));
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: AppColors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppDecorations.radiusLarge),
-    ),
-    title: Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: AppColors.primaryContainer,
-            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+  Widget build(BuildContext context) {
+    final entry = widget.entry;
+    final occurred = DateTime.tryParse(entry?['occurred_at']?.toString() ?? '');
+    return Form(
+      key: _form,
+      child: FormSheet(
+        icon: Icons.report_problem_outlined,
+        accent: AppColors.warningStrong,
+        title: 'الإبلاغ عن مشكلة',
+        subtitle: widget.businessName == null
+            ? 'سنطلب من التاجر مراجعة هذه العملية'
+            : 'سنطلب من ${widget.businessName} مراجعة هذه العملية',
+        actions: [
+          sheetPrimaryButton(
+            label: 'إرسال للتاجر',
+            icon: Icons.send_rounded,
+            onPressed: _submit,
           ),
-          child: const Icon(
-            Icons.edit_note_rounded,
-            color: AppColors.primary,
-            size: 24,
+          sheetSecondaryButton(
+            label: 'إلغاء',
+            onPressed: () => Navigator.pop(context),
           ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            _describe ? '٢. وضح للتاجر' : '١. ما المشكلة؟',
-            style: AppTypography.titleMedium(color: AppColors.textPrimary),
-          ),
-        ),
-      ],
-    ),
-    content: SingleChildScrollView(
-      child: Form(
-        key: _form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.entry != null)
-              Container(
-                margin: const EdgeInsets.only(bottom: 14),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.backgroundLight,
-                  borderRadius: BorderRadius.circular(
-                    AppDecorations.radiusMedium,
-                  ),
-                  border: Border.all(color: AppColors.borderLight),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      widget.businessName ?? 'العملية المحددة',
-                      style: const TextStyle(fontWeight: FontWeight.w500),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${widget.entry!['amount']} ${widget.entry!['currency_code']}\n${widget.entry!['description'] ?? ''}\n${DateTime.tryParse(widget.entry!['occurred_at']?.toString() ?? '') == null ? '' : DateFormat('yyyy/MM/dd HH:mm').format(DateTime.parse(widget.entry!['occurred_at'] as String).toLocal())}',
-                      style: const TextStyle(
-                        height: 1.7,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
+        ],
+        children: [
+          if (entry != null) ...[
+            SubjectSummaryCard(
+              label: 'العملية',
+              title: entry['description']?.toString().trim().isNotEmpty == true
+                  ? entry['description'].toString()
+                  : 'عملية مسجلة',
+              amount: formatMoneyAmount(
+                num.tryParse('${entry['amount']}') ?? 0,
+                '${entry['currency_code'] ?? ''}',
               ),
-            const Text(
-              'سنطلب من التاجر مراجعة هذه العملية. يبقى المبلغ كما هو حتى يوافق على تغييره.',
-              style: TextStyle(
-                height: 1.7,
-                fontSize: AppTypeSize.detail,
-                color: AppColors.textSecondary,
-              ),
+              lines: [if (occurred != null) formatDateTime(occurred)],
             ),
-            const SizedBox(height: 16),
-            if (!_describe)
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: _reason,
-                decoration: InputDecoration(
-                  labelText: 'اختر المشكلة',
-                  filled: true,
-                  fillColor: AppColors.backgroundLight,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusMedium,
-                    ),
-                  ),
-                ),
-                items: _reasons.entries
-                    .map(
-                      (r) =>
-                          DropdownMenuItem(value: r.key, child: Text(r.value)),
-                    )
-                    .toList(),
-                onChanged: (value) {
-                  if (value != null) _reason = value;
-                },
-              ),
-            const SizedBox(height: 12),
-            if (_describe) ...[
-              Text(
-                _reasons[_reason]!,
-                style: const TextStyle(fontWeight: FontWeight.w500),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _description,
-                minLines: 2,
-                maxLines: 4,
-                maxLength: 4000,
-                decoration: InputDecoration(
-                  labelText: 'ماذا تريد أن تقول للتاجر؟',
-                  hintText: 'مثال: سجلت ٥٠٠٠ والصحيح ٥٠٠ فقط',
-                  filled: true,
-                  fillColor: AppColors.backgroundLight,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusMedium,
-                    ),
-                  ),
-                ),
-                validator: (value) => (value ?? '').trim().isEmpty
-                    ? 'اكتب توضيحًا قصيرًا للتاجر'
-                    : null,
-              ),
-            ],
+            const SizedBox(height: 14),
           ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () {
-          if (_describe) {
-            setState(() => _describe = false);
-          } else {
-            Navigator.pop(context);
-          }
-        },
-        child: Text(_describe ? 'رجوع' : 'إلغاء'),
-      ),
-      FilledButton(
-        style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+          const SheetSectionLabel('ما المشكلة؟'),
+          ChoicePills<String>(
+            color: AppColors.warningStrong,
+            options: [
+              for (final reason in _reasons.entries)
+                (reason.key, reason.value.$1, reason.value.$2),
+            ],
+            selected: _reason,
+            onSelected: (value) => setState(() => _reason = value),
           ),
-        ),
-        onPressed: () {
-          if (!_describe) {
-            setState(() => _describe = true);
-            return;
-          }
-          if (_form.currentState!.validate()) {
-            Navigator.pop(context, (
-              reason: _reason,
-              description: _description.text.trim(),
-            ));
-          }
-        },
-        child: Text(_describe ? 'إرسال للتاجر' : 'التالي'),
+          const SizedBox(height: 16),
+          const SheetSectionLabel('اشرح للتاجر'),
+          TextFormField(
+            controller: _description,
+            minLines: 3,
+            maxLines: 5,
+            // The server keeps objections between 5 and 2000 characters.
+            maxLength: 2000,
+            textInputAction: TextInputAction.newline,
+            decoration: formFieldDecoration(
+              hint: _reasons[_reason]!.$3,
+              helper: 'اكتب تفاصيل تساعد التاجر على التحقق (5 أحرف على الأقل)',
+            ),
+            validator: (value) {
+              final text = (value ?? '').trim();
+              if (text.isEmpty) return 'اكتب توضيحًا قصيرًا للتاجر';
+              if (text.length < 5) {
+                return 'اكتب توضيحًا أوضح (5 أحرف على الأقل)';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 8),
+          const FormNote(
+            icon: Icons.verified_user_outlined,
+            text:
+                'يبقى المبلغ كما هو حتى يوافق التاجر على تغييره. '
+                'يُحفظ طلبك على جهازك ويُرسل تلقائيًا عند توفر الإنترنت.',
+          ),
+        ],
       ),
-    ],
-  );
+    );
+  }
 }

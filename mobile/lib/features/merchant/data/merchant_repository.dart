@@ -277,7 +277,10 @@ class MerchantRepository {
       final base = (rows.first['currency_code'] as String).toUpperCase();
       if (!CurrencyCatalog.allowedCodes.contains(base) ||
           requested.contains(base)) {
-        throw StateError('invalid_business_currencies');
+        throw const MerchantApiException(
+          code: 'invalid_business_currencies',
+          message: 'العملة الأساسية مفعّلة دائمًا ولا تُضاف كعملة إضافية.',
+        );
       }
       final existing = await txn.query(
         'offline_mutations_queue',
@@ -287,8 +290,39 @@ class MerchantRepository {
         whereArgs: [businessId],
         limit: 1,
       );
-      if (existing.isNotEmpty) throw StateError('currency_change_pending');
+      if (existing.isNotEmpty) {
+        throw const MerchantApiException(
+          code: 'currency_change_pending',
+          message:
+              'تغيير العملات السابق لم يُرفع بعد. انتظر المزامنة ثم عدّل العملات.',
+        );
+      }
       final previous = rows.first['additional_currencies'] as String? ?? '[]';
+      // The server refuses to disable a currency that has entries; refusing
+      // here too keeps the user from seeing "saved" and a silent rollback
+      // minutes later, and keeps new entries off a change that will fail.
+      final removed = <String>{
+        for (final code in (jsonDecode(previous) as List? ?? const []))
+          code.toString().toUpperCase(),
+      }.difference(requested.toSet());
+      if (removed.isNotEmpty) {
+        final used = await txn.rawQuery(
+          'SELECT DISTINCT UPPER(currency_code) AS code FROM local_ledger_entries '
+          'WHERE business_id=? AND UPPER(currency_code) IN '
+          '(${List.filled(removed.length, '?').join(',')})',
+          [businessId, ...removed],
+        );
+        if (used.isNotEmpty) {
+          final names = used
+              .map((row) => CurrencyCatalog.nameOf(row['code'] as String))
+              .join('، ');
+          throw MerchantApiException(
+            code: 'currency_in_use',
+            message:
+                'لا يمكن إيقاف $names لأن عليها قيودًا مسجلة. يبقى التعامل بها متاحًا.',
+          );
+        }
+      }
       await txn.update(
         'local_businesses',
         {'additional_currencies': jsonEncode(requested)},
@@ -1151,7 +1185,10 @@ class MerchantRepository {
       final savedDecision = await txn.query(
         'offline_mutations_queue',
         columns: ['id'],
-        where: "command_type='resolve_dispute' AND local_ref_id=?",
+        // A decision the server refused no longer stands in the way of a
+        // reply; only one still waiting to be sent does.
+        where:
+            "command_type='resolve_dispute' AND local_ref_id=? AND status != 'dead_letter'",
         whereArgs: [disputeId],
         limit: 1,
       );
@@ -1326,8 +1363,19 @@ class MerchantRepository {
     if (codes.isEmpty || codes.any((c) => !RegExp(r'^[A-Z]{3}$').hasMatch(c))) {
       throw const FormatException('حدد عملة صالحة للكشف.');
     }
-    final statements = <StatementModel>[];
+    // Skip currencies this customer never used, so the file has no empty
+    // sections; keep the first one when the customer has no entries at all.
+    final usedCodes = <String>[];
     for (final code in codes) {
+      final rows = await AppDatabase.instance.getLedgerEntries(
+        businessCustomerId,
+        currencyCode: code,
+      );
+      if (rows.isNotEmpty) usedCodes.add(code);
+    }
+    final statementCodes = usedCodes.isEmpty ? [codes.first] : usedCodes;
+    final statements = <StatementModel>[];
+    for (final code in statementCodes) {
       statements.add(
         await _generateLocalStatement(
           businessCustomerId: businessCustomerId,

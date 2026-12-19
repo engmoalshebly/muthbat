@@ -1,9 +1,9 @@
-import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1";
 import { optionsResponse } from "../_shared/cors.ts";
 import { requireUser } from "../_shared/auth.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
 import { errorResponse, json, readJson, requirePost } from "../_shared/http.ts";
 import { serviceClient } from "../_shared/supabase.ts";
+import { combineStatementPdfs } from "./combine_pdf.ts";
 
 type CombineRequest = { statementIds?: string[] };
 
@@ -36,27 +36,16 @@ Deno.serve(async (request) => {
     }
 
     const admin = serviceClient();
-    const combined = await PDFDocument.create();
+    const sources: ArrayBuffer[] = [];
     for (const statementId of statementIds) {
       const objectPath = byId.get(statementId)!.pdf_object_path as string;
       const { data: file, error: downloadError } = await admin.storage
         .from("statements")
         .download(objectPath);
       if (downloadError || !file) throw downloadError ?? new Error("statement_download_failed");
-      const source = await PDFDocument.load(await file.arrayBuffer());
-      const pages = await combined.copyPages(source, source.getPageIndices());
-      pages.forEach((page) => combined.addPage(page));
+      sources.push(await file.arrayBuffer());
     }
-
-    const pageFont = await combined.embedFont(StandardFonts.Helvetica);
-    const pages = combined.getPages();
-    pages.forEach((page, index) => {
-      const label = `${index + 1} / ${pages.length}`;
-      page.drawRectangle({ x: page.getWidth() / 2 - 22, y: 8, width: 44, height: 12, color: rgb(1, 1, 1) });
-      page.drawText(label, { x: page.getWidth() / 2 - pageFont.widthOfTextAtSize(label, 7) / 2, y: 14, size: 7, font: pageFont, color: rgb(0.42, 0.45, 0.5) });
-    });
-
-    const bytes = await combined.save();
+    const bytes = await combineStatementPdfs(sources);
     const firstStatementId = statementIds[0];
     const bundleKey = await sha256Hex(new TextEncoder().encode(statementIds.join(",")).buffer as ArrayBuffer);
     const objectPath = `statements/combined/${bundleKey}.pdf`;

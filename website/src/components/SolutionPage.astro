@@ -1,0 +1,147 @@
+---
+// Shared template for /merchants, /customers and /personal:
+// opening section with a phone screen, then benefits, then steps.
+// The call-to-action band comes from BaseLayout.
+import BaseLayout from '../layouts/BaseLayout.astro';
+import DownloadButton from './DownloadButton.astro';
+import SplitWords from './SplitWords.astro';
+import { Check } from '@lucide/astro';
+
+interface Props {
+  seoTitle: string;
+  seoDescription: string;
+  eyebrow: string;
+  title: string;
+  lead: string;
+  ctaLabel: string;
+  highlights: string[];
+  benefitsTitle: string;
+  /** One sentence under the benefits title. */
+  benefitsLead?: string;
+  benefits: { icon: any; title: string; text: string }[];
+  stepsTitle: string;
+  steps: string[];
+  /** Optional chips, e.g. the kinds of shops that fit. */
+  fitTitle?: string;
+  fitFor?: string[];
+}
+
+const p = Astro.props;
+---
+
+<BaseLayout title={p.seoTitle} description={p.seoDescription}>
+  <section class="relative overflow-hidden bg-surface">
+    <div aria-hidden="true" class="ledger-paper ledger-fade pointer-events-none absolute inset-0"></div>
+    <div class="container-page relative grid items-center gap-14 py-16 sm:py-20 lg:grid-cols-[1.15fr_1fr]">
+      <div>
+        <nav aria-label="مكان الصفحة" data-intro style="--i: 0">
+          <ol class="flex items-center gap-2 text-sm text-muted">
+            <li><a href="/" class="transition-colors hover:text-brand">الرئيسية</a></li>
+            <li aria-hidden="true">/</li>
+            <li aria-current="page" class="font-bold text-brand">{p.eyebrow}</li>
+          </ol>
+        </nav>
+        <h1 class="mt-5 text-4xl font-extrabold sm:text-5xl"><SplitWords text={p.title} /></h1>
+        <p class="mt-5 max-w-xl text-lg text-muted sm:text-xl" data-intro style="--i: 4">{p.lead}</p>
+        <div class="mt-8 flex flex-wrap gap-3" data-intro style="--i: 5">
+          <DownloadButton label={p.ctaLabel} />
+          <a href="#steps" class="btn-secondary">كيف أبدأ؟</a>
+        </div>
+        <ul class="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted" data-intro style="--i: 6">
+          {
+            p.highlights.map((item) => (
+              <li class="flex items-center gap-1.5">
+                <Check size={16} class="text-brand" aria-hidden="true" />
+                {item}
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+      <div class="pb-6" data-intro style="--i: 3">
+        <slot name="visual" />
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="benefits-title">
+    <div class="container-page grid gap-x-16 gap-y-10 lg:grid-cols-[0.85fr_1.15fr]">
+      <div class="reveal">
+        <div class="lg:sticky lg:top-28">
+          <h2 id="benefits-title" class="section-title">{p.benefitsTitle}</h2>
+          {p.benefitsLead && <p class="section-lead">{p.benefitsLead}</p>}
+        </div>
+      </div>
+      <ul class="border-t border-line">
+        {
+          p.benefits.map(({ icon: Icon, title, text }) => (
+            <li class="reveal grid grid-cols-[auto_1fr] items-start gap-x-5 border-b border-line py-6 sm:py-7">
+              <span class="icon-chip">
+                <Icon size={22} aria-hidden="true" />
+              </span>
+              <div>
+                <h3 class="text-xl">{title}</h3>
+                <p class="mt-1.5 text-lg text-muted">{text}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  {
+    p.fitFor && (
+      <section class="pb-20 sm:pb-28" aria-labelledby="fit-title">
+        <div class="container-page">
+          <div class="reveal ledger-paper relative overflow-hidden rounded-panel bg-brand-dark p-8 text-white sm:p-12" style="--rule: rgb(255 255 255 / 0.06); --margin: rgb(255 255 255 / 0.16); --m: 2rem">
+            <h2 id="fit-title" class="relative text-2xl text-white sm:text-3xl">
+              {p.fitTitle}
+            </h2>
+            <ul class="relative mt-6 flex flex-wrap gap-x-8 gap-y-3 text-lg font-bold sm:text-xl">
+              {p.fitFor.map((item) => (
+                <li class="flex items-center gap-2">
+                  <span class="size-1.5 rounded-full bg-white/50" aria-hidden="true"></span>
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  <section id="steps" class="section bg-surface" aria-labelledby="steps-title">
+    <div class="container-page">
+      <h2 id="steps-title" class="reveal section-title text-center">{p.stepsTitle}</h2>
+      <ol
+        class:list={[
+          'relative mx-auto mt-14 grid max-w-5xl gap-8',
+          p.steps.length === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3',
+        ]}
+      >
+        <li
+          aria-hidden="true"
+          class:list={[
+            'reveal line-draw absolute top-7 hidden h-px bg-brand/50',
+            p.steps.length === 4 ? 'inset-x-[12.5%] lg:block' : 'inset-x-[16.66%] md:block',
+          ]}
+        >
+        </li>
+        {
+          p.steps.map((step, i) => (
+            <li class="reveal relative text-center">
+              <span class="relative mx-auto flex size-14 items-center justify-center rounded-full bg-brand text-2xl font-extrabold text-white shadow-[0_0_0_8px_var(--color-surface)]">
+                {i + 1}
+              </span>
+              <p class="mt-5 text-lg font-bold">{step}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </section>
+
+  <slot />
+</BaseLayout>

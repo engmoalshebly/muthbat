@@ -1,11 +1,16 @@
 import 'package:muthbat/shared/widgets/account_components.dart';
+import 'customer_picker_screen.dart';
+import '../../data/report_export.dart';
+import '../widgets/report_export_sheet.dart';
+import '../../../../shared/widgets/home_components.dart';
+import '../../../../core/services/user_avatar_service.dart';
+import '../../../../shared/widgets/customer_balance_row.dart';
+import '../../../../shared/widgets/report_components.dart';
 import 'package:muthbat/shared/widgets/legal_support_sheets.dart';
-import 'package:muthbat/shared/widgets/summary_card.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../notifications/notifications_screen.dart';
 import '../../../auth/presentation/widgets/workspace_switcher.dart';
-import '../../data/merchant_repository.dart';
 import '../../../auth/presentation/delete_account_flow.dart';
 import '../../../auth/presentation/sign_out_flow.dart';
 import '../widgets/customer_sync_notice.dart';
@@ -51,7 +56,6 @@ class MerchantHomeScreen extends ConsumerStatefulWidget {
 class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   int _currentTab = 0; // 0=الرئيسية, 1=العملاء, 2=التقارير, 3=الملف
   int _currentBannerPage = 0;
-  int _currentCurrencyPage = 0;
 
   final TextEditingController _searchController = TextEditingController();
   late final PageController _bannerController;
@@ -115,7 +119,8 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       if (repo.userId == null) return;
       final bizId = ref.read(merchantControllerProvider).businessId;
       if (bizId.isEmpty) return;
-      final serverBizId = await AppDatabase.instance.getServerId(bizId) ?? bizId;
+      final serverBizId =
+          await AppDatabase.instance.getServerId(bizId) ?? bizId;
       final count = await repo.merchantOpenCount(serverBizId);
       if (mounted) setState(() => _openShopRequestsCount = count);
     } catch (_) {
@@ -150,8 +155,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       final controller = ref.read(merchantControllerProvider.notifier);
       await controller.loadDashboard(silent: silent);
       await controller.loadReportEntries();
-      if (mounted && _reportsError != null)
+      if (mounted && _reportsError != null) {
         setState(() => _reportsError = null);
+      }
     } catch (_) {
       if (mounted && !silent) {
         setState(
@@ -251,16 +257,12 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
 
     // إظهار قائمة العملاء حتى عند وجود عميل واحد يجعل مسار العمليات ثابتاً
     // ويمنع تسجيل القيد على عميل غير مقصود.
-    final selected = await Navigator.of(context).push<BusinessCustomerModel>(
-      MaterialPageRoute<BusinessCustomerModel>(
-        builder: (pickerContext) => _CustomerPickerSheet(
-          businessId: dashboard.businessId,
-          actionTitle: type == 'debt'
-              ? 'اختر العميل لتسجيل دين'
-              : 'اختر العميل لتسجيل سداد',
-          onSelected: (customer) => Navigator.pop(pickerContext, customer),
-        ),
-      ),
+    final selected = await CustomerPickerScreen.open(
+      context,
+      businessId: dashboard.businessId,
+      isDebt: type == 'debt',
+      initialCustomers: dashboard.dashboardCustomers,
+      defaultCurrency: dashboard.currencyCode,
     );
     if (!mounted || selected == null) return;
     final saved = await CreateLedgerEntrySheet.open(
@@ -332,235 +334,236 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     final authState = ref.watch(authControllerProvider);
     final userName = authState.displayName ?? 'التاجر';
 
-    return RefreshIndicator(
-      onRefresh: () => ref.read(merchantControllerProvider.notifier).syncNow(),
-      color: AppColors.primary,
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // --- 1. الترويسة العلوية الأنيقة ---
-            SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 12, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: WorkspaceSwitcherButton(
-                        currentKind: 'merchant',
-                        name: userName,
+    // Keep scrolled content out from under the status bar.
+    return SafeArea(
+      bottom: false,
+      child: RefreshIndicator(
+        onRefresh: () =>
+            ref.read(merchantControllerProvider.notifier).syncNow(),
+        color: AppColors.primary,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // --- 1. الترويسة العلوية الأنيقة ---
+              SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 12, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: WorkspaceSwitcherButton(
+                          currentKind: 'merchant',
+                          name: userName,
+                        ),
                       ),
-                    ),
 
-                    // زر المزامنة الذكية
-                    StreamBuilder<SyncProgress>(
-                      stream: SyncEngine.instance.progressStream,
-                      initialData: SyncEngine.instance.latestProgress,
-                      builder: (context, snapshot) {
-                        final progress = snapshot.data;
-                        final blocked = progress?.deadLetterCount ?? 0;
+                      // زر المزامنة الذكية
+                      StreamBuilder<SyncProgress>(
+                        stream: SyncEngine.instance.progressStream,
+                        initialData: SyncEngine.instance.latestProgress,
+                        builder: (context, snapshot) {
+                          final progress = snapshot.data;
+                          final blocked = progress?.deadLetterCount ?? 0;
 
-                        return Stack(
-                          children: [
-                            IconButton.filledTonal(
-                              tooltip: blocked > 0
-                                  ? '$blocked عملية تحتاج مراجعة'
-                                  : 'مزامنة الدفتر الآن',
-                              onPressed: _runManualSync,
-                              style: accountActionStyle,
-                              icon: const Icon(
-                                Icons.sync_rounded,
-                                size: 22,
-                                color: AppColors.textSecondary,
+                          return Stack(
+                            children: [
+                              IconButton(
+                                tooltip: blocked > 0
+                                    ? '$blocked عملية تحتاج مراجعة'
+                                    : 'مزامنة الدفتر الآن',
+                                onPressed: _runManualSync,
+                                style: accountActionStyle,
+                                icon: const Icon(Icons.sync_rounded),
                               ),
-                            ),
-                            if (blocked > 0)
-                              Positioned(
-                                right: 0,
-                                top: 0,
-                                child: IgnorePointer(
-                                  child: Container(
-                                    padding: const EdgeInsets.all(3),
-                                    decoration: BoxDecoration(
-                                      color: blocked > 0
-                                          ? AppColors.debtRed
-                                          : AppColors.secondary,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    constraints: const BoxConstraints(
-                                      minWidth: 15,
-                                      minHeight: 15,
-                                    ),
-                                    child: Text(
-                                      '$blocked',
-                                      style: const TextStyle(
-                                        color: AppColors.white,
-                                        fontSize: AppTypeSize.caption,
-                                        fontWeight: FontWeight.bold,
+                              if (blocked > 0)
+                                Positioned(
+                                  right: 0,
+                                  top: 0,
+                                  child: IgnorePointer(
+                                    child: Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: BoxDecoration(
+                                        color: blocked > 0
+                                            ? AppColors.debtRed
+                                            : AppColors.secondary,
+                                        shape: BoxShape.circle,
                                       ),
-                                      textAlign: TextAlign.center,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 15,
+                                        minHeight: 15,
+                                      ),
+                                      child: Text(
+                                        '$blocked',
+                                        style: const TextStyle(
+                                          color: AppColors.white,
+                                          fontSize: AppTypeSize.caption,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                        textAlign: TextAlign.center,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(width: 8),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 8),
 
-                    // زر الإشعارات / النزاعات
-                    const NotificationBell(workspace: 'merchant'),
+                      // زر الإشعارات / النزاعات
+                      const NotificationBell(workspace: 'merchant'),
+                    ],
+                  ),
+                ),
+              ).animate().fadeIn(duration: 300.ms),
+
+              const SizedBox(height: 10),
+
+              // --- 2. كاروسيل الأرصدة متعددة العملات الفاخر (3 كروت: يمني، سعودي، دولار مع التمرير) ---
+              _buildMultiCurrencyHeroCarousel(state)
+                  .animate()
+                  .fadeIn(delay: 100.ms, duration: 400.ms)
+                  .slideY(begin: 0.06, end: 0),
+
+              const SizedBox(height: 12),
+
+              // --- 3. كاروسيل الإعلانات المدمج (خلفية بيضاء مع تدرج ناعم بالأخير) ---
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 68,
+                      child: PageView(
+                        controller: _bannerController,
+                        onPageChanged: (index) =>
+                            setState(() => _currentBannerPage = index),
+                        children: [
+                          _buildLuxeBannerSlide(
+                            accentColor: AppColors.secondary,
+                            icon: AppIcons.whatsapp,
+                            title: 'توثيق السندات عبر واتساب',
+                            subtitle:
+                                'إرسال فوري لكشوفات الحساب وإشعارات السندات بروابط رسمية.',
+                            badge: 'جديد 📲',
+                            onTap: _openAddCustomer,
+                          ),
+                          _buildLuxeBannerSlide(
+                            accentColor: AppColors.primary,
+                            icon: AppIcons.shieldCheck,
+                            title: 'سندات موثقة وغير قابلة للإنكار',
+                            subtitle:
+                                'حماية كاملة لحقوقك المالية مع توثيق إلكتروني معتمد بالوقت.',
+                            badge: 'أمان 🛡️',
+                            onTap: () => _switchTab(1),
+                          ),
+                          _buildLuxeBannerSlide(
+                            accentColor: AppColors.accentGoldDark,
+                            icon: AppIcons.reports,
+                            title: 'تقارير التحصيل والديون الفورية',
+                            subtitle:
+                                'تابع أداء السيولة ونسب السداد ببيانات ورسوم بيانية ذكية.',
+                            badge: 'تقارير 📊',
+                            onTap: () => _switchTab(2),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    // مؤشرات الكاروسيل الناعمة
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(3, (i) {
+                        final isActive = _currentBannerPage == i;
+                        return AnimatedContainer(
+                          duration: const Duration(milliseconds: 280),
+                          margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                          width: isActive ? 16 : 5,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: isActive
+                                ? AppColors.primary
+                                : AppColors.borderLight,
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusLine,
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ],
+                ),
+              ).animate().fadeIn(delay: 150.ms, duration: 400.ms),
+
+              const SizedBox(height: 18),
+
+              // --- 4. شبكة الخدمات (3 أعمدة) ---
+              _buildSectionTitle('الخدمات', AppColors.primary),
+              const SizedBox(height: 10),
+              _buildServicesGrid(
+                state,
+              ).animate().fadeIn(delay: 200.ms, duration: 400.ms),
+
+              const SizedBox(height: 22),
+
+              // --- 7. آخر القيود المالية الفعلية ---
+              Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _buildSectionTitle(
+                        'العمليات الأخيرة',
+                        AppColors.secondary,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _switchTab(1),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        minimumSize: const Size(48, 48),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'كل العملاء (${state.totalCustomerCount})',
+                            style: AppTypography.bodySmall(
+                              color: AppColors.secondary,
+                            ).copyWith(fontWeight: FontWeight.w500),
+                          ),
+                          const Icon(
+                            AppIcons.chevronEnd,
+                            size: 16,
+                            color: AppColors.secondary,
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ).animate().fadeIn(duration: 300.ms),
 
-            const SizedBox(height: 10),
+              const SizedBox(height: 6),
 
-            // --- 2. كاروسيل الأرصدة متعددة العملات الفاخر (3 كروت: يمني، سعودي، دولار مع التمرير) ---
-            _buildMultiCurrencyHeroCarousel(state)
-                .animate()
-                .fadeIn(delay: 100.ms, duration: 400.ms)
-                .slideY(begin: 0.06, end: 0),
+              // قائمة القيود: دين، سداد، خصم، عكس...
+              _buildRecentOperationsList(),
 
-            const SizedBox(height: 12),
-
-            // --- 3. كاروسيل الإعلانات المدمج (خلفية بيضاء مع تدرج ناعم بالأخير) ---
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: 68,
-                    child: PageView(
-                      controller: _bannerController,
-                      onPageChanged: (index) =>
-                          setState(() => _currentBannerPage = index),
-                      children: [
-                        _buildLuxeBannerSlide(
-                          accentColor: AppColors.secondary,
-                          icon: AppIcons.whatsapp,
-                          title: 'توثيق السندات عبر واتساب',
-                          subtitle:
-                              'إرسال فوري لكشوفات الحساب وإشعارات السندات بروابط رسمية.',
-                          badge: 'جديد 📲',
-                          onTap: _openAddCustomer,
-                        ),
-                        _buildLuxeBannerSlide(
-                          accentColor: AppColors.primary,
-                          icon: AppIcons.shieldCheck,
-                          title: 'سندات موثقة وغير قابلة للإنكار',
-                          subtitle:
-                              'حماية كاملة لحقوقك المالية مع توثيق إلكتروني معتمد بالوقت.',
-                          badge: 'أمان 🛡️',
-                          onTap: () => _switchTab(1),
-                        ),
-                        _buildLuxeBannerSlide(
-                          accentColor: AppColors.accentGoldDark,
-                          icon: AppIcons.reports,
-                          title: 'تقارير التحصيل والديون الفورية',
-                          subtitle:
-                              'تابع أداء السيولة ونسب السداد ببيانات ورسوم بيانية ذكية.',
-                          badge: 'تقارير 📊',
-                          onTap: () => _switchTab(2),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  // مؤشرات الكاروسيل الناعمة
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(3, (i) {
-                      final isActive = _currentBannerPage == i;
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 280),
-                        margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                        width: isActive ? 16 : 5,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: isActive
-                              ? AppColors.primary
-                              : AppColors.borderLight,
-                          borderRadius: BorderRadius.circular(
-                            AppDecorations.radiusLine,
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-              ),
-            ).animate().fadeIn(delay: 150.ms, duration: 400.ms),
-
-            const SizedBox(height: 18),
-
-            // --- 4. شبكة الخدمات (3 أعمدة) ---
-            _buildSectionTitle('الخدمات', AppColors.primary),
-            const SizedBox(height: 10),
-            _buildServicesGrid(
-              state,
-            ).animate().fadeIn(delay: 200.ms, duration: 400.ms),
-
-            const SizedBox(height: 22),
-
-            // --- 7. آخر القيود المالية الفعلية ---
-            Padding(
-              padding: const EdgeInsets.only(left: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _buildSectionTitle(
-                      'العمليات الأخيرة',
-                      AppColors.secondary,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => _switchTab(1),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      minimumSize: const Size(48, 48),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'كل العملاء (${state.totalCustomerCount})',
-                          style: AppTypography.bodySmall(
-                            color: AppColors.secondary,
-                          ).copyWith(fontWeight: FontWeight.w500),
-                        ),
-                        const Icon(
-                          AppIcons.chevronEnd,
-                          size: 16,
-                          color: AppColors.secondary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 6),
-
-            // قائمة القيود: دين، سداد، خصم، عكس...
-            _buildRecentOperationsList(),
-
-            const SizedBox(height: 28),
-          ],
+              const SizedBox(height: 28),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  /// Select a currency by chip or horizontal swipe.
+  /// One swipeable card per currency (no currency buttons).
   Widget _buildMultiCurrencyHeroCarousel(MerchantDashboardState state) {
     final amounts = state.currencyBreakdown;
     final codes = {
@@ -568,93 +571,24 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       ...state.supportedCurrencies,
       ...amounts.keys,
     }.where((s) => s.isNotEmpty).toList();
-    if (codes.isEmpty) return const SizedBox.shrink();
-    final index = _currentCurrencyPage.clamp(0, codes.length - 1).toInt();
-    final code = codes[index];
-    final balance = amounts[code];
-    final format = NumberFormat('#,##0.####', 'ar');
-    return SummaryCard(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      child: GestureDetector(
-        onHorizontalDragEnd: codes.length < 2
-            ? null
-            : (details) {
-                final speed = details.primaryVelocity ?? 0;
-                if (speed.abs() < 100) return;
-                setState(
-                  () => _currentCurrencyPage = (index + (speed > 0 ? 1 : -1))
-                      .clamp(0, codes.length - 1)
-                      .toInt(),
-                );
-              },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(
-                  Icons.storefront_outlined,
-                  color: AppColors.white,
-                  size: 20,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    state.businessName.isEmpty
-                        ? 'ملخص المتجر'
-                        : state.businessName,
-                    style: AppTypography.titleSmall(color: AppColors.white),
-                  ),
-                ),
-                Text(
-                  code,
-                  style: AppTypography.bodyMedium(color: AppColors.white),
-                ),
-              ],
-            ),
-            if (codes.length > 1)
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final c in codes)
-                    ChoiceChip(
-                      label: Text(c),
-                      selected: c == code,
-                      onSelected: (_) => setState(
-                        () => _currentCurrencyPage = codes.indexOf(c),
-                      ),
-                    ),
-                ],
+    return BalanceHeroCarousel(
+      title: state.businessName.isEmpty ? 'ملخص المتجر' : state.businessName,
+      icon: Icons.storefront_outlined,
+      pages: [
+        for (final code in codes)
+          BalanceHeroPage(
+            currencyCode: code,
+            label: 'إجمالي المستحق لك',
+            amount: amounts[code]?['receivables'] ?? 0,
+            stats: [
+              (
+                'أرصدة للعملاء',
+                formatMoneyAmount(amounts[code]?['payables'] ?? 0, code),
               ),
-            const SizedBox(height: 12),
-            Text(
-              'إجمالي المستحق لك',
-              style: AppTypography.bodySmall(
-                color: AppColors.textWhiteSecondary,
-              ),
-            ),
-            Text(
-              '${format.format(balance?['receivables'] ?? 0)} $code',
-              style: AppTypography.financialAmount(color: AppColors.white),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 16,
-              runSpacing: 6,
-              children: [
-                Text(
-                  'أرصدة للعملاء: ${format.format(balance?['payables'] ?? 0)} $code',
-                  style: AppTypography.bodySmall(color: AppColors.white),
-                ),
-                Text(
-                  '${(balance?['customers'] ?? 0).toInt()} عميل',
-                  style: AppTypography.bodySmall(color: AppColors.white),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+              ('العملاء', '${(amounts[code]?['customers'] ?? 0).toInt()}'),
+            ],
+          ),
+      ],
     );
   }
 
@@ -757,7 +691,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 ),
                 const SizedBox(width: 6),
                 Icon(
-                  Icons.arrow_back_ios_new_rounded,
+                  Icons.arrow_forward_ios_rounded,
                   size: 12,
                   color: accentColor.withValues(alpha: 0.7),
                 ),
@@ -793,33 +727,33 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   );
 
   /// شبكة خدمات مدمجة: أيقونة ونص قصير لكل خدمة، ثلاثة في كل صف.
-  Widget _buildServicesGrid(MerchantDashboardState state) {
-    final tiles = [
-      _buildServiceTile(
+  Widget _buildServicesGrid(MerchantDashboardState state) => ServiceGrid(
+    items: [
+      ServiceItem(
         label: 'تسجيل دين',
         icon: AppIcons.debt,
         accent: AppColors.debtRed,
         onTap: () => _openCreateEntry(type: 'debt'),
       ),
-      _buildServiceTile(
+      ServiceItem(
         label: 'تسجيل سداد',
         icon: AppIcons.payment,
         accent: AppColors.paymentGreen,
         onTap: () => _openCreateEntry(type: 'payment'),
       ),
-      _buildServiceTile(
+      ServiceItem(
         label: 'عميل جديد',
         icon: AppIcons.customers,
         accent: AppColors.secondary,
         onTap: _openAddCustomer,
       ),
-      _buildServiceTile(
+      ServiceItem(
         label: 'كشف حساب',
         icon: AppIcons.statement,
         accent: AppColors.primary,
         onTap: () => _switchTab(1),
       ),
-      _buildServiceTile(
+      ServiceItem(
         label: 'النزاعات',
         icon: AppIcons.dispute,
         accent: AppColors.warning,
@@ -828,110 +762,16 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             : null,
         onTap: () => Navigator.pushNamed(context, AppRoutes.disputesList),
       ),
-      _buildServiceTile(
-        label: 'طلبات العملاء',
-        icon: Icons.forum_outlined,
-        accent: AppColors.secondary,
-        badge: _openShopRequestsCount > 0 ? '$_openShopRequestsCount' : null,
-        onTap: _openShopRequestsInbox,
-      ),
-    ];
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        border: Border.all(color: AppColors.borderLight),
-      ),
-      child: Column(
-        children: [
-          for (var row = 0; row < tiles.length; row += 3)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final tile in tiles.skip(row).take(3))
-                  Expanded(child: tile),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildServiceTile({
-    required String label,
-    required IconData icon,
-    required Color accent,
-    required VoidCallback onTap,
-    String? badge,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusControl,
-                    ),
-                  ),
-                  child: Icon(icon, color: accent, size: 22),
-                ),
-                if (badge != null)
-                  PositionedDirectional(
-                    top: -4,
-                    end: -6,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      constraints: const BoxConstraints(
-                        minWidth: 18,
-                        minHeight: 18,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.debtRed,
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(color: AppColors.white, width: 1.5),
-                      ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        badge,
-                        style: const TextStyle(
-                          color: AppColors.white,
-                          fontSize: AppTypeSize.caption - 1,
-                          fontWeight: FontWeight.w700,
-                          height: 1.1,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.bodySmall(
-                color: AppColors.textPrimary,
-              ).copyWith(fontWeight: FontWeight.w500, height: 1.25),
-            ),
-          ],
+      if (_managesStore)
+        ServiceItem(
+          label: 'طلبات العملاء',
+          icon: Icons.forum_outlined,
+          accent: AppColors.secondary,
+          badge: _openShopRequestsCount > 0 ? '$_openShopRequestsCount' : null,
+          onTap: _openShopRequestsInbox,
         ),
-      ),
-    );
-  }
+    ],
+  );
 
   Widget _buildRecentOperationsList() {
     final state = ref.watch(merchantControllerProvider);
@@ -991,7 +831,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       final occurred = DateTime.tryParse(entry.occurredAt)?.toLocal();
       final date = occurred == null
           ? entry.occurredAt
-          : DateFormat('d MMM، HH:mm', 'ar').format(occurred);
+          : DateFormat('d MMM، hh:mm a', 'ar').format(occurred);
       final typeLabel = switch (entry.entryType) {
         'debt' => 'دين',
         'payment' => 'سداد',
@@ -1068,7 +908,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      '${isCredit ? '-' : '+'}$amount $symbol',
+                      '\u2066${isCredit ? '-' : '+'}$amount\u2069 $symbol',
                       style: AppTypography.financialAmount(
                         color: color,
                         fontSize: AppTypeSize.body,
@@ -1281,7 +1121,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              customer.phone ?? 'بدون رقم هاتف',
+                              customer.phone != null
+                                  ? '\u2066${customer.phone}\u2069'
+                                  : 'بدون رقم هاتف',
                               style: AppTypography.bodySmall(
                                 color: AppColors.textMuted,
                               ).copyWith(fontSize: AppTypeSize.caption),
@@ -1306,7 +1148,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     BusinessCustomerModel customer,
     String defaultCurrency,
   ) {
-    final currencyFormatter = NumberFormat('#,##0', 'ar');
+    final currencyFormatter = NumberFormat('#,##0.##', 'ar');
     final bals = customer.currencyBalances;
 
     if (bals.isEmpty) {
@@ -1320,8 +1162,8 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             isZero
                 ? 'خالص (0.00)'
                 : (hasDebt
-                      ? '${currencyFormatter.format(bal)} $defaultCurrency'
-                      : '${currencyFormatter.format(bal.abs())} $defaultCurrency'),
+                      ? formatMoneyAmount(bal, defaultCurrency)
+                      : formatMoneyAmount(bal.abs(), defaultCurrency)),
             style: TextStyle(
               fontSize: AppTypeSize.detail,
               fontWeight: FontWeight.w700,
@@ -1380,7 +1222,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
         return Padding(
           padding: const EdgeInsets.only(bottom: 2),
           child: Text(
-            '${hasDebt ? "عليه" : "له"} ${currencyFormatter.format(entry.value.abs())} $symbol',
+            '${hasDebt ? "عليه" : "له"} \u2066${currencyFormatter.format(entry.value.abs())}\u2069 $symbol',
             style: TextStyle(
               fontSize: AppTypeSize.caption,
               fontWeight: FontWeight.w500,
@@ -1397,102 +1239,104 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   // =============================================
   Widget _buildCustomersTab() {
     final state = ref.watch(merchantControllerProvider);
-
+    final count = state.customers.length;
     return SafeArea(
       child: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'سجل العملاء',
-                        style: AppTypography.titleMedium(
-                          color: AppColors.textPrimary,
-                        ).copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      const Spacer(),
-                      FilledButton.icon(
-                        onPressed: _openAddCustomer,
-                        icon: const Icon(Icons.person_add_rounded, size: 18),
-                        label: const Text('عميل جديد'),
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          textStyle: AppTypography.bodySmall().copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 48,
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (val) {
-                        _searchDebounce?.cancel();
-                        _searchDebounce = Timer(
-                          const Duration(milliseconds: 300),
-                          () {
-                            if (mounted) {
-                              ref
-                                  .read(merchantControllerProvider.notifier)
-                                  .search(val);
-                            }
-                          },
-                        );
-                      },
-                      decoration: InputDecoration(
-                        hintText: 'ابحث باسم العميل أو رقم الهاتف...',
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          color: AppColors.textSecondary,
-                        ),
-                        suffixIcon: _searchController.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear_rounded),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  ref
-                                      .read(merchantControllerProvider.notifier)
-                                      .search('');
-                                },
-                              )
-                            : null,
-                        filled: true,
-                        fillColor: AppColors.white,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: 10,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppDecorations.radiusMedium,
-                          ),
-                          borderSide: const BorderSide(
-                            color: AppColors.borderLight,
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(
-                            AppDecorations.radiusMedium,
-                          ),
-                          borderSide: const BorderSide(
-                            color: AppColors.borderLight,
-                          ),
-                        ),
+              padding: const EdgeInsets.only(top: 14),
+              child: HomeSectionTitle(
+                'سجل العملاء',
+                action: Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: FilledButton.tonalIcon(
+                    onPressed: _openAddCustomer,
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+                    label: const Text('عميل جديد'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      visualDensity: VisualDensity.compact,
+                      textStyle: AppTypography.caption().copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
-
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+              child: TextField(
+                controller: _searchController,
+                onChanged: (val) {
+                  setState(() {});
+                  _searchDebounce?.cancel();
+                  _searchDebounce = Timer(
+                    const Duration(milliseconds: 300),
+                    () {
+                      if (mounted) {
+                        ref
+                            .read(merchantControllerProvider.notifier)
+                            .search(val);
+                      }
+                    },
+                  );
+                },
+                decoration: InputDecoration(
+                  hintText: 'ابحث بالاسم أو رقم الجوال',
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    size: 20,
+                    color: AppColors.textSecondary,
+                  ),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {});
+                            ref
+                                .read(merchantControllerProvider.notifier)
+                                .search('');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: AppColors.white,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
+                    borderSide: const BorderSide(color: AppColors.borderLight),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
+                    borderSide: const BorderSide(color: AppColors.borderLight),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (count > 0)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 2),
+                child: Text(
+                  _searchController.text.trim().isEmpty
+                      ? '$count${state.hasMoreCustomers ? '+' : ''} عميل'
+                      : '$count نتيجة',
+                  style: AppTypography.caption(),
+                ),
+              ),
+            ),
           if (state.customers.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -1503,30 +1347,35 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(AppSpace.xl),
-                        decoration: BoxDecoration(
+                        width: 72,
+                        height: 72,
+                        decoration: const BoxDecoration(
                           color: AppColors.primaryContainer,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(
-                          Icons.people_outline_rounded,
-                          size: 48,
+                        child: Icon(
+                          _searchController.text.trim().isEmpty
+                              ? Icons.people_outline_rounded
+                              : Icons.search_off_rounded,
+                          size: 34,
                           color: AppColors.primary,
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 14),
                       Text(
-                        'لا يوجد عملاء مسجلين بعد',
-                        style: AppTypography.titleMedium(
+                        _searchController.text.trim().isEmpty
+                            ? 'لا يوجد عملاء بعد'
+                            : 'لا يوجد عميل مطابق',
+                        style: AppTypography.titleSmall(
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Text(
-                        'اضغط على زر «عميل جديد» لبدء التسجيل',
-                        style: AppTypography.bodySmall(
-                          color: AppColors.textSecondary,
-                        ),
+                        _searchController.text.trim().isEmpty
+                            ? 'أضف أول عميل لتبدأ تسجيل الديون والدفعات.'
+                            : 'جرّب اسمًا آخر أو جزءًا من رقم الجوال.',
+                        style: AppTypography.caption(),
                         textAlign: TextAlign.center,
                       ),
                     ],
@@ -1536,13 +1385,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 80),
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 88),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
                     if (index == state.customers.length) {
                       return Padding(
-                        padding: const EdgeInsets.all(AppSpace.lg),
+                        padding: const EdgeInsets.only(top: 6),
                         child: OutlinedButton(
                           onPressed: () => ref
                               .read(merchantControllerProvider.notifier)
@@ -1551,220 +1400,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                         ),
                       );
                     }
-                    final customer = state.customers[index];
-                    final hasDebt = customer.currentBalance > 0;
-                    final isZero = customer.currentBalance == 0;
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 9),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceLight,
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusMedium,
-                        ),
-                        border: Border.all(
-                          color: hasDebt
-                              ? AppColors.receivable.withValues(alpha: 0.18)
-                              : AppColors.borderLight,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.black.withValues(alpha: 0.025),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _customerRow(
+                        state.customers[index],
+                        state.currency,
                       ),
-                      child: Material(
-                        color: AppColors.transparent,
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusMedium,
-                        ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(
-                            AppDecorations.radiusMedium,
-                          ),
-                          onTap: () => Navigator.pushNamed(
-                            context,
-                            AppRoutes.customerLedger,
-                            arguments: customer,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(11, 10, 10, 10),
-                            child: Row(
-                              children: [
-                                CircleAvatar(
-                                  radius: 21,
-                                  backgroundColor: hasDebt
-                                      ? AppColors.receivable.withValues(
-                                          alpha: 0.1,
-                                        )
-                                      : (isZero
-                                            ? AppColors.borderSubtle
-                                            : AppColors.payable.withValues(
-                                                alpha: 0.1,
-                                              )),
-                                  child: Text(
-                                    customer.localDisplayName.isNotEmpty
-                                        ? customer.localDisplayName[0]
-                                        : 'ع',
-                                    style: TextStyle(
-                                      fontSize: AppTypeSize.body,
-                                      fontWeight: FontWeight.bold,
-                                      color: hasDebt
-                                          ? AppColors.receivable
-                                          : (isZero
-                                                ? AppColors.textSecondary
-                                                : AppColors.payable),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        customer.localDisplayName,
-                                        style:
-                                            AppTypography.titleSmall(
-                                              color: AppColors.textPrimary,
-                                            ).copyWith(
-                                              fontSize: AppTypeSize.detail,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      CustomerSyncNotice(
-                                        customer: customer,
-                                        compact: true,
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        customer.phone ?? 'بدون رقم هاتف',
-                                        style:
-                                            AppTypography.bodySmall(
-                                              color: AppColors.textSecondary,
-                                            ).copyWith(
-                                              fontSize: AppTypeSize.caption,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: hasDebt
-                                            ? AppColors.receivable.withValues(
-                                                alpha: 0.06,
-                                              )
-                                            : (isZero
-                                                  ? AppColors.backgroundLight
-                                                  : AppColors.payable
-                                                        .withValues(
-                                                          alpha: 0.06,
-                                                        )),
-                                        borderRadius: BorderRadius.circular(
-                                          AppDecorations.radiusControl,
-                                        ),
-                                      ),
-                                      child: _buildCustomerBalanceBlock(
-                                        customer,
-                                        state.currency,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        GestureDetector(
-                                          onTap: () {
-                                            CreateLedgerEntrySheet.open(
-                                              context,
-                                              customer: customer,
-                                              initialType: 'debt',
-                                            );
-                                          },
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.debtRed
-                                                  .withValues(alpha: 0.08),
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    AppDecorations.radiusSmall,
-                                                  ),
-                                            ),
-                                            child: const Text(
-                                              'دين +',
-                                              style: TextStyle(
-                                                fontSize: AppTypeSize.caption,
-                                                color: AppColors.debtRed,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        GestureDetector(
-                                          onTap: () {
-                                            CreateLedgerEntrySheet.open(
-                                              context,
-                                              customer: customer,
-                                              initialType: 'payment',
-                                            );
-                                          },
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 4,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.paymentGreen
-                                                  .withValues(alpha: 0.08),
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    AppDecorations.radiusSmall,
-                                                  ),
-                                            ),
-                                            child: const Text(
-                                              'سداد -',
-                                              style: TextStyle(
-                                                fontSize: AppTypeSize.caption,
-                                                color: AppColors.paymentGreen,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(width: 2),
-                                const Icon(
-                                  Icons.chevron_left_rounded,
-                                  size: 18,
-                                  color: AppColors.textMuted,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ).animate().fadeIn(duration: 200.ms);
+                    );
                   },
                   childCount:
                       state.customers.length + (state.hasMoreCustomers ? 1 : 0),
@@ -1773,6 +1415,29 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _customerRow(BusinessCustomerModel customer, String defaultCurrency) {
+    void open(String type) => CreateLedgerEntrySheet.open(
+      context,
+      customer: customer,
+      initialType: type,
+    );
+    return CustomerBalanceRow(
+      name: customer.localDisplayName,
+      phone: customer.phone,
+      balances: customer.currencyBalances.isEmpty
+          ? {defaultCurrency: customer.currentBalance}
+          : customer.currencyBalances,
+      onTap: () => Navigator.pushNamed(
+        context,
+        AppRoutes.customerLedger,
+        arguments: customer,
+      ),
+      onDebt: () => open('debt'),
+      onPayment: () => open('payment'),
+      footer: CustomerSyncNotice(customer: customer, compact: true),
     );
   }
 
@@ -1810,13 +1475,14 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       days: _analyticsDays,
       now: now,
     );
-    final formatter = NumberFormat('#,##0.####', 'ar');
+    final formatter = NumberFormat('#,##0.##', 'ar');
+    // Same money and date style as the ledger: symbol after an isolated number.
+    final symbol = CurrencyCatalog.forCode(currency).symbol;
     String amount(int minor) =>
-        '${formatter.format(Money.fromMinorUnits(minor).toDouble())} $currency';
-    final date = DateFormat('dd/MM/yyyy', 'ar');
+        '\u2066${formatter.format(Money.fromMinorUnits(minor).toDouble())}\u2069 $symbol';
+    final date = DateFormat('yyyy/MM/dd', 'ar');
     final ratio = report.paymentRatio;
 
-    final symbol = currency;
     final customerDebts = <BusinessCustomerModel, double>{};
     for (final customer in state.dashboardCustomers.where(
       (c) => !c.isArchived,
@@ -1829,6 +1495,34 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     final topDebtors = customerDebts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
+    ReportExportData exportData() => ReportExportData(
+      businessName: state.businessName.isEmpty ? 'متجري' : state.businessName,
+      currency: currency,
+      days: _analyticsDays,
+      now: now,
+      ledgerEntries: state.ledgerEntries,
+      balances: [
+        for (final customer in state.dashboardCustomers.where(
+          (c) => !c.isArchived,
+        ))
+          if ((customer.currencyBalances[currency] ??
+                  (currency == state.currencyCode
+                      ? customer.currentBalance
+                      : 0.0)) !=
+              0)
+            (
+              customer.localDisplayName,
+              customer.currencyBalances[currency] ??
+                  (currency == state.currencyCode
+                      ? customer.currentBalance
+                      : 0.0),
+            ),
+      ]..sort((x, y) => y.$2.compareTo(x.$2)),
+      customerNames: {
+        for (final c in state.dashboardCustomers) c.id: c.localDisplayName,
+      },
+    );
+
     return SafeArea(
       child: RefreshIndicator(
         onRefresh: _refreshReports,
@@ -1838,86 +1532,103 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'التحليلات المالية',
-                        style: AppTypography.titleLarge(),
-                      ),
-                      Text(
-                        '${date.format(report.start)} – ${date.format(now)}',
-                        style: AppTypography.bodySmall(),
-                      ),
-                    ],
+                  child: Text(
+                    'التحليلات المالية',
+                    style: AppTypography.titleLarge(),
                   ),
                 ),
-                IconButton.filledTonal(
+                IconButton(
                   tooltip: 'تحديث',
+                  style: accountActionStyle,
                   onPressed: _refreshReports,
                   icon: const Icon(Icons.refresh_rounded),
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final d in [7, 30, 365])
-                  ChoiceChip(
-                    showCheckmark: false,
-                    label: Text(
-                      d == 7
-                          ? '7 أيام'
-                          : d == 30
-                          ? '30 يومًا'
-                          : '365 يومًا',
-                    ),
-                    selected: _analyticsDays == d,
-                    onSelected: (_) => setState(() => _analyticsDays = d),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: () =>
+                      ReportExportSheet.show(context, exportData()),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
+                  icon: const Icon(Icons.ios_share_rounded, size: 18),
+                  label: const Text('تصدير'),
+                ),
               ],
             ),
-            if (currencies.length > 1)
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final code in currencies)
-                    ChoiceChip(
-                      label: Text(code),
-                      selected: currency == code,
-                      onSelected: (_) =>
-                          setState(() => _analyticsCurrency = code),
-                    ),
-                ],
+            const SizedBox(height: 14),
+            // Filters: one card, each row labelled.
+            Container(
+              padding: const EdgeInsets.all(AppSpace.md),
+              decoration: BoxDecoration(
+                color: AppColors.white,
+                borderRadius: AppDecorations.roundedMedium,
+                border: Border.all(color: AppColors.borderLight),
               ),
-            const SizedBox(height: 12),
-            SummaryCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'صافي حركة الفترة',
-                    style: AppTypography.bodyMedium(
-                      color: AppColors.textWhiteSecondary,
-                    ),
+                  Text('الفترة', style: AppTypography.caption()),
+                  const SizedBox(height: 6),
+                  SegmentedPills<int>(
+                    options: const [(7, 'أسبوع'), (30, 'شهر'), (365, 'سنة')],
+                    selected: _analyticsDays,
+                    onSelected: (d) => setState(() => _analyticsDays = d),
                   ),
-                  Text(
-                    amount(report.net),
-                    style: AppTypography.financialAmount(
-                      color: AppColors.white,
+                  if (currencies.length > 1) ...[
+                    const SizedBox(height: 12),
+                    Text('العملة', style: AppTypography.caption()),
+                    const SizedBox(height: 6),
+                    SegmentedPills<String>(
+                      options: [
+                        for (final code in currencies)
+                          (code, CurrencyCatalog.forCode(code).name),
+                      ],
+                      selected: currency,
+                      onSelected: (code) =>
+                          setState(() => _analyticsCurrency = code),
                     ),
-                  ),
-                  Text(
-                    '${report.count} قيدًا • المدين ناقص الدائن، بما فيه قيود العكس',
-                    style: AppTypography.bodySmall(
-                      color: AppColors.textWhiteSecondary,
-                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.date_range_outlined,
+                        size: 16,
+                        color: AppColors.textMuted,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${date.format(report.start)} – ${date.format(now)}',
+                        style: AppTypography.caption(),
+                      ),
+                    ],
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 14),
+            BalanceHeroCarousel(
+              key: ValueKey('report-$currency-$_analyticsDays'),
+              inset: false,
+              title: 'صافي حركة الفترة',
+              icon: Icons.insights_outlined,
+              pages: [
+                BalanceHeroPage(
+                  currencyCode: currency,
+                  label: 'المدين ناقص الدائن، بما فيه قيود العكس',
+                  amount: Money.fromMinorUnits(report.net).toDouble(),
+                  stats: [
+                    ('القيود', '${report.count}'),
+                    (
+                      'التحصيل',
+                      ratio == null
+                          ? '—'
+                          : '${NumberFormat('0.#', 'ar').format(ratio)}%',
+                    ),
+                  ],
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             ReportMetrics([
@@ -1954,18 +1665,26 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               style: AppTypography.caption(),
             ),
             const SizedBox(height: 14),
-            _analyticsCard(
+            AnalyticsCard(
               title: 'حركة المدين والدائن',
-              subtitle: 'المبالغ بالعملة $currency • تشمل التسويات والعكس',
-              child: MovementChart(
-                labels: ('مدين', 'دائن'),
+              subtitle:
+                  'بعملة ${CurrencyCatalog.forCode(currency).name} • تشمل التسويات والعكس',
+              child: MovementColumnsChart(
+                key: ValueKey('chart-$currency-$_analyticsDays'),
                 format: (v) => formatter.format(v / Money.factor),
                 rows: [
                   for (final b in report.buckets)
                     (
                       _analyticsDays == 7
-                          ? DateFormat('EEE d/M', 'ar').format(b.start)
+                          ? DateFormat('EEEE d/M', 'ar').format(b.start)
+                          : _analyticsDays == 365
+                          ? DateFormat('MMMM yyyy', 'ar').format(b.start)
                           : '${date.format(b.start)} – ${date.format(b.end.subtract(const Duration(microseconds: 1)))}',
+                      _analyticsDays == 7
+                          ? DateFormat('EEE', 'ar').format(b.start)
+                          : _analyticsDays == 365
+                          ? DateFormat('MMM', 'ar').format(b.start)
+                          : DateFormat('d/M').format(b.start),
                       b.debit,
                       b.credit,
                     ),
@@ -1973,123 +1692,70 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            _analyticsCard(
+            AnalyticsCard(
               title: 'أعلى العملاء مديونية',
               subtitle: 'الرصيد الحالي مستقل عن نطاق الفترة',
-              child: topDebtors.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 18),
-                      child: Center(
-                        child: Text('لا توجد أرصدة مدينة بهذه العملة'),
+              child: TopDebtorsList(
+                items: [
+                  for (final item in topDebtors)
+                    (
+                      item.key.localDisplayName,
+                      '\u2066${formatter.format(item.value)}\u2069 $symbol',
+                      item.value,
+                      () => Navigator.pushNamed(
+                        context,
+                        AppRoutes.customerLedger,
+                        arguments: item.key,
                       ),
-                    )
-                  : Column(
-                      children: topDebtors.take(5).map((item) {
-                        final maxDebt = topDebtors.first.value;
-                        return InkWell(
-                          onTap: () => Navigator.pushNamed(
-                            context,
-                            AppRoutes.customerLedger,
-                            arguments: item.key,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Column(
-                              children: [
-                                Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Wrap(
-                                    spacing: 12,
-                                    runSpacing: 4,
-                                    children: [
-                                      Text(
-                                        item.key.localDisplayName,
-                                        style: AppTypography.titleSmall(),
-                                      ),
-                                      Text(
-                                        '${formatter.format(item.value)} $symbol',
-                                        style: AppTypography.titleSmall(
-                                          color: AppColors.debtRed,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 5),
-                                LinearProgressIndicator(
-                                  value: maxDebt == 0
-                                      ? 0
-                                      : item.value / maxDebt,
-                                  minHeight: 5,
-                                  color: AppColors.debtRed,
-                                  backgroundColor: AppColors.debtRed.withValues(
-                                    alpha: 0.08,
-                                  ),
-                                  borderRadius: BorderRadius.circular(
-                                    AppDecorations.radiusTiny,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
                     ),
+                ],
+              ),
             ),
-            const SizedBox(height: 12),
-            AccountOption(
-              icon: Icons.account_balance_outlined,
-              title: 'المحاسبة المتقدمة وميزان المراجعة',
-              subtitle: 'ميزان المراجعة، القيود اليومية، القيد اليدوي وإقفال الفترات',
-              onTap: () =>
-                  Navigator.pushNamed(context, AppRoutes.advancedAccounting),
-            ),
+            if (_keepsBooks) const SizedBox(height: 12),
+            if (_keepsBooks)
+              AccountOption(
+                icon: Icons.account_balance_outlined,
+                title: 'المحاسبة المتقدمة وميزان المراجعة',
+                subtitle:
+                    'ميزان المراجعة، القيود اليومية، القيد اليدوي وإقفال الفترات',
+                onTap: () =>
+                    Navigator.pushNamed(context, AppRoutes.advancedAccounting),
+              ),
           ],
         ),
       ),
     );
   }
 
-  Widget _analyticsCard({
-    required String title,
-    required String subtitle,
-    required Widget child,
-  }) => Container(
-    padding: const EdgeInsets.all(AppSpace.lg),
-    decoration: BoxDecoration(
-      color: AppColors.white,
-      borderRadius: AppDecorations.roundedMedium,
-      border: Border.all(color: AppColors.borderLight),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: AppColors.textPrimary,
-            fontWeight: FontWeight.w500,
-            fontSize: AppTypeSize.label,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          subtitle,
-          style: const TextStyle(
-            color: AppColors.textMuted,
-            fontSize: AppTypeSize.caption,
-          ),
-        ),
-        const SizedBox(height: 14),
-        child,
-      ],
-    ),
-  );
+  /// The signed-in member's role in this store, as the server grants it.
+  String? get _role {
+    final role = ref.watch(authControllerProvider).businessRole;
+    return role ??
+        (ref.watch(merchantControllerProvider).isBusinessOwner
+            ? 'owner'
+            : null);
+  }
+
+  /// Store details, currencies and customer requests: owner or admin.
+  bool get _managesStore => const {'owner', 'admin'}.contains(_role);
+
+  /// Advanced accounting and the trial balance: also the accountant.
+  bool get _keepsBooks =>
+      const {'owner', 'admin', 'accountant'}.contains(_role);
+
+  static const _roleLabels = {
+    'owner': 'المالك',
+    'admin': 'مدير',
+    'accountant': 'محاسب',
+    'cashier': 'أمين صندوق',
+    'collector': 'محصّل',
+    'viewer': 'مشاهد',
+  };
 
   Widget _buildProfileTab() {
     final state = ref.watch(merchantControllerProvider);
     final auth = ref.watch(authControllerProvider);
-    final isOwner = state.isBusinessOwner;
+    final manages = _managesStore;
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
@@ -2098,8 +1764,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           const SizedBox(height: 12),
           AccountIdentity(
             title: state.businessName.isEmpty ? 'متجري' : state.businessName,
-            role:
-                '${auth.displayName ?? 'التاجر'} • ${isOwner ? 'المالك' : 'عضو فريق'}',
+            // Skip the person's name when it just repeats the store name.
+            role: [
+              if ((auth.displayName ?? '').trim().isNotEmpty &&
+                  auth.displayName!.trim() != state.businessName.trim())
+                auth.displayName!.trim(),
+              _roleLabels[_role] ?? 'عضو فريق',
+            ].join(' • '),
             phone: auth.phoneNumber,
             avatar: BusinessLogoAvatar(
               name: state.businessName,
@@ -2112,7 +1783,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           _profileSettingsGroup(
             title: 'إدارة المتجر',
             children: [
-              if (isOwner)
+              if (manages)
                 _profileSettingsTile(
                   icon: Icons.store_mall_directory_outlined,
                   title: 'بيانات المتجر',
@@ -2122,7 +1793,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                     AppRoutes.businessProfileEdit,
                   ),
                 ),
-              if (isOwner)
+              if (manages)
                 _profileSettingsTile(
                   icon: Icons.currency_exchange_rounded,
                   title: 'العملات',
@@ -2132,12 +1803,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.currencySettings),
                 ),
-              _profileSettingsTile(
-                icon: Icons.forum_outlined,
-                title: 'طلبات العملاء والمراسلة',
-                subtitle: 'استعراض طلبات العملاء والرد عليها',
-                onTap: _openShopRequestsInbox,
-              ),
+              if (manages)
+                _profileSettingsTile(
+                  icon: Icons.forum_outlined,
+                  title: 'طلبات العملاء والمراسلة',
+                  subtitle: 'استعراض طلبات العملاء والرد عليها',
+                  onTap: _openShopRequestsInbox,
+                ),
               _profileSettingsTile(
                 icon: Icons.schedule_send_outlined,
                 title: 'التذكير التلقائي والمواعيد',
@@ -2145,20 +1817,24 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 onTap: () =>
                     Navigator.pushNamed(context, AppRoutes.automationSettings),
               ),
-              _profileSettingsTile(
-                icon: Icons.account_balance_outlined,
-                title: 'المحاسبة المتقدمة وميزان المراجعة',
-                subtitle: 'دليل الحسابات، القيود اليومية، وإقفال الفترات',
-                onTap: () =>
-                    Navigator.pushNamed(context, AppRoutes.advancedAccounting),
-              ),
+              if (_keepsBooks)
+                _profileSettingsTile(
+                  icon: Icons.account_balance_outlined,
+                  title: 'المحاسبة المتقدمة وميزان المراجعة',
+                  subtitle: 'دليل الحسابات، القيود اليومية، وإقفال الفترات',
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    AppRoutes.advancedAccounting,
+                  ),
+                ),
               _profileSettingsTile(
                 icon: Icons.notifications_active_outlined,
                 title: 'الإشعارات والتنبيهات',
                 subtitle: 'اختيار التنبيهات التي تصلك',
                 onTap: () => Navigator.of(context).push(
                   AppRoutes.accountPage(
-                    builder: (_) => const NotificationSettingsScreen(),
+                    builder: (_) =>
+                        const NotificationSettingsScreen(workspace: 'merchant'),
                   ),
                 ),
               ),
@@ -2170,10 +1846,17 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             children: [
               _profileSettingsTile(
                 icon: Icons.badge_outlined,
+                leading: UserAvatarWidget(
+                  userId: auth.userId,
+                  avatarPath: auth.avatarPath,
+                  radius: 16,
+                ),
                 title: 'الملف الشخصي والصورة',
                 subtitle: 'تعديل اسمك الشخصي والمدينة والصورة الرمزية',
-                onTap: () =>
-                    PersonalProfileSheet.open(context, customerWorkspace: false),
+                onTap: () => PersonalProfileSheet.open(
+                  context,
+                  customerWorkspace: false,
+                ),
               ),
               _profileSettingsTile(
                 icon: Icons.phonelink_lock_outlined,
@@ -2187,7 +1870,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 title: 'تغيير كلمة المرور',
                 subtitle: 'تحديث بيانات الدخول للحساب',
                 onTap: () =>
-                    Navigator.pushNamed(context, AppRoutes.resetPassword),
+                    Navigator.pushNamed(context, AppRoutes.changePassword),
               ),
               _profileSettingsTile(
                 icon: Icons.swap_horiz_rounded,
@@ -2210,7 +1893,8 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               _profileSettingsTile(
                 icon: Icons.confirmation_number_outlined,
                 title: 'طلبات الدعم وتصدير البيانات',
-                subtitle: 'إرسال تذكرة دعم أو طلب تصدير بياناتك ومتابعة الرد',
+                subtitle:
+                    'إرسال تذكرة دعم ومتابعة الرد، وتنزيل نسخة من بياناتك فورًا',
                 onTap: () => AccountServicesScreen.open(context),
               ),
               _profileSettingsTile(
@@ -2288,195 +1972,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     required String subtitle,
     required VoidCallback onTap,
     bool destructive = false,
+    Widget? leading,
   }) => AccountOption(
     icon: icon,
     title: title,
     subtitle: subtitle,
     onTap: onTap,
     destructive: destructive,
+    leading: leading,
   );
-}
-
-/// ورقة اختيار العميل التفاعلية عند تسجيل دين أو سداد
-class _CustomerPickerSheet extends StatefulWidget {
-  final String businessId;
-  final String actionTitle;
-  final ValueChanged<BusinessCustomerModel> onSelected;
-
-  const _CustomerPickerSheet({
-    required this.businessId,
-    required this.actionTitle,
-    required this.onSelected,
-  });
-
-  @override
-  State<_CustomerPickerSheet> createState() => _CustomerPickerSheetState();
-}
-
-class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
-  String _filter = '';
-  List<BusinessCustomerModel> _customers = [];
-  bool _more = false, _loading = false;
-  String? _error;
-  Timer? _debounce;
-  int _generation = 0;
-  @override
-  void initState() {
-    super.initState();
-    _load(reset: true);
-  }
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _load({bool reset = false}) async {
-    if (_loading && !reset) return;
-    final generation = reset ? ++_generation : _generation;
-    setState(() {
-      _loading = true;
-      _error = null;
-      if (reset) _customers = [];
-    });
-    try {
-      final page = await MerchantRepository().getCustomers(
-        widget.businessId,
-        searchQuery: _filter,
-        limit: 51,
-        offset: reset ? 0 : _customers.length,
-      );
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _customers = reset
-            ? page.take(50).toList()
-            : [..._customers, ...page.take(50)];
-        _more = page.length > 50;
-        _loading = false;
-      });
-    } catch (e) {
-      if (mounted && generation == _generation) {
-        setState(() {
-          _loading = false;
-          _error = 'تعذر تحميل العملاء. اضغط لإعادة المحاولة';
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final filtered = _customers;
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        title: const Text('اختيار العميل'),
-        backgroundColor: AppColors.backgroundLight,
-        foregroundColor: AppColors.textPrimary,
-        elevation: 0,
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.actionTitle,
-                    style: AppTypography.titleMedium(
-                      color: AppColors.textPrimary,
-                    ).copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-            child: TextField(
-              onChanged: (val) {
-                _filter = val;
-                _debounce?.cancel();
-                _debounce = Timer(
-                  const Duration(milliseconds: 300),
-                  () => _load(reset: true),
-                );
-              },
-              decoration: InputDecoration(
-                hintText: 'ابحث باسم العميل...',
-                prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                filled: true,
-                fillColor: AppColors.backgroundLight,
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(
-                    AppDecorations.radiusControl,
-                  ),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              itemCount:
-                  filtered.length +
-                  (_more || _loading || _error != null ? 1 : 0),
-              separatorBuilder: (_, _) => const Divider(height: 1, indent: 60),
-              itemBuilder: (ctx, idx) {
-                if (idx == filtered.length) {
-                  return _loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : TextButton(
-                          onPressed: () => _load(),
-                          child: Text(_error ?? 'تحميل المزيد'),
-                        );
-                }
-                final customer = filtered[idx];
-                return ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: AppColors.primaryContainer,
-                    child: Text(
-                      customer.localDisplayName.isNotEmpty
-                          ? customer.localDisplayName[0]
-                          : 'ع',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ),
-                  title: Text(
-                    customer.localDisplayName,
-                    style: const TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                  subtitle: Text(
-                    customer.phone ?? 'بدون رقم',
-                    style: const TextStyle(
-                      fontSize: AppTypeSize.caption,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                  trailing: const Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 14,
-                    color: AppColors.textMuted,
-                  ),
-                  onTap: () => widget.onSelected(customer),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

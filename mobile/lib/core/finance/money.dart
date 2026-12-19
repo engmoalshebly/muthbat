@@ -8,7 +8,7 @@ class Money {
   const Money.fromMinorUnits(this.minorUnits);
 
   factory Money.fromText(String value) {
-    final normalized = value.trim().replaceAll(',', '');
+    final normalized = _asciiDigits(value.trim()).replaceAll(',', '');
     if (!RegExp(r'^-?\d+(\.\d{1,4})?$').hasMatch(normalized)) {
       throw const FormatException('Invalid monetary amount');
     }
@@ -20,6 +20,26 @@ class Money {
         int.parse(parts[0]) * factor +
         (fraction.isEmpty ? 0 : int.parse(fraction));
     return Money.fromMinorUnits(negative ? -minor : minor);
+  }
+
+  /// Arabic keyboards type Arabic-Indic (٠-٩) or Persian (۰-۹) digits and
+  /// the Arabic decimal separator; read them as the ASCII equivalents.
+  static String _asciiDigits(String value) {
+    final out = StringBuffer();
+    for (final rune in value.runes) {
+      if (rune >= 0x0660 && rune <= 0x0669) {
+        out.writeCharCode(0x30 + rune - 0x0660);
+      } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+        out.writeCharCode(0x30 + rune - 0x06F0);
+      } else if (rune == 0x066B) {
+        out.write('.');
+      } else if (rune == 0x066C) {
+        out.write(',');
+      } else {
+        out.writeCharCode(rune);
+      }
+    }
+    return out.toString();
   }
 
   factory Money.fromNum(num value) => Money.fromText(value.toString());

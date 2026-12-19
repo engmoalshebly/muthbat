@@ -1,0 +1,24 @@
+{
+  "name": "muthbat-website",
+  "type": "module",
+  "private": true,
+  "description": "الموقع التعريفي لتطبيق مُثبَت",
+  "scripts": {
+    "sync-legacy": "node scripts/sync-legacy.mjs",
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.7.8",
+    "@lucide/astro": "^1.94.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.5.2",
+    "tailwindcss": "^4.3.5",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0"
+  }
+}

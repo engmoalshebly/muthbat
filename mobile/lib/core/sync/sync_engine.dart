@@ -88,6 +88,7 @@ SyncErrorClassification classifySyncError(Object error) {
       '22023', // validation
       '55000', // state
       '23505', // unique_violation
+      '23514', // check_violation (e.g. disabling a currency that has entries)
       '400', '401', '403', '404', '409', '422',
     };
     if (permanentCodes.contains(code)) {
@@ -98,7 +99,7 @@ SyncErrorClassification classifySyncError(Object error) {
       );
     }
     // 23503 foreign_key_violation: اعتمادية (عميل/قيد) لم تُزامن بعد — مؤقت
-    if (code == '23503') {
+    if (code == '23503' || _isTemporaryServerCode(code)) {
       return SyncErrorClassification(
         SyncErrorClass.transient,
         message,
@@ -119,7 +120,7 @@ SyncErrorClassification classifySyncError(Object error) {
     final status = error.status;
     final message = error.toString();
     {
-      if (status == 429 || status >= 500) {
+      if (status == 408 || status == 429 || status >= 500) {
         return SyncErrorClassification(
           SyncErrorClass.transient,
           message,
@@ -166,6 +167,26 @@ SyncErrorClassification classifySyncError(Object error) {
   return SyncErrorClassification(SyncErrorClass.unknown, text);
 }
 
+/// Errors that say the server is briefly unavailable, not that it refused the
+/// command, so the command is retried with backoff instead of being sent to
+/// review after a few attempts.
+///
+/// - HTTP statuses: a gateway or proxy answered without a PostgREST error
+///   body (timeouts, rate limits, 5xx, Cloudflare 520-524).
+/// - PGRST000-003: PostgREST could not reach the database or timed out.
+/// - Postgres classes 08 (connection) and 53 (insufficient resources),
+///   serialization failure, deadlock, statement timeout and shutdown.
+bool _isTemporaryServerCode(String code) {
+  const exact = {
+    '408', '429', '500', '502', '503', '504', //
+    '520', '521', '522', '523', '524',
+    'PGRST000', 'PGRST001', 'PGRST002', 'PGRST003',
+    '40001', '40P01', '57014', '57P01', '57P02', '57P03',
+  };
+  return exact.contains(code) ||
+      (code.length == 5 && (code.startsWith('08') || code.startsWith('53')));
+}
+
 /// رسائل الحراسة المالية/التخويلية في الباكند = فشل دائم لا تفيد معه إعادة الإرسال.
 bool _isPermanentGuardMessage(String message) {
   const patterns = [
@@ -192,16 +213,40 @@ class SyncEngine with WidgetsBindingObserver {
   SyncEngine._()
     : _injectedClient = null,
       _isOnline = null,
-      _now = DateTime.now;
+      _now = DateTime.now,
+      _commandTimeoutOverride = null;
 
   @visibleForTesting
   SyncEngine.forTesting({
     required SupabaseClient client,
     required Future<bool> Function() isOnline,
     DateTime Function()? now,
+    Duration? commandTimeout,
   }) : _injectedClient = client,
        _isOnline = isOnline,
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _commandTimeoutOverride = commandTimeout;
+
+  /// How long one queued command may take before it counts as a temporary
+  /// failure. Without a limit, a request stuck on a weak network holds up
+  /// every other command. Giving up is safe: each command carries its request
+  /// id, so the server returns the same result if it already applied it.
+  static const Duration kCommandTimeout = Duration(seconds: 45);
+
+  /// Commands that send a file or build a document get longer.
+  static const Duration kLongCommandTimeout = Duration(minutes: 3);
+
+  final Duration? _commandTimeoutOverride;
+
+  Duration _timeoutFor(String commandType) =>
+      _commandTimeoutOverride ??
+      (const {
+            'upload_attachment',
+            'upload_business_logo',
+            'generate_statement',
+          }.contains(commandType)
+          ? kLongCommandTimeout
+          : kCommandTimeout);
 
   final SupabaseClient? _injectedClient;
   final Future<bool> Function()? _isOnline;
@@ -229,6 +274,8 @@ class SyncEngine with WidgetsBindingObserver {
     _syncRequested = false;
     await _drained?.future;
     _latestProgress = null;
+    // The next account must not inherit this account's pull schedule.
+    _lastPullAttemptAt = null;
   }
 
   void resume() {
@@ -236,6 +283,30 @@ class SyncEngine with WidgetsBindingObserver {
   }
 
   DateTime? _lastSyncAt;
+
+  /// How often the periodic timer looks for queued work to send. Checking is
+  /// a local query; nothing goes over the network unless a command is due.
+  static const Duration kPeriodicTick = Duration(seconds: 30);
+
+  /// How often the periodic timer downloads account updates. Opening the
+  /// app, the network coming back, saving, and tapping sync still download
+  /// at once; only the background refresh while the app sits open waits.
+  static const Duration kPeriodicPullInterval = Duration(minutes: 3);
+
+  /// The currency catalog rarely changes, so it is refreshed this often.
+  static const Duration kCurrencyCatalogRefresh = Duration(hours: 6);
+  static const String _currencyCatalogPulledAtKey =
+      'currency_catalog_pulled_at';
+
+  /// Dispute ids per conversation request, kept short enough for the URL.
+  static const int _disputeMessageBatch = 50;
+
+  /// When the last download was started, successful or not, so a failing
+  /// server is not asked again on every periodic tick.
+  DateTime? _lastPullAttemptAt;
+
+  /// Periodic work runs only while the app is on screen.
+  bool _inForeground = true;
 
   /// بدء الاستماع لشبكة الإنترنت والمزامنة الدورية
   void init() {
@@ -252,11 +323,22 @@ class SyncEngine with WidgetsBindingObserver {
       }
     });
 
-    // مزامنة دورية كل 30 ثانية — تلتقط فقط العناصر المستحقة
+    // كل 30 ثانية: إرسال ما استحق من الطابور فقط؛ السحب الكامل كل 3 دقائق
     // (عناصر backoff/dead_letter لا تُرسل في كل جولة)
-    _periodicTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      triggerSync();
+    _periodicTimer = Timer.periodic(kPeriodicTick, (_) {
+      unawaited(runPeriodicTick());
     });
+  }
+
+  /// One periodic tick: sends due commands, and downloads updates only when
+  /// the last download is older than [kPeriodicPullInterval].
+  @visibleForTesting
+  Future<bool> runPeriodicTick() async {
+    if (!_inForeground) return false;
+    final last = _lastPullAttemptAt;
+    final pullDue =
+        last == null || _now().difference(last) >= kPeriodicPullInterval;
+    return triggerSync(pull: pullDue);
   }
 
   void dispose() {
@@ -270,6 +352,9 @@ class SyncEngine with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _inForeground =
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
     if (state == AppLifecycleState.resumed) triggerSync();
   }
 
@@ -314,11 +399,16 @@ class SyncEngine with WidgetsBindingObserver {
   }
 
   /// Returns true only after all required data pulls and pending work succeed.
-  Future<bool> triggerSync() async {
+  ///
+  /// With [pull] false only due queued commands are sent, and nothing at all
+  /// happens when none is due. Updates are still downloaded afterwards if a
+  /// command reached the server, so the cached balances follow it.
+  Future<bool> triggerSync({bool pull = true}) async {
     if (_paused) return false;
     if (_isProcessing) {
       // A save during a pull must not wait for the next periodic timer.
-      _syncRequested = true;
+      // A send-only tick has nothing to add to the sync already running.
+      if (pull) _syncRequested = true;
       return false;
     }
     if (_client.auth.currentSession == null) {
@@ -333,6 +423,12 @@ class SyncEngine with WidgetsBindingObserver {
     _drained = Completer<void>();
 
     try {
+      if (!pull &&
+          (await AppDatabase.instance.getDueMutations(
+            DateTime.now(),
+          )).isEmpty) {
+        return false;
+      }
       final isOnline = _isOnline != null
           ? await _isOnline()
           : (await Connectivity().checkConnectivity()).any(
@@ -360,7 +456,7 @@ class SyncEngine with WidgetsBindingObserver {
         current: AppDatabase.instance.accountId,
       );
 
-      await _recoverDeploymentFailures(syncAccountId);
+      if (pull) await _recoverDeploymentFailures(syncAccountId);
       final pendingCount = await AppDatabase.instance
           .getPendingMutationsCount();
       if (pendingCount > 0) {
@@ -373,17 +469,21 @@ class SyncEngine with WidgetsBindingObserver {
       }
 
       // 1. معالجة العمليات غير المرسلة في الطابور (Push Queue)
-      await _processPendingMutations(syncAccountId);
+      final sent = await _processPendingMutations(syncAccountId);
       if (_paused) return false;
 
       // 2. سحب البيانات المحدثة من السحابة (Pull Updates)
-      requireCloudSession(_client, syncAccountId);
-      assertSyncAccount(
-        expected: syncAccountId,
-        current: AppDatabase.instance.accountId,
-      );
-      await _pullRemoteUpdates(syncAccountId);
-      if (_paused) return false;
+      final pulled = pull || sent > 0;
+      if (pulled) {
+        requireCloudSession(_client, syncAccountId);
+        assertSyncAccount(
+          expected: syncAccountId,
+          current: AppDatabase.instance.accountId,
+        );
+        _lastPullAttemptAt = _now();
+        await _pullRemoteUpdates(syncAccountId);
+        if (_paused) return false;
+      }
 
       final remaining = await AppDatabase.instance.getPendingMutationsCount();
       final deadLetter = await AppDatabase.instance.getDeadLetterCount();
@@ -393,7 +493,7 @@ class SyncEngine with WidgetsBindingObserver {
         current: AppDatabase.instance.accountId,
       );
       if (remaining == 0 && deadLetter == 0) {
-        _lastSyncAt = _now();
+        if (pulled) _lastSyncAt = _now();
         await _notify(
           SyncState.synced,
           'تمت المزامنة بنجاح وكل البيانات موثقة',
@@ -462,9 +562,13 @@ class SyncEngine with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _processPendingMutations(String syncAccountId) async {
+  /// Sends due commands in order; returns how many the server accepted.
+  Future<int> _processPendingMutations(String syncAccountId) async {
     final client = _client;
-    if (!canUseCloudSession(client.auth.currentSession, syncAccountId)) return;
+    if (!canUseCloudSession(client.auth.currentSession, syncAccountId)) {
+      return 0;
+    }
+    var sent = 0;
 
     final db = AppDatabase.instance;
 
@@ -474,7 +578,7 @@ class SyncEngine with WidgetsBindingObserver {
     final mutations = await db.getDueMutations(DateTime.now());
 
     for (final snapshot in mutations) {
-      if (_paused) return;
+      if (_paused) return sent;
       // Earlier commands may have rewritten this command's payload or blocked
       // it. Never dispatch a stale in-memory snapshot of the queue.
       final mutation = await db.getMutationByClientRequestId(
@@ -515,6 +619,23 @@ class SyncEngine with WidgetsBindingObserver {
       // يعني أن الاعتمادية لم تُزامن بعد — يُؤجَّل الإرسال لهذه الجولة
       if (await _hasUnresolvedLocalIds(payload)) continue;
 
+      // One customer's entries are sent in the order they were recorded; a
+      // later entry waits while an earlier one is still retrying.
+      if (isFinancialSyncCommand(commandType) &&
+          await db.hasEarlierUnsentEntryForCustomer(
+            clientRequestId,
+            (mutation['id'] as num).toInt(),
+          )) {
+        continue;
+      }
+
+      if (isFinancialSyncCommand(commandType) &&
+          await db.hasEarlierUnsentCurrencyChange(
+            (mutation['id'] as num).toInt(),
+          )) {
+        continue;
+      }
+
       // The merchant may have cancelled this command since it was read.
       if (!await db.markMutationSyncing(clientRequestId)) continue;
 
@@ -544,13 +665,14 @@ class SyncEngine with WidgetsBindingObserver {
           client,
           commandType,
           payload,
-        );
+        ).timeout(_timeoutFor(commandType));
         requireCloudSession(_client, syncAccountId);
         assertSyncAccount(
           expected: syncAccountId,
           current: AppDatabase.instance.accountId,
         );
         await _reconcileSuccess(mutation, serverEntityId);
+        sent++;
       } catch (error) {
         if (error is SyncAccountChanged || error is AuthException) rethrow;
         final classification = classifySyncError(error);
@@ -592,6 +714,7 @@ class SyncEngine with WidgetsBindingObserver {
         }
       }
     }
+    return sent;
   }
 
   /// Backoff أسّي: 2^(attempt-1) دقيقة بحد أقصى 30 دقيقة مع jitter ±20%
@@ -679,13 +802,19 @@ class SyncEngine with WidgetsBindingObserver {
         }
         return result as String?;
       case 'upload_business_logo':
-        return uploadBusinessLogo(
+        final businessId = payload['businessId'] as String;
+        final logo = await uploadBusinessLogo(
           client,
-          businessId: payload['businessId'] as String,
+          businessId: businessId,
           requestId: payload['requestId'] as String,
           bytes: base64Decode(payload['bytes'] as String),
           extension: payload['extension'] as String? ?? 'jpg',
         );
+        // The bucket is public: a replaced logo must not stay reachable.
+        unawaited(
+          removeReplacedLogos(client, businessId: businessId, keep: logo),
+        );
+        return logo;
 
       case 'create_ledger_entry':
         // المرفقات تسلك مسار upload_sessions بعد المزامنة (قرار 19) —
@@ -953,7 +1082,7 @@ class SyncEngine with WidgetsBindingObserver {
     if (user == null) throw StateError('انتهت الجلسة أثناء جلب البيانات.');
 
     try {
-      try {
+      if (await _currencyCatalogDue()) {
         final currencyRows = await collectAllPages<Map<String, dynamic>>(
           fetchPage: (from, to) async => await client
               .from('currencies')
@@ -966,9 +1095,14 @@ class SyncEngine with WidgetsBindingObserver {
         await AppDatabase.instance.upsertCurrencies(
           currencyRows.map((row) => Map<String, dynamic>.from(row)).toList(),
         );
-      } catch (e) {
-        debugPrint('[SyncEngine] Currency catalog pull failed: $e');
-        rethrow;
+        assertSyncAccount(
+          expected: syncAccountId,
+          current: AppDatabase.instance.accountId,
+        );
+        await AppDatabase.instance.setSyncStateValue(
+          _currencyCatalogPulledAtKey,
+          _now().toUtc().toIso8601String(),
+        );
       }
 
       // 1. سحب بيانات المحلات التي ينتمي إليها المستخدم
@@ -1009,6 +1143,10 @@ class SyncEngine with WidgetsBindingObserver {
           ),
           'country_code': b['country_code'] ?? 'YE',
           'city': b['city'],
+          // Written whole (replace): a column left out here is wiped locally
+          // and the next profile save would push that blank to the server.
+          'address': b['address'],
+          'timezone': b['timezone'] ?? 'Asia/Aden',
           'contact_phone': b['contact_phone_display'],
           'logo_path': b['logo_path'],
           'is_active': 1,
@@ -1033,6 +1171,37 @@ class SyncEngine with WidgetsBindingObserver {
       debugPrint('[SyncEngine] Pull update error: $e');
       rethrow;
     }
+  }
+
+  /// Whether the server can leave unchanged customers and balances out of a
+  /// snapshot. Turned off for the rest of the session the first time the
+  /// server turns out not to support it.
+  bool _serverSendsChangesOnly = true;
+
+  /// Changes-only snapshots trust the cached customers and balances, so a
+  /// complete set is still requested this often to correct any drift.
+  static const Duration kFullSnapshotRefresh = Duration(hours: 24);
+
+  String _fullSnapshotKey(String businessId) => 'snapshot_full_at:$businessId';
+
+  bool _isRecent(String? iso) {
+    final at = iso == null ? null : DateTime.tryParse(iso);
+    if (at == null) return false;
+    final age = _now().difference(at);
+    return !age.isNegative && age < kFullSnapshotRefresh;
+  }
+
+  /// True when this account has never downloaded the currency catalog or
+  /// last did so more than [kCurrencyCatalogRefresh] ago.
+  Future<bool> _currencyCatalogDue() async {
+    final raw = await AppDatabase.instance.getSyncStateValue(
+      _currencyCatalogPulledAtKey,
+    );
+    final last = raw == null ? null : DateTime.tryParse(raw);
+    if (last == null) return true;
+    final age = _now().difference(last);
+    // A clock moved backwards must not postpone the refresh indefinitely.
+    return age.isNegative || age >= kCurrencyCatalogRefresh;
   }
 
   /// Caches whether the business lets a payment exceed the balance, so the
@@ -1077,25 +1246,42 @@ class SyncEngine with WidgetsBindingObserver {
         .map((r) => r['client_request_id'] as String)
         .where((id) => RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(id))
         .toList();
-    final result = await client
-        .rpc(
-          'begin_merchant_sync_snapshot',
-          params: {
-            'p_business_id': businessId,
-            'p_cursor': await db.getLocalCheckpoint(businessId),
-            'p_pending_requests': requestIds,
-            'p_device_id': await _getOrCreateDeviceId(db),
-            'p_previous_snapshot_id': await db.getSyncStateValue(
-              'snapshot:$businessId',
-            ),
-          },
-        )
+    final params = <String, dynamic>{
+      'p_business_id': businessId,
+      'p_cursor': await db.getLocalCheckpoint(businessId),
+      'p_pending_requests': requestIds,
+      'p_device_id': await _getOrCreateDeviceId(db),
+      'p_previous_snapshot_id': await db.getSyncStateValue(
+        'snapshot:$businessId',
+      ),
+    };
+    final fullKey = _fullSnapshotKey(businessId);
+    final changesOnly =
+        _serverSendsChangesOnly &&
+        _isRecent(await db.getSyncStateValue(fullKey));
+    Future<dynamic> begin(Map<String, dynamic> params) => client
+        .rpc('begin_merchant_sync_snapshot', params: params)
         .timeout(const Duration(seconds: 15));
+    dynamic result;
+    try {
+      result = await begin({
+        ...params,
+        if (changesOnly) 'p_changes_only': true,
+      });
+    } on PostgrestException catch (error) {
+      // A server without the changes-only option does not know the extra
+      // parameter; it still serves the complete snapshot.
+      if (!changesOnly || error.code != 'PGRST202') rethrow;
+      _serverSendsChangesOnly = false;
+      result = await begin(params);
+    }
     if (result is! Map ||
         result['snapshot_id'] is! String ||
         result['item_count'] is! num) {
       throw StateError('Invalid snapshot');
     }
+    // Older servers always send every customer and balance and say nothing.
+    final complete = result['complete'] != false;
     final count = (result['item_count'] as num).toInt();
     final items = <Map<String, dynamic>>[];
     var after = 0;
@@ -1134,11 +1320,16 @@ class SyncEngine with WidgetsBindingObserver {
       businessId,
       items,
       snapshotId: result['snapshot_id'] as String,
+      complete: complete,
     );
+    if (complete) {
+      await db.setSyncStateValue(fullKey, _now().toUtc().toIso8601String());
+    }
     await _notify(
       SyncState.syncing,
       'تم تحديث بيانات الدفتر',
-      dataChanged: true,
+      // A changes-only snapshot with nothing in it changes nothing on screen.
+      dataChanged: count > 0,
     );
     unawaited(() async {
       try {
@@ -1209,8 +1400,19 @@ class SyncEngine with WidgetsBindingObserver {
       );
       Object? messageError;
       StackTrace? messageStack;
-      for (final row in rows) {
+      // Conversations are downloaded for many disputes per request rather
+      // than one request per dispute.
+      final disputeIds = rows.map((row) => row['id'] as String).toList();
+      for (
+        var offset = 0;
+        offset < disputeIds.length;
+        offset += _disputeMessageBatch
+      ) {
         if (_paused) return;
+        final batch = disputeIds.sublist(
+          offset,
+          min(offset + _disputeMessageBatch, disputeIds.length),
+        );
         try {
           final messages = await collectAllPages<Map<String, dynamic>>(
             fetchPage: (from, to) async => await client
@@ -1218,7 +1420,7 @@ class SyncEngine with WidgetsBindingObserver {
                 .select(
                   'id,dispute_id,sender_user_id,sender_workspace,message,created_at',
                 )
-                .eq('dispute_id', row['id'])
+                .inFilter('dispute_id', batch)
                 .order('id')
                 .range(from, to)
                 .timeout(const Duration(seconds: 15)),

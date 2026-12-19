@@ -1,0 +1,145 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PageHero from '../components/PageHero.astro';
+import FeatureSpecimen from '../components/FeatureSpecimen.astro';
+import {
+  ArrowLeft,
+  Ban,
+  Calculator,
+  DatabaseBackup,
+  Download,
+  FileText,
+  Fingerprint,
+  History,
+  Link2,
+  Lock,
+  Phone,
+  Scale,
+  ShieldCheck,
+  Store,
+  UserRound,
+  UserX,
+} from '@lucide/astro';
+
+const groups = [
+  {
+    id: 'ledger',
+    title: 'سجل مالي لا يُعدَّل',
+    intro: 'ما يُسجَّل يبقى. الخطأ لا يُمحى، بل يُصحَّح بقيد جديد يبقي الأصل ظاهرًا بتاريخه.',
+    items: [
+      { icon: Ban, title: 'لا حذف ولا تعديل', text: 'كل حركة تبقى في السجل كما سُجلت.' },
+      { icon: History, title: 'تصحيح موثق', text: 'الخطأ يُصحح بقيد مقابل، والأصل يبقى ظاهرًا مع تاريخه.' },
+      { icon: Scale, title: 'محاسبة مزدوجة', text: 'كل حركة تُسجل بقيد متوازن، والأرصدة تُطابق مع الدفتر العام.' },
+      { icon: Calculator, title: 'دقة المبالغ', text: 'المبالغ تُحفظ بدقة ثابتة، فلا تظهر فروق تقريب.' },
+    ],
+  },
+  {
+    id: 'protection',
+    title: 'حماية بياناتك',
+    intro: 'بياناتك مشفرة على هاتفك، والتطبيق مقفل برمز أو ببصمتك.',
+    items: [
+      { icon: Lock, title: 'تشفير الجهاز', text: 'قاعدة البيانات على هاتفك مشفرة، ولكل حساب قاعدة منفصلة.' },
+      { icon: Fingerprint, title: 'قفل التطبيق', text: 'رمز من 6 أرقام أو البصمة أو Face ID، مع قفل تلقائي بعد مغادرة التطبيق.' },
+      { icon: DatabaseBackup, title: 'نسخ احتياطي مشفر', text: 'النسخة محمية بكلمة مرور تختارها أنت.' },
+      { icon: Phone, title: 'حماية رقم الهاتف', text: 'الرقم محفوظ مشفرًا على الخادم، والتحقق منه برمز مؤقت عبر واتساب.' },
+    ],
+  },
+  {
+    id: 'permissions',
+    title: 'صلاحيات واضحة',
+    intro: 'كل طرف يرى ما يخصه فقط، ولا شيء غيره.',
+    items: [
+      { icon: Store, title: 'التاجر', text: 'يرى عملاء محله فقط.' },
+      { icon: UserRound, title: 'الزبون', text: 'يرى حساباته فقط، ولا يرى زبائن آخرين.' },
+      { icon: Link2, title: 'المرفقات', text: 'تُفتح بروابط مؤقتة لأصحاب الحق فقط.' },
+    ],
+  },
+  {
+    id: 'rights',
+    title: 'حقوقك',
+    intro: 'بياناتك ملكك: اطلب نسخة منها أو احذف حسابك متى شئت.',
+    items: [
+      { icon: Download, title: 'تصدير بياناتك', text: 'اطلب نسخة من بياناتك من داخل التطبيق.' },
+      { icon: UserX, title: 'حذف حسابك', text: 'من داخل التطبيق أو من صفحة الويب دون فتح التطبيق.' },
+      { icon: FileText, title: 'الشفافية', text: 'سياسة الخصوصية تشرح ما نجمعه ولماذا.' },
+    ],
+  },
+];
+---
+
+<BaseLayout
+  title="الأمان والخصوصية في مُثبَت"
+  description="سجل مالي لا يُعدَّل، وبيانات مشفرة، وقفل بالبصمة، وصلاحيات تمنع أي طرف من رؤية ما لا يخصه."
+>
+  <PageHero
+    eyebrow="الأمان والخصوصية"
+    title="الثقة أساس مُثبَت"
+    lead="نتعامل مع حساباتك كما تتعامل معها الأنظمة المالية: سجل لا يُعدَّل، وبيانات مشفرة، وصلاحيات تمنع أي طرف من رؤية ما لا يخصه."
+  />
+
+  {
+    groups.map(({ id, title, intro, items }, i) => (
+      <section
+        id={id}
+        class:list={['py-20 sm:py-24', i > 0 && 'border-t border-line']}
+        aria-labelledby={`${id}-title`}
+      >
+        <div class="container-page grid gap-x-16 gap-y-10 lg:grid-cols-2 lg:grid-rows-[auto_1fr]">
+          <header class="reveal lg:col-start-1">
+            <h2 id={`${id}-title`} class="section-title">
+              {title}
+            </h2>
+            <p class="section-lead">{intro}</p>
+          </header>
+          {id === 'rights' ? (
+            <div class="reveal lg:col-start-2 lg:row-span-2 lg:row-start-1">
+              <div class="rounded-panel bg-surface p-8 sm:p-10 lg:sticky lg:top-28">
+                <p class="text-lg font-bold">اقرأ التفاصيل أو قدّم طلبك مباشرة</p>
+                <p class="mt-2 text-muted">صفحة حذف الحساب تعمل دون فتح التطبيق.</p>
+                <div class="mt-6 flex flex-wrap gap-3">
+                  <a href="/privacy/" class="btn-primary">
+                    اقرأ سياسة الخصوصية
+                    <ArrowLeft size={18} aria-hidden="true" />
+                  </a>
+                  <a href="/account-deletion/" class="btn-secondary">
+                    حذف الحساب
+                  </a>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div class="reveal lg:col-start-2 lg:row-span-2 lg:row-start-1">
+              <div class="lg:sticky lg:top-28">
+                <FeatureSpecimen kind={id as any} />
+              </div>
+            </div>
+          )}
+          <ul class="border-t border-line lg:col-start-1">
+            {items.map(({ icon: Icon, title: itemTitle, text }) => (
+              <li class="reveal flex items-start gap-4 border-b border-line py-5">
+                <Icon size={22} class="mt-1 shrink-0 text-brand" aria-hidden="true" />
+                <div>
+                  <h3 class="text-lg">{itemTitle}</h3>
+                  <p class="mt-1 text-muted">{text}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+    ))
+  }
+
+  <section class="pb-20 sm:pb-28" aria-label="تنبيه">
+    <div class="container-page">
+      <div class="reveal flex flex-col gap-4 rounded-panel bg-brand-dark p-8 text-white sm:flex-row sm:items-center sm:p-10">
+        <span class="flex size-14 shrink-0 items-center justify-center rounded-card bg-white/10 text-white">
+          <ShieldCheck size={30} aria-hidden="true" />
+        </span>
+        <p class="text-lg font-medium sm:text-xl">
+          مُثبَت يوثق الحركات فقط. لا ينفذ تحويلات مالية، ولا يخصم من بطاقات، ولا يطلب بيانات بنكية.
+        </p>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

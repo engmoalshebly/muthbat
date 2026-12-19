@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -190,7 +191,9 @@ Future<void> openSupportSheet(BuildContext context) {
                   },
                 ),
               ],
-              if (daraiConfig != null)
+              // The chat signs in with the account; without one it would
+              // send the person to the sign-in page and lose their place.
+              if (daraiConfig != null && _hasActiveCloudUser())
                 AccountOption(
                   icon: Icons.forum_outlined,
                   title: 'دردشة الدعم المباشرة',
@@ -231,7 +234,7 @@ Future<void> openSupportSheet(BuildContext context) {
                       ClipboardData(text: values.supportEmail),
                     );
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
+                      TopNotice.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
                             'لا يوجد تطبيق بريد؛ تم نسخ بريد الدعم إلى الحافظة.',
@@ -252,7 +255,7 @@ Future<void> openSupportSheet(BuildContext context) {
                     ClipboardData(text: values.supportEmail),
                   );
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    TopNotice.of(context).showSnackBar(
                       const SnackBar(content: Text('تم نسخ بريد الدعم')),
                     );
                   }
@@ -282,9 +285,10 @@ class TermsConsentCheckbox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final disabled = onChanged == null;
-    final linkStyle = AppTypography.caption(
-      color: AppColors.primary,
-    ).copyWith(fontWeight: FontWeight.w700, decoration: TextDecoration.underline);
+    final linkStyle = AppTypography.caption(color: AppColors.primary).copyWith(
+      fontWeight: FontWeight.w700,
+      decoration: TextDecoration.underline,
+    );
     final labelStyle = AppTypography.caption(color: AppColors.textSecondary);
 
     return Column(
@@ -493,7 +497,7 @@ Future<void> _launchExternal(
 }) async {
   final opened = await _tryLaunchExternal(uri);
   if (!opened && context.mounted) {
-    ScaffoldMessenger.of(
+    TopNotice.of(
       context,
     ).showSnackBar(SnackBar(content: Text(fallbackMessage)));
   }

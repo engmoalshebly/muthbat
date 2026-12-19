@@ -59,7 +59,7 @@ void main() {
       );
       await tester.tap(find.byTooltip('تبديل الحساب'));
       await tester.pumpAndSettle();
-      expect(find.text('دفتر محلي • الحالي'), findsOneWidget);
+      expect(find.text('الحالي'), findsOneWidget);
       await tester.tap(find.text('دفتر البيت'));
       await tester.pumpAndSettle();
       expect(find.text('دفتر العمل'), findsNothing);

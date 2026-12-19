@@ -143,28 +143,70 @@ class NotificationRepository {
     'disputes_enabled',
     'reminders_enabled',
   ];
-  Future<Map<String, dynamic>> preferences(String owner) async {
+  static const workspaces = {'customer', 'merchant'};
+
+  /// The switches in effect for [workspace]: its own values where set, the
+  /// shared ones otherwise. Without a workspace, the shared switches.
+  static Map<String, dynamic> effectivePreferences(
+    Map<String, dynamic> document,
+    String? workspace,
+  ) {
+    final own = workspace == null ? null : document['by_workspace'];
+    final scoped = own is Map ? own[workspace] : null;
+    return {
+      for (final k in preferenceKeys)
+        k: scoped is Map && scoped[k] is bool
+            ? scoped[k]
+            : (document[k] as bool? ?? true),
+    };
+  }
+
+  Future<Map<String, dynamic>> preferences(
+    String owner, {
+    String? workspace,
+  }) async {
     final rows = await (await _db(
       owner,
     )).query('local_notification_preferences');
-    return rows.isEmpty
-        ? {for (final k in preferenceKeys) k: true}
+    final document = rows.isEmpty
+        ? <String, dynamic>{for (final k in preferenceKeys) k: true}
         : Map<String, dynamic>.from(
             jsonDecode(rows.single['document'] as String),
           );
+    return effectivePreferences(document, workspace);
   }
 
-  Future<void> savePreference(String owner, String key, bool value) async {
+  /// With a [workspace], only that workspace's switch changes; the customer
+  /// and merchant workspaces no longer change each other.
+  Future<void> savePreference(
+    String owner,
+    String key,
+    bool value, {
+    String? workspace,
+  }) async {
     if (!preferenceKeys.contains(key)) throw ArgumentError.value(key);
+    if (workspace != null && !workspaces.contains(workspace)) {
+      throw ArgumentError.value(workspace, 'workspace');
+    }
     final db = await _db(owner);
     await db.transaction((tx) async {
       final rows = await tx.query('local_notification_preferences');
       final prefs = rows.isEmpty
-          ? {for (final k in preferenceKeys) k: true}
+          ? <String, dynamic>{for (final k in preferenceKeys) k: true}
           : Map<String, dynamic>.from(
               jsonDecode(rows.single['document'] as String),
             );
-      prefs[key] = value;
+      if (workspace == null) {
+        prefs[key] = value;
+      } else {
+        final all = Map<String, dynamic>.from(
+          prefs['by_workspace'] as Map? ?? const {},
+        );
+        // Start from what was in effect so the other switches don't move.
+        final own = effectivePreferences(prefs, workspace)..[key] = value;
+        all[workspace] = own;
+        prefs['by_workspace'] = all;
+      }
       await tx.rawInsert(
         'INSERT OR REPLACE INTO local_notification_preferences '
         '(id,document,revision,dirty) VALUES(1,?,?,1)',
@@ -228,16 +270,30 @@ class NotificationRepository {
         ? 0
         : preferences.single['revision'] as int;
     if (preferences.isNotEmpty && preferences.single['dirty'] == 1) {
-      await client
-          .from('notification_preferences')
-          .upsert({
-            'user_id': owner,
-            ...Map<String, dynamic>.from(
-              jsonDecode(preferences.single['document'] as String),
-            ),
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
-          })
-          .timeout(const Duration(seconds: 12));
+      final document = Map<String, dynamic>.from(
+        jsonDecode(preferences.single['document'] as String),
+      );
+      final row = {
+        'user_id': owner,
+        for (final k in preferenceKeys) k: document[k] ?? true,
+        if (document['by_workspace'] is Map)
+          'by_workspace': document['by_workspace'],
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      try {
+        await client
+            .from('notification_preferences')
+            .upsert(row)
+            .timeout(const Duration(seconds: 12));
+      } on PostgrestException catch (e) {
+        // A server without per-workspace switches still takes the shared ones.
+        if (e.code != 'PGRST204' || !row.containsKey('by_workspace')) rethrow;
+        row.remove('by_workspace');
+        await client
+            .from('notification_preferences')
+            .upsert(row)
+            .timeout(const Duration(seconds: 12));
+      }
       check();
       await db.update(
         'local_notification_preferences',
@@ -265,7 +321,11 @@ class NotificationRepository {
             'INSERT OR REPLACE INTO local_notification_preferences '
             '(id,document,revision,dirty) VALUES(1,?,?,0)',
             [
-              jsonEncode({for (final k in preferenceKeys) k: cloud[k] ?? true}),
+              jsonEncode({
+                for (final k in preferenceKeys) k: cloud[k] ?? true,
+                if (cloud['by_workspace'] is Map)
+                  'by_workspace': cloud['by_workspace'],
+              }),
               revision,
             ],
           );

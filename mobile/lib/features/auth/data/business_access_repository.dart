@@ -206,6 +206,19 @@ class BusinessAccessRepository {
         cacheKey,
         jsonEncode({'user_id': userId, 'denied': true}),
       );
+      // The server confirmed this account no longer belongs to the store it
+      // last used as staff: drop that store's customers and ledger from the
+      // device. An owner's own store is never purged here.
+      final revoked = cachedAccess?.businessId;
+      if (!requireOwnership &&
+          revoked != null &&
+          cachedAccess?.role != 'owner') {
+        try {
+          await db.purgeRevokedBusiness(revoked);
+        } catch (_) {
+          // Best effort: the store stays hidden by the route guard anyway.
+        }
+      }
       return null;
     }
     final id = business['id'] as String;

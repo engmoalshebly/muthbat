@@ -1,0 +1,22 @@
+---
+// A card with an icon, a title and a short text. Used for features,
+// benefits, security points and values.
+interface Props {
+  icon: any;
+  title: string;
+  text: string;
+  /** Heading level, so each page keeps a correct outline. */
+  as?: 'h2' | 'h3';
+  class?: string;
+}
+
+const { icon: Icon, title, text, as: Heading = 'h3', class: extra = '' } = Astro.props;
+---
+
+<article class:list={['reveal card h-full', extra]} data-tilt>
+  <span class="icon-chip">
+    <Icon size={22} aria-hidden="true" />
+  </span>
+  <Heading class="mt-4 text-lg">{title}</Heading>
+  <p class="mt-2 text-muted">{text}</p>
+</article>

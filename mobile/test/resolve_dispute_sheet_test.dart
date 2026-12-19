@@ -5,7 +5,6 @@ import 'package:muthbat/features/merchant/data/merchant_repository.dart';
 import 'package:muthbat/features/merchant/data/models/dispute_model.dart';
 import 'package:muthbat/features/merchant/presentation/controllers/merchant_controller.dart';
 import 'package:muthbat/features/merchant/presentation/widgets/resolve_dispute_sheet.dart';
-import 'package:muthbat/shared/widgets/custom_button.dart';
 
 class _Decisions extends MerchantController {
   _Decisions() : super(MerchantRepository(), requestSync: () {});
@@ -76,7 +75,7 @@ void main() {
     await open(tester);
     expect(
       tester
-          .widget<CustomButton>(find.byKey(const Key('dispute-review')))
+          .widget<ButtonStyleButton>(find.byKey(const Key('dispute-review')))
           .onPressed,
       isNull,
     );
@@ -94,7 +93,10 @@ void main() {
       );
       await note(tester);
       await review(tester);
-      expect(find.text('المبلغ بعد التصحيح: 80.5 SAR'), findsWidgets);
+      expect(
+        find.text('المبلغ بعد التصحيح: \u206680.5\u2069 ر.س'),
+        findsWidgets,
+      );
       expect(controller.decisions, isEmpty);
       await tester.tap(find.text('العودة للتعديل'));
       await tester.pumpAndSettle();
@@ -105,7 +107,8 @@ void main() {
             )
             .controller!
             .text,
-        '٨٠٫٥',
+        // Arabic digits are normalized as they are typed.
+        '80.5',
       );
       await review(tester);
       await tester.tap(find.text('تأكيد وحفظ القرار'));
@@ -122,7 +125,7 @@ void main() {
     await tester.tap(find.text('قبول الاعتراض وتصحيح المبلغ'));
     await tester.pumpAndSettle();
     await note(tester);
-    for (final value in ['0', '100', '120', '-5']) {
+    for (final value in ['0', '100', '120']) {
       await tester.enterText(
         find.byKey(const Key('dispute-corrected-amount')),
         value,
@@ -131,6 +134,20 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     }
     expect(controller.decisions, isEmpty);
+    // A minus sign cannot be typed into the amount.
+    await tester.enterText(
+      find.byKey(const Key('dispute-corrected-amount')),
+      '-5',
+    );
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('dispute-corrected-amount')),
+          )
+          .controller!
+          .text,
+      '5',
+    );
   });
   testWidgets('cancellation ignores an amount entered for a different choice', (
     tester,
@@ -165,7 +182,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<CustomButton>(find.byKey(const Key('dispute-review')))
+          .widget<ButtonStyleButton>(find.byKey(const Key('dispute-review')))
           .onPressed,
       isNull,
     );

@@ -22,7 +22,7 @@ class EntryVisualTheme extends StatelessWidget {
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: base.filledButtonTheme.style?.copyWith(
-            minimumSize: const WidgetStatePropertyAll(Size.fromHeight(50)),
+            minimumSize: const WidgetStatePropertyAll(Size.fromHeight(46)),
           ),
         ),
         segmentedButtonTheme: SegmentedButtonThemeData(

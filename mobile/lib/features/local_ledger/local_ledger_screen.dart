@@ -1,4 +1,9 @@
+import '../../core/formatting/arabic_elapsed.dart';
 import 'package:muthbat/shared/widgets/account_components.dart';
+import 'package:muthbat/core/finance/money.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
+import 'package:muthbat/shared/widgets/empty_state.dart';
+import 'package:muthbat/shared/widgets/home_components.dart';
 import 'package:muthbat/shared/widgets/legal_support_sheets.dart';
 
 import 'package:muthbat/app/theme/app_decorations.dart';
@@ -59,56 +64,6 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   String? selected;
   int tab = 0;
 
-  Widget _quickAction(
-    IconData icon,
-    String label,
-    VoidCallback? onTap, {
-    Color tint = AppColors.primary,
-  }) => Material(
-    color: AppColors.surfaceLight,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
-      side: const BorderSide(color: AppColors.borderLight),
-    ),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-        child: Column(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: onTap == null
-                    ? AppColors.surfaceContainerSoft
-                    : tint.withValues(alpha: .10),
-                borderRadius: BorderRadius.circular(
-                  AppDecorations.radiusMedium,
-                ),
-              ),
-              child: Icon(
-                icon,
-                size: 20,
-                color: onTap == null ? AppColors.textMuted : tint,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: AppTypeSize.label,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-
   Future<void> openAccount() async {
     if (!SupabaseConfig.cloudReady) {
       throw StateError('الحساب غير متاح في هذه النسخة. دفتر جهازك محفوظ.');
@@ -164,12 +119,35 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
       'muthbat-backup-${DateTime.now().millisecondsSinceEpoch}.json',
       'application/json',
     );
-    // Only a confirmed hand-over counts: a dismissed sheet saved nothing.
+    // "Success" only means an app was chosen; the file may still have been
+    // discarded there. It counts as a backup once the person says it arrived.
     if (status == ShareResultStatus.success) {
+      if (!mounted) return;
+      final arrived = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('هل وصلت النسخة؟'),
+          content: const Text(
+            'هل أكملت إرسال الملف أو حفظه في التطبيق الذي اخترته؟ لا تُحسب '
+            'النسخة محفوظة إلا إذا وصلت فعلًا.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('لم أكمل'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('نعم، وصلت'),
+            ),
+          ],
+        ),
+      );
+      if (arrived != true) return;
       await store.markBackedUp(copy.fingerprint);
       if (mounted) {
         TopNotice.of(context).showSnackBar(
-          const SnackBar(content: Text('تمت مشاركة النسخة الاحتياطية.')),
+          const SnackBar(content: Text('سُجّلت النسخة الاحتياطية.')),
         );
       }
     } else if (status == ShareResultStatus.unavailable && mounted) {
@@ -337,7 +315,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                                           notebook['name'].toString(),
                                         ),
                                         subtitle: Text(
-                                          '${(notebook['customers'] as List).length} عميل • ${(notebook['entries'] as List).length} حركة • ${notebook['currency']}',
+                                          '${(notebook['customers'] as List).length} عميل • ${(notebook['entries'] as List).length} حركة • ${CurrencyCatalog.forCode(notebook['currency'].toString()).name}',
                                         ),
                                         trailing: active
                                             ? const Text('الحالي')
@@ -529,7 +507,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     );
                     return;
                   }
-                  if (controller.text != confirmController.text) {
+                  if (LocalLedgerStore.passwordDigits(controller.text) !=
+                      LocalLedgerStore.passwordDigits(confirmController.text)) {
                     setDialogState(() => error = 'كلمتا المرور غير متطابقتين');
                     return;
                   }
@@ -545,6 +524,152 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     return result;
   }
 
+  /// What the customers owe and what was paid in advance, in one currency.
+  static String balanceLine(JsonMap d, String code) {
+    var owed = 0;
+    var advance = 0;
+    for (final customer in d['customers'] as List) {
+      final value = LocalLedgerStore.balance(
+        d,
+        customer['id'] as String,
+        currency: code,
+      );
+      if (value > 0) owed += value;
+      if (value < 0) advance -= value;
+    }
+    final parts = [
+      'لك عند العملاء ${LocalLedgerStore.display(owed, code)}',
+      if (advance > 0)
+        'مدفوع مقدمًا ${LocalLedgerStore.display(advance, code)}',
+    ];
+    return parts.join(' • ');
+  }
+
+  static String entryCountLine(JsonMap d) {
+    final all = (d['entries'] as List).length;
+    final active = LocalLedgerStore.activeEntryCount(d);
+    return all == active
+        ? '$active حركة'
+        : '$active حركة سارية • ${all - active} ملغاة أو تصحيح';
+  }
+
+  Future<void> editNotebook(JsonMap d) async {
+    final id = d['id'] as String;
+    final name = TextEditingController(text: d['name'].toString());
+    var currency = d['currency'].toString();
+    final canChangeCurrency = (d['entries'] as List).isEmpty;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('تعديل الدفتر'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                maxLength: 120,
+                decoration: const InputDecoration(labelText: 'اسم الدفتر'),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: currency,
+                decoration: const InputDecoration(labelText: 'عملة الدفتر'),
+                items: [
+                  for (final code in LocalLedgerStore.supportedCurrencies)
+                    DropdownMenuItem(
+                      value: code,
+                      child: Text(CurrencyCatalog.forCode(code).name),
+                    ),
+                ],
+                onChanged: canChangeCurrency
+                    ? (value) => update(() => currency = value ?? currency)
+                    : null,
+              ),
+              if (!canChangeCurrency) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'لا تتغير عملة الدفتر بعد أول حركة. اختر عملة كل قيد جديد عند تسجيله.',
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    // Not disposed here: the closing dialog still reads it while it fades.
+    final newName = name.text;
+    if (saved != true || !mounted) return;
+    await run(() async {
+      if (newName.trim() != d['name']) await store.rename(id, newName);
+      if (currency != d['currency']) await store.changeCurrency(id, currency);
+    });
+  }
+
+  Future<void> deleteNotebook(JsonMap d) async {
+    final name = d['name'].toString();
+    final local = d['transfer_state'] == 'local';
+    final typed = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('حذف الدفتر من الجهاز'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                local
+                    ? 'سيُحذف «$name» بكل عملائه وحركاته من هذا الجهاز، ولا يمكن '
+                          'التراجع. احفظ نسخة احتياطية أولًا إن أردت الرجوع إليه.'
+                    : 'هذه نسخة محلية من دفتر نُقل إلى حساب التاجر. بياناته '
+                          'في الحساب لا تتأثر.',
+              ),
+              const SizedBox(height: 12),
+              Text('اكتب اسم الدفتر للتأكيد: $name'),
+              TextField(controller: typed, onChanged: (_) => update(() {})),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+              onPressed: typed.text.trim() == name.trim()
+                  ? () => Navigator.pop(context, true)
+                  : null,
+              child: const Text('حذف'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await store.deleteNotebook(d['id'] as String);
+    if (!mounted) return;
+    setState(() {
+      selected = null;
+      tab = 0;
+    });
+    TopNotice.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('حُذف «$name» من هذا الجهاز.')));
+  }
+
   Widget accountPanel(JsonMap d) {
     final complete = d['transfer_state'] == 'complete';
     return ListView(
@@ -554,6 +679,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
           title: d['name'].toString(),
           role: complete
               ? 'نسخة محلية محفوظة بعد النقل'
+              : d['transfer_state'] == 'transferring'
+              ? 'نقل لم يكتمل • للقراءة فقط'
               : 'دفتر حساب محلي • يعمل دون إنترنت',
           avatar: const Icon(
             Icons.menu_book_rounded,
@@ -565,11 +692,24 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         Card(
           child: Column(
             children: [
-              ListTile(
-                leading: const Icon(Icons.payments_outlined),
-                title: const Text('العملة الأساسية'),
-                subtitle: Text(d['currency'].toString()),
-              ),
+              if (d['transfer_state'] == 'local')
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('اسم الدفتر وعملته'),
+                  subtitle: Text(
+                    '${d['name']} • ${CurrencyCatalog.forCode(d['currency'].toString()).name}',
+                  ),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: busy ? null : () => editNotebook(d),
+                ),
+              for (final code in LocalLedgerStore.currenciesIn(d))
+                ListTile(
+                  leading: const Icon(Icons.payments_outlined),
+                  title: Text(
+                    'الأرصدة • ${CurrencyCatalog.forCode(code).name}',
+                  ),
+                  subtitle: Text(balanceLine(d, code)),
+                ),
               ListTile(
                 leading: const Icon(Icons.people_outline),
                 title: const Text('العملاء'),
@@ -578,11 +718,13 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               ListTile(
                 leading: const Icon(Icons.receipt_long_outlined),
                 title: const Text('الحركات المسجلة'),
-                subtitle: Text('${(d['entries'] as List).length} حركة'),
+                subtitle: Text(entryCountLine(d)),
               ),
             ],
           ),
         ),
+        const SizedBox(height: 16),
+        transferSection(d),
         const SizedBox(height: 20),
         if (backupStatus != null && backupStatus!.hasData) ...[
           BackupStatusCard(
@@ -596,12 +738,234 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
           icon: const Icon(Icons.settings_outlined, size: 19),
           label: const Text('الإعدادات'),
         ),
+        if (d['transfer_state'] != 'transferring')
+          TextButton.icon(
+            onPressed: busy ? null : () => run(() => deleteNotebook(d)),
+            icon: const Icon(Icons.delete_outline_rounded, size: 19),
+            label: const Text('حذف هذا الدفتر من الجهاز'),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+          ),
         const SizedBox(height: 12),
         const Text(
           'تُحفظ بيانات هذا الدفتر على جهازك. احفظ نسخة احتياطية من الإعدادات لاستعادتها عند الحاجة.',
         ),
       ],
     );
+  }
+
+  /// Moving the notebook to a merchant account: start it, resume it, or
+  /// get out of a transfer that cannot be finished.
+  Widget transferSection(JsonMap d) {
+    final state = d['transfer_state'];
+    final cloud = SupabaseConfig.cloudReady;
+    if (state == 'complete') {
+      if (!cloud) return const SizedBox.shrink();
+      return FilledButton.icon(
+        onPressed: busy ? null : () => run(openAccount),
+        icon: const Icon(Icons.storefront_outlined),
+        label: const Text('متابعة إلى حساب التاجر'),
+      );
+    }
+    if (state == 'transferring') {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'النقل لم يكتمل',
+                style: AppTypography.titleMedium(color: AppColors.warning),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'الدفتر للقراءة فقط حتى يكتمل النقل أو يُلغى. استكمله بالحساب '
+                'الذي بدأه، ولا تُنشئ دفترًا بديلًا.',
+              ),
+              const SizedBox(height: 12),
+              if (cloud) ...[
+                FilledButton.icon(
+                  onPressed: busy ? null : () => run(activateCloud),
+                  icon: const Icon(Icons.cloud_upload_outlined),
+                  label: const Text('استكمال نقل الدفتر'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: busy ? null : () => run(cancelTransfer),
+                  child: const Text('إلغاء النقل والعودة إلى الدفتر'),
+                ),
+              ],
+              TextButton(
+                onPressed: busy ? null : () => run(continueInCopy),
+                child: const Text('متابعة العمل في نسخة جديدة'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (!cloud) return const SizedBox.shrink();
+    // Refused before anything is frozen: the import takes one currency.
+    final multi = LocalLedgerStore.isMultiCurrency(d);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          onPressed: busy || multi ? null : () => run(activateCloud),
+          icon: const Icon(Icons.cloud_upload_outlined),
+          label: const Text('نقل الدفتر إلى حساب تاجر'),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          multi
+              ? 'هذا الدفتر فيه أكثر من عملة، ونقل الدفاتر متعددة العملات غير '
+                    'متاح بعد. بياناتك محفوظة على جهازك ويمكنك مواصلة العمل.'
+              : 'يُنشأ متجر جديد في حسابك بعملاء الدفتر وقيوده، بعد نسخة '
+                    'احتياطية مشفرة تلقائية.',
+          style: AppTypography.bodySmall(color: AppColors.textSecondary),
+        ),
+      ],
+    );
+  }
+
+  /// Returns a reserved notebook to local use, only after the server
+  /// confirms it never received it.
+  Future<void> cancelTransfer() async {
+    final notebookId = doc!['id'] as String;
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null ||
+        user.id != doc!['owner_id'] ||
+        !canUseCloudSession(
+          client.auth.currentSession,
+          AppDatabase.instance.accountId,
+        )) {
+      throw StateError(
+        'سجّل الدخول بالحساب الذي بدأ النقل لإلغائه، أو تابع العمل في نسخة جديدة.',
+      );
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إلغاء نقل الدفتر؟'),
+        content: const Text(
+          'سنتأكد أولًا أن الدفتر لم يصل إلى حسابك. إن لم يصل يعود الدفتر '
+          'للعمل على هذا الجهاز كما كان.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('رجوع'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('إلغاء النقل'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await client
+          .rpc(
+            'verify_local_notebook_import',
+            params: {'p_notebook_id': notebookId},
+          )
+          .timeout(const Duration(seconds: 30));
+      throw StateError(
+        'وصل الدفتر إلى حسابك بالفعل، فلا يمكن إلغاء النقل. اضغط «استكمال نقل الدفتر» لإنهائه.',
+      );
+    } on PostgrestException catch (e) {
+      // P0002: the server has no import of this notebook.
+      if (e.code != 'P0002') rethrow;
+    }
+    await store.cancelTransfer(user.id, notebookId: notebookId);
+    if (mounted) {
+      TopNotice.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('أُلغي النقل، ويمكنك مواصلة العمل في الدفتر.'),
+        ),
+      );
+    }
+  }
+
+  /// The way out when the transfer can be neither finished nor cancelled,
+  /// for example because its account was deleted.
+  Future<void> continueInCopy() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('متابعة العمل في نسخة جديدة؟'),
+        content: const Text(
+          'يُنسخ الدفتر بعملائه وقيوده إلى دفتر جديد تعمل عليه، ويبقى الأصل '
+          'للقراءة. إن كان النقل قد وصل إلى حسابك فلا تنقل النسخة إلى الحساب '
+          'نفسه، حتى لا تتكرر القيود.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('رجوع'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('إنشاء النسخة'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await store.continueInCopy(doc!['id'] as String);
+    if (!mounted) return;
+    setState(() {
+      selected = null;
+      tab = 0;
+    });
+    TopNotice.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('فُتحت النسخة الجديدة، ويمكنك العمل عليها.'),
+      ),
+    );
+  }
+
+  /// When the notebook file cannot be opened: keep it aside and start an
+  /// empty notebook, so a backup can be restored.
+  Future<void> setAsideUnreadable() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('الدفتر لا يفتح'),
+        content: const Text(
+          'إن تكرر الخطأ بعد إعادة تشغيل الهاتف، يمكن حفظ ملف الدفتر الحالي '
+          'جانبًا (لا يُحذف) وبدء دفتر فارغ، ثم استعادة آخر نسخة احتياطية '
+          'من الإعدادات. ما سُجّل بعد آخر نسخة لن يظهر.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('رجوع'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حفظه جانبًا والبدء من جديد'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await store.setAsideUnreadableFile();
+    } catch (e) {
+      if (mounted) {
+        TopNotice.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is StateError ? e.message.toString() : 'تعذر حفظ الملف جانبًا.',
+            ),
+          ),
+        );
+      }
+    }
+    await reload();
   }
 
   @override
@@ -619,6 +983,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         unawaited(
           PushNotificationService.instance.syncBackupReminder(
             needed: status.hasUnbackedChanges,
+            lastBackupAt: status.lastBackupAt,
           ),
         );
       } catch (_) {
@@ -661,7 +1026,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
           SnackBar(
             content: Text(
               e is FormatException
-                  ? e.message
+                  ? (_isArabic(e.message) ? e.message : _notABackup)
                   : e is StateError
                   ? e.message.toString()
                   : serviceMessage ??
@@ -707,7 +1072,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'يمكنك تعديل التفاصيل لاحقًا. عملة القيود ثابتة منذ أول عملية.',
+                'يمكنك تعديل الاسم لاحقًا من لوحة الدفتر، والعملة حتى تسجيل أول حركة.',
               ),
             ],
           ),
@@ -731,10 +1096,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
 
   Future<void> addCustomer() async {
     if (busy || doc == null || doc!['transfer_state'] != 'local') return;
-    final id = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(builder: (_) => LocalCustomerScreen(store: store)),
-    );
+    final id = await LocalCustomerScreen.open(context, store);
     if (!mounted) return;
     await reload();
     if (!mounted || id == null) return;
@@ -821,38 +1183,53 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   }
 
   Future<void> restore() async {
-    final result = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: ['json'],
-    );
+    // Any file type: a backup received by WhatsApp or downloaded often
+    // loses its .json name or type, and the content is verified below.
+    final result = await FilePicker.pickFile(type: FileType.any);
     if (result == null) return;
     if (await result.length() > 20 * 1024 * 1024) {
       throw const FormatException('الملف أكبر من الحجم المدعوم');
     }
-    final text = utf8.decode(await result.readAsBytes());
+    final String text;
+    try {
+      text = utf8.decode(await result.readAsBytes());
+    } on FormatException {
+      throw const FormatException(_notABackup);
+    }
     String? password;
     if (LocalLedgerStore.looksLikeEncryptedBackup(text)) {
       password = await _promptRestorePassword();
       if (password == null) return; // cancelled
     }
-    final restored = await store.restore(text, password: password);
+    final LocalRestoreResult outcome;
+    try {
+      outcome = await store.restoreDetailed(text, password: password);
+    } on FormatException catch (e) {
+      // Our own checks explain in Arabic; a parser error is not shown as is.
+      throw FormatException(_isArabic(e.message) ? e.message : _notABackup);
+    }
     if (!mounted) return;
     setState(() {
       selected = null;
       tab = 0;
     });
     await reload();
-    if (mounted) {
-      TopNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            restored > 1
-                ? 'تمت استعادة $restored دفاتر من النسخة.'
-                : 'تم استعادة النسخة وفتحها كدفتر منفصل.',
-          ),
-        ),
-      );
-    }
+    if (!mounted) return;
+    final skipped = outcome.skippedReasons.length;
+    final message = [
+      if (outcome.added == 0)
+        outcome.restored > 1
+            ? 'دفاتر هذه النسخة موجودة على الجهاز بالفعل، ولم يتغير شيء.'
+            : 'هذه النسخة موجودة على الجهاز بالفعل، ولم يتغير شيء.'
+      else if (outcome.restored > 1)
+        'تمت استعادة ${outcome.restored} دفاتر من النسخة.'
+      else
+        'تمت استعادة النسخة وفتحها.',
+      if (skipped > 0)
+        'تُرك $skipped دفتر لأنه يتعارض مع ما على الجهاز: '
+            '${outcome.skippedReasons.first}',
+    ].join(' ');
+    TopNotice.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<String?> _promptRestorePassword() async {
@@ -905,6 +1282,14 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     final summary = LocalLedgerStore.transferSummary(reviewed);
     final legacyCount = LocalLedgerStore.legacyPrecisionCount(reviewed);
     final categoryCount = summary['category_count'] as int;
+    // The server imports a notebook in a single currency; moving entries in
+    // other currencies would record them in the wrong one.
+    if (LocalLedgerStore.isMultiCurrency(reviewed)) {
+      throw StateError(
+        'هذا الدفتر فيه أكثر من عملة، ونقل الدفاتر متعددة العملات للحساب غير متاح بعد. '
+        'بياناتك محفوظة على جهازك ويمكنك مواصلة العمل.',
+      );
+    }
     if (!SupabaseConfig.cloudReady) {
       throw StateError(
         'الاتصال بالحساب غير متاح في هذه النسخة. يمكنك مواصلة العمل محليًا.',
@@ -951,9 +1336,11 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                   style: AppTypography.bodyMedium(color: AppColors.warning),
                 ),
               Text('التصنيفات: ${summary['category_count']}'),
-              Text('العملة: ${summary['currency']}'),
               Text(
-                'صافي الأرصدة: ${LocalLedgerStore.money(summary['balance_minor'] as int)} ${summary['currency']}',
+                'العملة: ${CurrencyCatalog.forCode(summary['currency'].toString()).name}',
+              ),
+              Text(
+                'صافي الأرصدة: ${LocalLedgerStore.display(summary['balance_minor'] as int, summary['currency'].toString())}',
               ),
               Text(
                 'عملاء عليهم رصيد: ${summary['positive_balance_count']} • أرصدة مقدمة: ${summary['advance_balance_count']}',
@@ -1127,450 +1514,536 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     final customer = selected == null
         ? null
         : customers.where((c) => c['id'] == selected).firstOrNull;
-    return Scaffold(
-      backgroundColor: LocalPalette.canvas,
-      appBar: AppBar(
-        backgroundColor: AppColors.backgroundLight,
-        foregroundColor: AppColors.textPrimary,
-        toolbarHeight: 20 + MediaQuery.textScalerOf(context).scale(38),
-        shape: const Border(bottom: BorderSide(color: AppColors.borderLight)),
-        centerTitle: false,
-        titleSpacing: 12,
-        automaticallyImplyLeading: false,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        systemOverlayStyle: SystemUiOverlayStyle.dark.copyWith(
-          statusBarColor: AppColors.transparent,
-        ),
-        titleTextStyle: const TextStyle(
-          fontFamily: AppTypography.fontFamily,
-          fontSize: AppTypeSize.title,
-          fontWeight: FontWeight.w700,
-          color: AppColors.textPrimary,
-        ),
-        title: customer == null && tab == 0
-            ? WorkspaceSwitcherButton(
-                currentKind: 'local',
-                name: d?['name'] as String?,
-                notebookId: d?['id'] as String?,
-                store: store,
-                enabled: !busy,
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    customer?['name']?.toString() ??
-                        [
-                          'دفتر الحساب',
-                          'العملاء',
-                          'التقارير',
-                          'إدارة الحساب',
-                        ][tab],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.titleSmall(),
-                  ),
-                  if (customer?['phone'] != null)
+    // The system back button steps back inside the notebook, like the
+    // header's back arrow, before it leaves the app.
+    final insideNotebook = customer != null || tab != 0;
+    return PopScope(
+      canPop: !insideNotebook,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || !insideNotebook) return;
+        setState(() {
+          if (selected != null) {
+            selected = null;
+          } else {
+            tab = 0;
+          }
+        });
+      },
+      child: Scaffold(
+        backgroundColor: LocalPalette.canvas,
+        appBar: AppBar(
+          backgroundColor: AppColors.backgroundLight,
+          foregroundColor: AppColors.textPrimary,
+          toolbarHeight: 20 + MediaQuery.textScalerOf(context).scale(38),
+          centerTitle: false,
+          titleSpacing: 12,
+          automaticallyImplyLeading: false,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          systemOverlayStyle: SystemUiOverlayStyle.dark.copyWith(
+            statusBarColor: AppColors.transparent,
+          ),
+          titleTextStyle: const TextStyle(
+            fontFamily: AppTypography.fontFamily,
+            fontSize: AppTypeSize.title,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+          title: customer == null && tab == 0
+              ? WorkspaceSwitcherButton(
+                  currentKind: 'local',
+                  name: d?['name'] as String?,
+                  notebookId: d?['id'] as String?,
+                  store: store,
+                  enabled: !busy,
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      customer!['phone'].toString(),
-                      textDirection: TextDirection.ltr,
-                      style: AppTypography.caption(),
+                      customer?['name']?.toString() ??
+                          [
+                            'دفتر الحساب',
+                            'العملاء',
+                            'التقارير',
+                            'إدارة الحساب',
+                          ][tab],
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: AppTypography.titleSmall(),
                     ),
-                ],
-              ),
-        leading: customer == null && tab == 0
-            ? null
-            : IconButton(
-                iconSize: 20,
-                onPressed: () => setState(() {
-                  if (selected != null) {
-                    selected = null;
-                  } else {
-                    tab = 0;
-                  }
-                }),
-                tooltip: 'رجوع',
-                icon: const Icon(AppIcons.chevronStart),
-              ),
-        actions: [
-          IconButton(
-            tooltip: 'الإعدادات',
-            iconSize: 19,
-            onPressed: busy ? null : openSettings,
-            icon: const Icon(AppIcons.settings),
-            style: _headerActionStyle,
-          ),
-          if (d != null) const SizedBox(width: 5),
-          if (d != null)
-            IconButton(
-              iconSize: 19,
-              tooltip: 'الحساب',
-              style: _headerActionStyle,
-              onPressed: busy
-                  ? null
-                  : () => setState(() {
-                      selected = null;
-                      tab = 3;
-                    }),
-              icon: const Icon(AppIcons.profile),
-            ),
-          if (d != null) const SizedBox(width: 5),
-          if (d != null)
-            IconButton(
-              tooltip: 'التقارير',
-              icon: const Icon(AppIcons.reports),
-              iconSize: 19,
-              style: _headerActionStyle,
-              onPressed: busy
-                  ? null
-                  : () => setState(() {
-                      selected = null;
-                      tab = 2;
-                    }),
-            ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: loading
-          ? const Center(child: CircularProgressIndicator())
-          : error != null
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(error!),
-                  TextButton(
-                    onPressed: reload,
-                    child: const Text('إعادة المحاولة'),
-                  ),
-                ],
-              ),
-            )
-          : d == null
-          ? Center(
-              child: SingleChildScrollView(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpace.xxl),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(18),
-                          decoration: BoxDecoration(
-                            gradient: LocalPalette.hero,
-                            borderRadius: BorderRadius.circular(
-                              AppDecorations.radiusHero,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.primary.withValues(alpha: .16),
-                                blurRadius: 30,
-                                offset: const Offset(0, 12),
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.menu_book_rounded,
-                            size: 44,
-                            color: LocalPalette.gold,
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        Text(
-                          'دفتر حسابك، جاهز من أول لحظة',
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'سجّل العملاء والديون والدفعات دون حساب ودون إنترنت.',
-                          style: TextStyle(
-                            color: LocalPalette.secondaryText,
-                            fontSize: AppTypeSize.body,
-                            height: 1.6,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 24),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: LocalPalette.teal,
-                            minimumSize: const Size(double.infinity, 54),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppDecorations.radiusMedium,
-                              ),
-                            ),
-                          ),
-                          onPressed: busy ? null : setup,
-                          child: const Text('ابدأ دفتر حساب'),
-                        ),
-                        TextButton(
-                          onPressed: busy || !SupabaseConfig.cloudReady
-                              ? null
-                              : () => Navigator.pushNamed(
-                                  context,
-                                  AppRoutes.login,
-                                ),
-                          child: const Text('لدي حساب'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: busy ? null : openSettings,
-                          icon: const Icon(Icons.settings_outlined, size: 18),
-                          label: const Text('الإعدادات'),
-                        ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'عند حذف التطبيق، اختر «الاحتفاظ ببيانات التطبيق» إذا ظهر الخيار. الاحتفاظ يعتمد على نظام الهاتف، وإعادة التثبيت تحتاج نسخة بالتوقيع نفسه. صدّر نسخة احتياطية خارج التطبيق لضمان إمكانية استعادة دفترك إذا حُذفت البيانات أو مفاتيح التشفير.',
-                          style: TextStyle(
-                            color: LocalPalette.secondaryText,
-                            fontSize: AppTypeSize.detail,
-                            height: 1.6,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            )
-          : customer == null && tab == 3
-          ? accountPanel(d)
-          : customer == null && (tab == 0 || tab == 2)
-          ? ListView.builder(
-              padding: const EdgeInsets.only(bottom: 100),
-              itemCount: 1 + (tab == 0 ? homeEntries.length : 0),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (busy) const LinearProgressIndicator(),
-                      LocalAnalytics(document: d, summaryOnly: tab == 0),
-                      if (tab == 0) ...[
-                        Padding(
-                          padding: const EdgeInsets.all(AppSpace.lg),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: _quickAction(
-                                  AppIcons.customers,
-                                  'العملاء',
-                                  () => setState(() => tab = 1),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _quickAction(
-                                  AppIcons.receipt,
-                                  'تسجيل دين',
-                                  frozen || busy ? null : () => entry(),
-                                  tint: AppColors.debt,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _quickAction(
-                                  AppIcons.cash,
-                                  'تسجيل دفعة',
-                                  frozen || busy
-                                      ? null
-                                      : () => entry(initialType: 'payment'),
-                                  tint: AppColors.payment,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Card(
-                            child: ListTile(
-                              leading: const Icon(
-                                AppIcons.pendingUpload,
-                                color: LocalPalette.teal,
-                              ),
-                              title: Text(
-                                frozen
-                                    ? 'متابعة حالة نقل الدفتر'
-                                    : 'دفترك جاهز لحساب التاجر',
-                              ),
-                              subtitle: const Text(
-                                'نفس العملاء والعمليات، دون البدء من جديد',
-                              ),
-                              trailing: const Icon(AppIcons.chevronEnd),
-                              onTap: () => setState(() => tab = 3),
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                          child: Text(
-                            'جميع العمليات (${homeEntries.length})',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                        if (entries.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(AppSpace.lg),
-                            child: Text(
-                              'سجّل أول دين أو دفعة من الاختصارات أعلاه.',
-                            ),
-                          ),
-                      ],
-                    ],
-                  );
-                }
-                final e = homeEntries[index - 1];
-                final owner = customers
-                    .where((c) => c['id'] == e['customer_id'])
-                    .firstOrNull;
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Material(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusControl,
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusControl,
+                    if (customer?['phone'] != null)
+                      Text(
+                        customer!['phone'].toString(),
+                        textDirection: TextDirection.ltr,
+                        style: AppTypography.caption(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      onTap: () => setState(() => selected = e['customer_id']),
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpace.lg),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(AppSpace.md),
-                              decoration: BoxDecoration(
-                                color: AppColors.transactionColor(
-                                  e['type'].toString(),
-                                ).withValues(alpha: .10),
+                  ],
+                ),
+          leading: customer == null && tab == 0
+              ? null
+              : IconButton(
+                  iconSize: 20,
+                  onPressed: () => setState(() {
+                    if (selected != null) {
+                      selected = null;
+                    } else {
+                      tab = 0;
+                    }
+                  }),
+                  tooltip: 'رجوع',
+                  icon: const Icon(AppIcons.chevronStart),
+                ),
+          actions: [
+            IconButton(
+              tooltip: 'الإعدادات',
+              iconSize: 19,
+              onPressed: busy ? null : openSettings,
+              icon: const Icon(AppIcons.settings),
+              style: _headerActionStyle,
+            ),
+            if (d != null) const SizedBox(width: 5),
+            if (d != null)
+              IconButton(
+                iconSize: 19,
+                tooltip: 'الحساب',
+                style: _headerActionStyle,
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        selected = null;
+                        tab = 3;
+                      }),
+                icon: const Icon(AppIcons.profile),
+              ),
+            const SizedBox(width: 8),
+          ],
+        ),
+        body: loading
+            ? const Center(child: CircularProgressIndicator())
+            : error != null
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(error!),
+                    TextButton(
+                      onPressed: reload,
+                      child: const Text('إعادة المحاولة'),
+                    ),
+                    TextButton(
+                      onPressed: setAsideUnreadable,
+                      child: const Text('الدفتر لا يفتح أبدًا؟'),
+                    ),
+                  ],
+                ),
+              )
+            : d == null
+            ? Center(
+                child: SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpace.xxl),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(18),
+                            decoration: BoxDecoration(
+                              gradient: LocalPalette.hero,
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusHero,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.primary.withValues(
+                                    alpha: .16,
+                                  ),
+                                  blurRadius: 30,
+                                  offset: const Offset(0, 12),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.menu_book_rounded,
+                              size: 44,
+                              color: LocalPalette.gold,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          Text(
+                            'دفتر حسابك، جاهز من أول لحظة',
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'سجّل العملاء والديون والدفعات دون حساب ودون إنترنت.',
+                            style: TextStyle(
+                              color: LocalPalette.secondaryText,
+                              fontSize: AppTypeSize.body,
+                              height: 1.6,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 24),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: LocalPalette.teal,
+                              minimumSize: const Size(double.infinity, 46),
+                              shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(
                                   AppDecorations.radiusMedium,
                                 ),
                               ),
-                              child: Icon(
-                                e['type'] == 'discount'
-                                    ? AppIcons.discount
-                                    : e['direction'] == 'debit'
-                                    ? AppIcons.debt
-                                    : AppIcons.receivePayment,
-                                color: AppColors.transactionColor(
-                                  e['type'].toString(),
-                                ),
-                                size: 20,
-                              ),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${LocalLedgerStore.labels[e['type']]} · ${owner?['name'] ?? 'عميل'}',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: AppTypeSize.body,
-                                      fontWeight: FontWeight.w500,
-                                    ),
+                            onPressed: busy ? null : setup,
+                            child: const Text('ابدأ دفتر حساب'),
+                          ),
+                          TextButton(
+                            onPressed: busy || !SupabaseConfig.cloudReady
+                                ? null
+                                : () => Navigator.pushNamed(
+                                    context,
+                                    AppRoutes.login,
                                   ),
-                                  Text(
-                                    '${LocalLedgerStore.labels[e['type']]} ? ${LocalLedgerStore.localDate(e['occurred_at'])}',
-                                    style: const TextStyle(
-                                      fontSize: AppTypeSize.detail,
-                                      color: LocalPalette.secondaryText,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            child: const Text('لدي حساب'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: busy ? null : openSettings,
+                            icon: const Icon(Icons.settings_outlined, size: 18),
+                            label: const Text('الإعدادات'),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'عند حذف التطبيق، اختر «الاحتفاظ ببيانات التطبيق» إذا ظهر الخيار. الاحتفاظ يعتمد على نظام الهاتف، وإعادة التثبيت تحتاج نسخة بالتوقيع نفسه. صدّر نسخة احتياطية خارج التطبيق لضمان إمكانية استعادة دفترك إذا حُذفت البيانات أو مفاتيح التشفير.',
+                            style: TextStyle(
+                              color: LocalPalette.secondaryText,
+                              fontSize: AppTypeSize.detail,
+                              height: 1.6,
                             ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                '${LocalLedgerStore.money(e['minor'])} ${d['currency']}',
-                                textAlign: TextAlign.end,
-                                style: TextStyle(
-                                  fontSize: AppTypeSize.action,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.transactionColor(
-                                    e['type'].toString(),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                );
-              },
-            )
-          : LocalDirectory(
-              key: ValueKey(selected ?? 'directory'),
-              document: d,
-              customerId: selected,
-              busy: busy,
-              onOpen: (id) => setState(() => selected = id),
-              onReverse: reverse,
-              onPdf: () async {
-                if (busy) return;
-                setState(() => busy = true);
-                try {
-                  final bytes = await localLedgerPdf(
-                    d,
-                    JsonMap.from(customer!),
-                  );
-                  if (!context.mounted) return;
-                  await Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => LocalPdfPreview(
-                        bytes: bytes,
-                        filename: 'statement-${customer['id']}',
+                ),
+              )
+            : customer == null && tab == 3
+            ? accountPanel(d)
+            : customer == null && (tab == 0 || tab == 2)
+            ? ListView.builder(
+                // Home and reports each start at the top.
+                key: ValueKey('local-tab-$tab'),
+                padding: const EdgeInsets.only(bottom: 100),
+                itemCount: 1 + (tab == 0 ? homeEntries.length : 0),
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (busy) const LinearProgressIndicator(),
+                        LocalAnalytics(
+                          document: d,
+                          summaryOnly: tab == 0,
+                          onOpenCustomer: (id) => setState(() {
+                            tab = 1;
+                            selected = id;
+                          }),
+                        ),
+                        if (tab == 0) ...[
+                          const SizedBox(height: 14),
+                          ServiceGrid(
+                            columns: 4,
+                            items: [
+                              ServiceItem(
+                                label: 'تسجيل دين',
+                                icon: Icons.north_east_rounded,
+                                accent: AppColors.debtRed,
+                                onTap: frozen || busy ? null : () => entry(),
+                              ),
+                              ServiceItem(
+                                label: 'تسجيل دفعة',
+                                icon: Icons.south_west_rounded,
+                                accent: AppColors.paymentGreen,
+                                onTap: frozen || busy
+                                    ? null
+                                    : () => entry(initialType: 'payment'),
+                              ),
+                              ServiceItem(
+                                label: 'العملاء',
+                                icon: AppIcons.customers,
+                                accent: AppColors.primary,
+                                onTap: () => setState(() => tab = 1),
+                              ),
+                              ServiceItem(
+                                label: 'التقارير',
+                                icon: AppIcons.reports,
+                                accent: AppColors.secondary,
+                                onTap: () => setState(() => tab = 2),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Material(
+                              color: AppColors.white,
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusMedium,
+                              ),
+                              child: InkWell(
+                                onTap: () => setState(() => tab = 3),
+                                borderRadius: BorderRadius.circular(
+                                  AppDecorations.radiusMedium,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(
+                                      AppDecorations.radiusMedium,
+                                    ),
+                                    border: Border.all(
+                                      color: AppColors.borderLight,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.primaryContainer,
+                                          borderRadius: BorderRadius.circular(
+                                            AppDecorations.radiusControl,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          AppIcons.pendingUpload,
+                                          color: AppColors.primaryDark,
+                                          size: 20,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              frozen
+                                                  ? 'متابعة حالة نقل الدفتر'
+                                                  : 'انقل دفترك إلى حساب تاجر',
+                                              style:
+                                                  AppTypography.bodyMedium(
+                                                    color:
+                                                        AppColors.textPrimary,
+                                                  ).copyWith(
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'نفس العملاء والعمليات، دون البدء من جديد',
+                                              style: AppTypography.caption(),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const Icon(
+                                        AppIcons.chevronEnd,
+                                        size: 18,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          HomeSectionTitle(
+                            'جميع العمليات (${homeEntries.length})',
+                          ),
+                          const SizedBox(height: 8),
+                          if (entries.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 16),
+                              child: EmptyState(
+                                icon: Icons.receipt_long_outlined,
+                                title: 'لا توجد عمليات بعد',
+                                subtitle:
+                                    'سجّل أول دين أو دفعة من الاختصارات أعلاه.',
+                              ),
+                            ),
+                        ],
+                      ],
+                    );
+                  }
+                  final e = homeEntries[index - 1];
+                  final owner = customers
+                      .where((c) => c['id'] == e['customer_id'])
+                      .firstOrNull;
+                  final type = e['type'].toString();
+                  final color = AppColors.transactionColor(type);
+                  final debit = e['direction'] == 'debit';
+                  final note = e['description']?.toString().trim() ?? '';
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Material(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusMedium,
+                      ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusMedium,
+                        ),
+                        onTap: () =>
+                            setState(() => selected = e['customer_id']),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(
+                              AppDecorations.radiusMedium,
+                            ),
+                            border: Border.all(color: AppColors.borderLight),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: color.withValues(alpha: .10),
+                                  borderRadius: BorderRadius.circular(
+                                    AppDecorations.radiusControl,
+                                  ),
+                                ),
+                                child: Icon(
+                                  type == 'discount'
+                                      ? AppIcons.discount
+                                      : debit
+                                      ? Icons.north_east_rounded
+                                      : Icons.south_west_rounded,
+                                  color: color,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      owner?['name']?.toString() ?? 'عميل',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.bodyMedium(
+                                        color: AppColors.textPrimary,
+                                      ).copyWith(fontWeight: FontWeight.w500),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      [
+                                        LocalLedgerStore.labels[type] ?? type,
+                                        if (note.isNotEmpty) note,
+                                        LocalLedgerStore.localDate(
+                                          e['occurred_at'],
+                                        ).replaceAll('-', '/'),
+                                      ].join(' • '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.caption(),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                // The sign stays with the number in right-to-left text.
+                                '\u2066${debit ? '+' : '-'}${formatAmountNumber(Money.fromMinorUnits(e['minor'] as int).toDouble(), LocalLedgerStore.entryCurrency(d, e))}\u2069 '
+                                '${CurrencyCatalog.forCode(LocalLedgerStore.entryCurrency(d, e)).symbol}',
+                                style: AppTypography.bodyMedium(
+                                  color: color,
+                                ).copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   );
-                } catch (error, stack) {
-                  debugPrint('PDF generation failed: $error\n$stack');
-                  if (context.mounted) {
-                    TopNotice.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('تعذر إنشاء تقرير PDF. حاول مجددًا.'),
+                },
+              )
+            : LocalDirectory(
+                key: ValueKey(selected ?? 'directory'),
+                document: d,
+                customerId: selected,
+                busy: busy,
+                onOpen: (id) => setState(() => selected = id),
+                onReverse: reverse,
+                onEntry: frozen
+                    ? null
+                    : (id, type) => entry(customerId: id, initialType: type),
+                onAddCustomer: frozen ? null : addCustomer,
+                onPdf: () async {
+                  if (busy) return;
+                  setState(() => busy = true);
+                  try {
+                    final bytes = await localLedgerPdf(
+                      d,
+                      JsonMap.from(customer!),
+                    );
+                    if (!context.mounted) return;
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LocalPdfPreview(
+                          bytes: bytes,
+                          filename: 'statement-${customer['id']}',
+                        ),
                       ),
                     );
+                  } catch (error, stack) {
+                    debugPrint('PDF generation failed: $error\n$stack');
+                    if (context.mounted) {
+                      TopNotice.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('تعذر إنشاء تقرير PDF. حاول مجددًا.'),
+                        ),
+                      );
+                    }
+                  } finally {
+                    if (mounted) setState(() => busy = false);
                   }
-                } finally {
-                  if (mounted) setState(() => busy = false);
-                }
-              },
-            ),
-      floatingActionButton: d == null || frozen || (customer == null && tab > 1)
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: busy
-                  ? null
-                  : customer == null && tab == 1
-                  ? addCustomer
-                  : () => entry(customerId: selected),
-              icon: const Icon(Icons.add),
-              label: Text(
-                customer == null && tab == 1 ? 'إضافة عميل' : 'دين / دفعة',
+                },
               ),
-            ),
+        floatingActionButton: d == null || frozen || customer == null
+            ? null
+            : FloatingActionButton.extended(
+                onPressed: busy
+                    ? null
+                    : customer == null && tab == 1
+                    ? addCustomer
+                    : () => entry(customerId: selected),
+                icon: const Icon(Icons.add),
+                label: Text(
+                  customer == null && tab == 1 ? 'إضافة عميل' : 'دين / دفعة',
+                ),
+              ),
+      ),
     );
   }
 }
@@ -1667,13 +2140,7 @@ class _LocalAccountScreenState extends ConsumerState<LocalAccountScreen> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: LocalPalette.canvas,
     appBar: AppBar(
-      backgroundColor: AppColors.primary,
-      foregroundColor: AppColors.white,
-      systemOverlayStyle: SystemUiOverlayStyle.light,
-      titleTextStyle: Theme.of(context).textTheme.titleLarge?.copyWith(
-        color: AppColors.white,
-        fontWeight: FontWeight.w700,
-      ),
+      backgroundColor: LocalPalette.canvas,
       title: Text(
         otp
             ? 'تأكيد الرقم'
@@ -1767,7 +2234,7 @@ class _LocalAccountScreenState extends ConsumerState<LocalAccountScreen> {
           const SizedBox(height: 24),
           FilledButton(
             style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(54),
+              minimumSize: const Size.fromHeight(46),
               backgroundColor: LocalPalette.teal,
             ),
             onPressed: busy ? null : submit,
@@ -1812,12 +2279,8 @@ class BackupStatusCard extends StatelessWidget {
     this.now,
   });
 
-  static String age(Duration elapsed) {
-    if (elapsed.inDays >= 2) return 'منذ ${elapsed.inDays} أيام';
-    if (elapsed.inDays == 1) return 'أمس';
-    if (elapsed.inHours >= 1) return 'منذ ${elapsed.inHours} ساعة';
-    return 'قبل قليل';
-  }
+  static String age(Duration elapsed) =>
+      elapsed.inHours < 1 ? 'قبل قليل' : arabicSince(elapsed);
 
   @override
   Widget build(BuildContext context) {
@@ -1880,3 +2343,8 @@ class BackupStatusCard extends StatelessWidget {
     );
   }
 }
+
+const _notABackup =
+    'الملف ليس نسخة احتياطية صالحة من مُثبَت، أو أنه تالف. اختر ملف النسخة الأصلي.';
+
+bool _isArabic(String text) => RegExp(r'[\u0600-\u06FF]').hasMatch(text);

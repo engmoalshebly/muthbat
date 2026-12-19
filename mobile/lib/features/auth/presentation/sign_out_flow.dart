@@ -2,19 +2,42 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/router/app_routes.dart';
+import '../../../core/database/app_database.dart';
+import '../../customer/data/customer_outbox.dart';
 import 'controllers/auth_controller.dart';
 
 Future<void> confirmAccountSignOut(BuildContext context, WidgetRef ref) async {
   final navigator = Navigator.of(context);
   final messenger = ScaffoldMessenger.of(context);
+  final unsent = await _unsentOperations();
+  if (!context.mounted) return;
   final confirm = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: const Text('تسجيل الخروج من هذا الجهاز'),
-      content: const Text(
-        'ستبقى بيانات هذا الحساب والعمليات غير المزامنة محفوظة على الجهاز. '
-        'تستأنف المزامنة بعد الدخول إلى الحساب نفسه بجلسة صالحة؛ وقد تحتاج العمليات المرفوضة إلى مراجعة. '
-        'لن تُحذف بيانات الجهاز ولن تُسجّل الأجهزة الأخرى خروجًا.',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (unsent > 0) ...[
+            Text(
+              unsent == 1
+                  ? 'لديك عملية واحدة لم تُرفع إلى الخادم بعد.'
+                  : 'لديك $unsent عمليات لم تُرفع إلى الخادم بعد.',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const Text(
+              'لن تصل إلى المتجر أو العملاء حتى تعود إلى هذا الحساب على هذا '
+              'الجهاز. الأفضل أن تتصل بالإنترنت وتنتظر رفعها قبل الخروج.',
+            ),
+            const SizedBox(height: 12),
+          ],
+          const Text(
+            'ستبقى بيانات هذا الحساب والعمليات غير المزامنة محفوظة على الجهاز. '
+            'تستأنف المزامنة بعد الدخول إلى الحساب نفسه بجلسة صالحة؛ وقد تحتاج العمليات المرفوضة إلى مراجعة. '
+            'لن تُحذف بيانات الجهاز ولن تُسجّل الأجهزة الأخرى خروجًا.',
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -54,4 +77,21 @@ Future<void> confirmAccountSignOut(BuildContext context, WidgetRef ref) async {
       ),
     );
   }
+}
+
+/// Operations of this account still waiting on this device: merchant queue
+/// rows (refused ones included) and customer requests.
+Future<int> _unsentOperations() async {
+  final owner = AppDatabase.instance.accountId;
+  if (owner == null) return 0;
+  var count = 0;
+  try {
+    count =
+        await AppDatabase.instance.getPendingMutationsCount() +
+        await AppDatabase.instance.getDeadLetterCount();
+  } catch (_) {}
+  try {
+    count += (await CustomerOutbox().list(owner)).length;
+  } catch (_) {}
+  return count;
 }

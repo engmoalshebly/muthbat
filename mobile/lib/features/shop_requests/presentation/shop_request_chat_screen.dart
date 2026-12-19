@@ -5,7 +5,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_decorations.dart';
+import '../../../app/theme/app_scale.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../shared/widgets/thread_components.dart';
 import '../../../shared/widgets/top_notice.dart';
 import '../data/shop_request_repository.dart';
 import 'shop_request_widgets.dart';
@@ -60,7 +62,10 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
   void initState() {
     super.initState();
     _load();
-    _poll = Timer.periodic(const Duration(seconds: 12), (_) => _load(silent: true));
+    _poll = Timer.periodic(
+      const Duration(seconds: 12),
+      (_) => _load(silent: true),
+    );
     try {
       _channel = Supabase.instance.client
           .channel('shop-thread-${widget.requestId}')
@@ -120,7 +125,8 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        if (!silent || _request == null) _error = ShopRequestRepository.errorText(e);
+        if (!silent || _request == null)
+          _error = ShopRequestRepository.errorText(e);
       });
     }
   }
@@ -138,8 +144,8 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
   }
 
   Future<void> _send([_PendingSend? retry]) async {
-    final item = retry ??
-        _PendingSend(_input.text.trim(), _replyTo?.id, _attach);
+    final item =
+        retry ?? _PendingSend(_input.text.trim(), _replyTo?.id, _attach);
     if (item.body.isEmpty) return;
     if (retry == null) {
       setState(() {
@@ -178,42 +184,34 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
   Future<void> _changeStatus(String status) async {
     const prompts = {
       ShopRequestStatus.accepted: ('قبول الطلب', 'تم قبول طلبك وجارٍ تجهيزه.'),
-      ShopRequestStatus.declined: ('رفض الطلب', 'نعتذر، لا يمكننا تلبية هذا الطلب حاليًا.'),
+      ShopRequestStatus.declined: (
+        'رفض الطلب',
+        'نعتذر، لا يمكننا تلبية هذا الطلب حاليًا.',
+      ),
       ShopRequestStatus.completed: ('إكمال الطلب', 'تم إكمال طلبك. شكرًا لك.'),
       ShopRequestStatus.cancelled: ('إلغاء الطلب', 'ألغيت هذا الطلب.'),
     };
     final prompt = prompts[status]!;
-    final note = TextEditingController(text: prompt.$2);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text(prompt.$1),
-        content: TextField(
-          controller: note,
-          minLines: 2,
-          maxLines: 4,
-          maxLength: 2000,
-          decoration: const InputDecoration(labelText: 'رسالة للطرف الآخر'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('تراجع'),
-          ),
-          FilledButton(
-            style: status == ShopRequestStatus.declined ||
-                    status == ShopRequestStatus.cancelled
-                ? FilledButton.styleFrom(backgroundColor: AppColors.error)
-                : null,
-            onPressed: () => Navigator.pop(dialog, note.text.trim().isNotEmpty),
-            child: Text(prompt.$1),
-          ),
-        ],
-      ),
+    final body = await showThreadTextDialog(
+      context,
+      title: prompt.$1,
+      subtitle: 'تصل هذه الرسالة مع تغيير حالة الطلب',
+      icon: switch (status) {
+        ShopRequestStatus.accepted => Icons.check_circle_outline_rounded,
+        ShopRequestStatus.completed => Icons.task_alt_rounded,
+        ShopRequestStatus.declined => Icons.block_rounded,
+        _ => Icons.cancel_outlined,
+      },
+      label: 'رسالة للطرف الآخر',
+      confirmLabel: prompt.$1,
+      initialText: prompt.$2,
+      confirmColor:
+          status == ShopRequestStatus.declined ||
+              status == ShopRequestStatus.cancelled
+          ? AppColors.error
+          : null,
     );
-    final body = note.text.trim();
-    note.dispose();
-    if (ok != true || !mounted) return;
+    if (body == null || !mounted) return;
     setState(() => _acting = true);
     final messageId = ShopRequestRepository.newId();
     try {
@@ -254,39 +252,121 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
     if (picked != null && mounted) setState(() => _attach = picked);
   }
 
+  Widget _actionButton(
+    String label,
+    String target,
+    Color color,
+    IconData icon, {
+    bool primary = false,
+  }) {
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(0, 38)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 12),
+      ),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+        ),
+      ),
+    );
+    return Expanded(
+      child: primary
+          ? FilledButton.icon(
+              style: style.copyWith(
+                backgroundColor: WidgetStatePropertyAll(color),
+              ),
+              onPressed: () => _changeStatus(target),
+              icon: Icon(icon, size: 18),
+              label: Text(label),
+            )
+          : OutlinedButton.icon(
+              style: style.copyWith(
+                foregroundColor: WidgetStatePropertyAll(color),
+                side: WidgetStatePropertyAll(
+                  BorderSide(color: color.withValues(alpha: .4)),
+                ),
+              ),
+              onPressed: () => _changeStatus(target),
+              icon: Icon(icon, size: 18),
+              label: Text(label),
+            ),
+    );
+  }
+
   List<Widget> _actions() {
     final status = _request?.status;
     if (status == null || _acting) return const [];
-    Widget action(String label, String target, Color color, IconData icon) =>
-        Expanded(
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: color,
-              side: BorderSide(color: color.withValues(alpha: .4)),
-            ),
-            onPressed: () => _changeStatus(target),
-            icon: Icon(icon, size: 18),
-            label: Text(label),
-          ),
-        );
     if (_isCustomer && status == ShopRequestStatus.pending) {
       return [
-        action('إلغاء الطلب', ShopRequestStatus.cancelled, AppColors.error, Icons.close_rounded),
+        _actionButton(
+          'إلغاء الطلب',
+          ShopRequestStatus.cancelled,
+          AppColors.error,
+          Icons.close_rounded,
+        ),
       ];
     }
     if (!_isCustomer && status == ShopRequestStatus.pending) {
       return [
-        action('قبول', ShopRequestStatus.accepted, AppColors.success, Icons.check_rounded),
+        _actionButton(
+          'قبول',
+          ShopRequestStatus.accepted,
+          AppColors.success,
+          Icons.check_rounded,
+          primary: true,
+        ),
         const SizedBox(width: 8),
-        action('رفض', ShopRequestStatus.declined, AppColors.error, Icons.block_rounded),
+        _actionButton(
+          'رفض',
+          ShopRequestStatus.declined,
+          AppColors.error,
+          Icons.block_rounded,
+        ),
       ];
     }
     if (!_isCustomer && status == ShopRequestStatus.accepted) {
       return [
-        action('تم الإكمال', ShopRequestStatus.completed, AppColors.success, Icons.task_alt_rounded),
+        _actionButton(
+          'تم الإكمال',
+          ShopRequestStatus.completed,
+          AppColors.success,
+          Icons.task_alt_rounded,
+          primary: true,
+        ),
       ];
     }
     return const [];
+  }
+
+  /// Messages typed here live only on this screen until the server has
+  /// them; leaving would lose them, so ask first.
+  Future<bool> _confirmLeave() async {
+    if (_pending.isEmpty) return true;
+    final failed = _pending.where((p) => p.failed).length;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('رسائل لم تُرسل'),
+        content: Text(
+          failed > 0
+              ? 'لم تصل $failed من رسائلك إلى الطرف الآخر. إذا خرجت ستُحذف من هذه الشاشة.'
+              : 'ما زالت رسالتك قيد الإرسال. إذا خرجت الآن قد لا تصل.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('البقاء'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('الخروج'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   @override
@@ -296,60 +376,142 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
     final title = widget.counterpartName?.isNotEmpty == true
         ? widget.counterpartName!
         : (_isCustomer ? 'طلب للمحل' : 'طلب عميل');
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
+    return PopScope(
+      canPop: _pending.isEmpty,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final leave = await _confirmLeave();
+        if (!leave || !context.mounted) return;
+        _pending.clear();
+        Navigator.of(context).pop();
+      },
+      child: Scaffold(
         backgroundColor: AppColors.backgroundLight,
-        titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            if (request != null)
+        appBar: AppBar(
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          backgroundColor: AppColors.backgroundLight,
+          centerTitle: false,
+          titleSpacing: 0,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                request.subject,
+                title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTypography.caption(color: AppColors.textSecondary),
+                style: AppTypography.titleMedium(color: AppColors.textPrimary),
+              ),
+              Text(
+                _isCustomer ? 'طلب للمحل' : 'طلب من عميل',
+                style: AppTypography.caption(color: AppColors.textMuted),
+              ),
+            ],
+          ),
+          actions: [
+            if (request != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 12),
+                child: Center(child: ShopStatusChip(request.status)),
               ),
           ],
         ),
-        actions: [
-          if (request != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 12),
-              child: Center(child: ShopStatusChip(request.status)),
-            ),
-        ],
+        body: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null && request == null
+            ? ListView(
+                children: [
+                  ThreadEmptyState(
+                    icon: Icons.cloud_off_rounded,
+                    color: AppColors.warning,
+                    title: 'تعذر فتح الطلب',
+                    message: _error!,
+                    action: FilledButton.icon(
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('إعادة المحاولة'),
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                children: [
+                  if (request != null)
+                    ThreadCard(
+                      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'تفاصيل الطلب',
+                            style: AppTypography.caption(
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            request.subject,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: AppTypeSize.detail,
+                              height: 1.5,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          if (actions.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Row(children: actions),
+                          ],
+                        ],
+                      ),
+                    ),
+                  if (_acting) const LinearProgressIndicator(minHeight: 2),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                      child: ComposerBanner(
+                        icon: Icons.cloud_off_rounded,
+                        text: _error!,
+                        color: AppColors.warning,
+                      ),
+                    ),
+                  Expanded(child: _thread()),
+                  _composer(),
+                ],
+              ),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null && request == null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(_error!, textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                    FilledButton(onPressed: _load, child: const Text('إعادة المحاولة')),
-                  ],
+    );
+  }
+
+  Widget? _header(ShopMessage? reply, ShopLinkedEntry? entry, bool mine) {
+    if (reply == null && entry == null) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (reply != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 4),
+            padding: const EdgeInsetsDirectional.only(start: 8),
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(
+                  color: mine ? AppColors.white70 : AppColors.primary,
+                  width: 3,
                 ),
               ),
-            )
-          : Column(
-              children: [
-                if (actions.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                    child: Row(children: actions),
-                  ),
-                if (_acting) const LinearProgressIndicator(minHeight: 2),
-                Expanded(child: _thread()),
-                _composer(),
-              ],
             ),
+            child: Text(
+              reply.body,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.caption(
+                color: mine ? AppColors.white70 : AppColors.textSecondary,
+              ),
+            ),
+          ),
+        if (entry != null) ShopEntryCard(entry: entry),
+      ],
     );
   }
 
@@ -357,31 +519,61 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
     final byId = {for (final m in _messages) m.id: m};
     final items = <Widget>[];
     for (final m in _messages) {
-      if (m.statusEvent != null) {
-        items.add(_StatusEvent(message: m));
+      final event = m.statusEvent;
+      if (event != null) {
+        final by = m.senderWorkspace == 'merchant' ? 'التاجر' : 'العميل';
+        items.add(
+          ThreadEventNote(
+            label:
+                '${ShopRequestStatus.label(event)} بواسطة $by • ${shopTimeLabel(m.createdAt)}',
+            color: shopStatusColor(event),
+            icon: shopStatusIcon(event),
+            body: m.body,
+          ),
+        );
         continue;
       }
+      final mine =
+          m.senderUserId == _me && m.senderWorkspace == widget.workspace;
       items.add(
-        _Bubble(
+        ThreadBubble(
           body: m.body,
-          mine: m.senderUserId == _me && m.senderWorkspace == widget.workspace,
+          mine: mine,
           time: m.createdAt,
-          reply: m.replyToMessageId == null ? null : byId[m.replyToMessageId],
-          entry: m.linkedEntryId == null ? null : _entries[m.linkedEntryId],
+          header: _header(
+            m.replyToMessageId == null ? null : byId[m.replyToMessageId],
+            m.linkedEntryId == null ? null : _entries[m.linkedEntryId],
+            mine,
+          ),
           onReply: () => setState(() => _replyTo = m),
         ),
       );
     }
     for (final p in _pending) {
       items.add(
-        _Bubble(
+        ThreadBubble(
           body: p.body,
           mine: true,
-          time: null,
-          reply: p.replyTo == null ? null : byId[p.replyTo],
-          entry: p.entry,
+          sending: !p.failed,
           failed: p.failed,
+          header: _header(
+            p.replyTo == null ? null : byId[p.replyTo],
+            p.entry,
+            !p.failed,
+          ),
           onRetry: p.failed ? () => _send(p) : null,
+        ),
+      );
+    }
+    if (items.isEmpty) {
+      items.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Text(
+            'لا توجد رسائل بعد. اكتب للطرف الآخر من الأسفل.',
+            textAlign: TextAlign.center,
+            style: AppTypography.bodySmall(color: AppColors.textMuted),
+          ),
         ),
       );
     }
@@ -389,259 +581,59 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       onRefresh: _load,
       child: ListView(
         controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
         children: items,
       ),
     );
   }
 
   Widget _composer() {
-    final closed = _request != null && !ShopRequestStatus.isOpen(_request!.status);
-    return SafeArea(
-      top: false,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-        decoration: const BoxDecoration(
-          color: AppColors.white,
-          border: Border(top: BorderSide(color: AppColors.borderLight)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (closed)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  'الطلب ${ShopRequestStatus.label(_request!.status)}، ويمكنك متابعة المراسلة عند الحاجة.',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.caption(color: AppColors.textMuted),
-                ),
-              ),
-            if (_replyTo != null)
-              _ComposerBanner(
-                icon: Icons.reply_rounded,
-                text: _replyTo!.body,
-                onClear: () => setState(() => _replyTo = null),
-              ),
-            if (_attach != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: ShopEntryCard(
-                  entry: _attach!,
-                  onClear: () => setState(() => _attach = null),
-                ),
-              ),
-            Row(
-              children: [
-                IconButton(
-                  tooltip: 'إرفاق قيد من الحساب',
-                  onPressed: _pickEntry,
-                  icon: const Icon(Icons.receipt_long_outlined),
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    minLines: 1,
-                    maxLines: 5,
-                    maxLength: 2000,
-                    textInputAction: TextInputAction.newline,
-                    decoration: const InputDecoration(
-                      hintText: 'اكتب رسالة…',
-                      counterText: '',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                IconButton.filled(
-                  tooltip: 'إرسال',
-                  onPressed: () => _send(),
-                  icon: const Icon(Icons.send_rounded),
-                ),
-              ],
-            ),
-          ],
-        ),
+    final closed =
+        _request != null && !ShopRequestStatus.isOpen(_request!.status);
+    return ThreadComposer(
+      controller: _input,
+      hint: 'اكتب رسالة…',
+      onSend: () => _send(),
+      leading: IconButton(
+        tooltip: 'إرفاق قيد من الحساب',
+        onPressed: _pickEntry,
+        style: IconButton.styleFrom(fixedSize: const Size(44, 44)),
+        icon: const Icon(Icons.receipt_long_outlined, color: AppColors.primary),
       ),
-    );
-  }
-}
-
-class _ComposerBanner extends StatelessWidget {
-  const _ComposerBanner({required this.icon, required this.text, required this.onClear});
-  final IconData icon;
-  final String text;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 6),
-    padding: const EdgeInsetsDirectional.only(start: 10),
-    decoration: BoxDecoration(
-      color: AppColors.primaryContainer,
-      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-    ),
-    child: Row(
-      children: [
-        Icon(icon, size: 16, color: AppColors.primary),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.caption(color: AppColors.textPrimary),
+      above: [
+        if (closed)
+          ComposerBanner(
+            icon: Icons.info_outline_rounded,
+            color: AppColors.textMuted,
+            text:
+                'الطلب ${ShopRequestStatus.label(_request!.status)}، ويمكنك متابعة المراسلة عند الحاجة.',
           ),
-        ),
-        IconButton(
-          tooltip: 'إلغاء الرد',
-          onPressed: onClear,
-          icon: const Icon(Icons.close_rounded, size: 18),
-        ),
+        if (_replyTo != null)
+          ComposerBanner(
+            icon: Icons.reply_rounded,
+            text: _replyTo!.body,
+            onClear: () => setState(() => _replyTo = null),
+          ),
+        if (_attach != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: ShopEntryCard(
+              entry: _attach!,
+              onClear: () => setState(() => _attach = null),
+            ),
+          ),
       ],
-    ),
-  );
-}
-
-class _StatusEvent extends StatelessWidget {
-  const _StatusEvent({required this.message});
-  final ShopMessage message;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = shopStatusColor(message.statusEvent!);
-    final by = message.senderWorkspace == 'merchant' ? 'التاجر' : 'العميل';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: .1),
-              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-            ),
-            child: Text(
-              '${ShopRequestStatus.label(message.statusEvent!)} بواسطة $by • ${shopTimeLabel(message.createdAt)}',
-              style: AppTypography.caption(color: color).copyWith(fontWeight: FontWeight.w500),
-            ),
-          ),
-          if (message.body.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                message.body,
-                textAlign: TextAlign.center,
-                style: AppTypography.caption(color: AppColors.textSecondary),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Bubble extends StatelessWidget {
-  const _Bubble({
-    required this.body,
-    required this.mine,
-    required this.time,
-    this.reply,
-    this.entry,
-    this.failed = false,
-    this.onReply,
-    this.onRetry,
-  });
-  final String body;
-  final bool mine, failed;
-  final DateTime? time;
-  final ShopMessage? reply;
-  final ShopLinkedEntry? entry;
-  final VoidCallback? onReply, onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = mine ? AppColors.primaryContainer : AppColors.white;
-    return Align(
-      alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
-      child: GestureDetector(
-        onLongPress: onReply,
-        onTap: onRetry,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .78),
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 3),
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-              border: Border.all(
-                color: failed ? AppColors.error : AppColors.borderLight,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (reply != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 6),
-                    padding: const EdgeInsetsDirectional.only(start: 8),
-                    decoration: const BoxDecoration(
-                      border: BorderDirectional(
-                        start: BorderSide(color: AppColors.primary, width: 3),
-                      ),
-                    ),
-                    child: Text(
-                      reply!.body,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.caption(color: AppColors.textSecondary),
-                    ),
-                  ),
-                if (entry != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: ShopEntryCard(entry: entry!),
-                  ),
-                SelectableText(
-                  body,
-                  style: AppTypography.bodyMedium(color: AppColors.textPrimary),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      failed
-                          ? 'لم تُرسل • اضغط لإعادة المحاولة'
-                          : time == null
-                          ? 'جارٍ الإرسال…'
-                          : shopTimeLabel(time!),
-                      style: AppTypography.caption(
-                        color: failed ? AppColors.error : AppColors.textMuted,
-                      ),
-                    ),
-                    if (onReply != null) ...[
-                      const SizedBox(width: 6),
-                      InkWell(
-                        onTap: onReply,
-                        child: const Icon(Icons.reply_rounded, size: 16, color: AppColors.textMuted),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
 
 class _EntryPicker extends StatefulWidget {
-  const _EntryPicker({required this.repository, required this.businessCustomerId});
+  const _EntryPicker({
+    required this.repository,
+    required this.businessCustomerId,
+  });
   final ShopRequestRepository repository;
   final String businessCustomerId;
 
@@ -662,7 +654,8 @@ class _EntryPickerState extends State<_EntryPicker> {
           if (mounted) setState(() => _entries = v);
         })
         .catchError((Object e) {
-          if (mounted) setState(() => _error = ShopRequestRepository.errorText(e));
+          if (mounted)
+            setState(() => _error = ShopRequestRepository.errorText(e));
         });
   }
 
@@ -675,7 +668,10 @@ class _EntryPickerState extends State<_EntryPicker> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text('إرفاق قيد', style: AppTypography.titleMedium(color: AppColors.textPrimary)),
+            child: Text(
+              'إرفاق قيد',
+              style: AppTypography.titleMedium(color: AppColors.textPrimary),
+            ),
           ),
           Expanded(
             child: _error != null
@@ -683,7 +679,9 @@ class _EntryPickerState extends State<_EntryPicker> {
                 : _entries == null
                 ? const Center(child: CircularProgressIndicator())
                 : _entries!.isEmpty
-                ? const Center(child: Text('لا توجد قيود موثقة في هذا الحساب بعد.'))
+                ? const Center(
+                    child: Text('لا توجد قيود موثقة في هذا الحساب بعد.'),
+                  )
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                     itemCount: _entries!.length,

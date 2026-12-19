@@ -8,6 +8,26 @@ import { serviceClient } from "../_shared/supabase.ts";
 // the account holder by re-entering the password; the database function then
 // removes personal data and the auth user is soft-deleted, which keeps the id
 // that immutable ledger rows reference while erasing phone, email and sessions.
+type Admin = ReturnType<typeof serviceClient>;
+
+/// Removes the avatar and store-logo files. Best effort: the account is
+/// already closed, and a retry of the request reaches this step again.
+async function removeStoredFiles(admin: Admin, userId: string, storeIds: string[]) {
+  const targets = [
+    { bucket: "avatars", folder: userId },
+    ...storeIds.map((id) => ({ bucket: "business-assets", folder: `${id}/logo` })),
+  ];
+  for (const { bucket, folder } of targets) {
+    try {
+      const { data: files } = await admin.storage.from(bucket).list(folder, { limit: 1000 });
+      const paths = (files ?? []).filter((f) => f.name).map((f) => `${folder}/${f.name}`);
+      if (paths.length > 0) await admin.storage.from(bucket).remove(paths);
+    } catch (error) {
+      console.error(`[delete-account] could not remove ${bucket} files`, error);
+    }
+  }
+}
+
 Deno.serve(async (request: Request) => {
   const preflight = optionsResponse(request);
   if (preflight) return preflight;
@@ -40,9 +60,39 @@ Deno.serve(async (request: Request) => {
     if (proofError || proof.user?.id !== user.id) {
       return errorResponse(request, 403, "wrong_password", "The password is incorrect.");
     }
+    // The proof created a throwaway session. Revoke it now: a refused
+    // deletion (open balances) otherwise left one more live session behind.
+    if (proof.session?.access_token) {
+      await admin.auth.admin.signOut(proof.session.access_token, "local").catch(() => undefined);
+    }
+
+    // Closing a store cuts its linked customers off from their balances and
+    // disputes, so the merchant must settle those first.
+    const { data: blockers, error: blockerError } = await admin.rpc("service_account_deletion_blockers", {
+      p_user_id: user.id,
+    });
+    if (blockerError) throw blockerError;
+    const openBalances = Number(blockers?.open_balances ?? 0);
+    const openDisputes = Number(blockers?.open_disputes ?? 0);
+    if (openBalances > 0 || openDisputes > 0) {
+      const blocked = json(request, {
+        error: {
+          code: "business_has_open_accounts",
+          message: "Settle customer balances and open disputes before deleting the account.",
+          open_balances: openBalances,
+          open_disputes: openDisputes,
+        },
+      }, 409);
+      blocked.headers.set("Cache-Control", "no-store");
+      return blocked;
+    }
+
+    // Read before closing: closing clears logo_path but keeps owner_user_id.
+    const { data: stores } = await admin.from("businesses").select("id").eq("owner_user_id", user.id);
 
     const { error: closeError } = await admin.rpc("service_close_user_account", { p_user_id: user.id });
     if (closeError) throw closeError;
+    await removeStoredFiles(admin, user.id, (stores ?? []).map((s: { id: string }) => s.id));
     // Soft delete: the row keeps its id for financial records, loses its
     // phone/email/password, and every session and refresh token is revoked.
     const { error: deleteError } = await admin.auth.admin.deleteUser(user.id, true);

@@ -1,0 +1,60 @@
+---
+// The device notebook: personal debts with family and friends, kept on the
+// phone with no account. Names and amounts are illustrative sample data.
+import { Lock, Plus } from '@lucide/astro';
+import PhoneFrame from './PhoneFrame.astro';
+
+const people = [
+  { name: 'أخي محمد', amount: '20,000', side: 'لك' },
+  { name: 'زميل العمل سالم', amount: '5,000', side: 'لك' },
+  { name: 'جاري أبو علي', amount: '7,500', side: 'عليك' },
+] as const;
+---
+
+<PhoneFrame>
+  <div class="flex items-center justify-between px-5 pt-4">
+    <p class="text-sm font-bold">دفتري الشخصي</p>
+    <span class="flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-bold text-brand">
+      <Lock size={11} /> على جهازك
+    </span>
+  </div>
+
+  <div class="mx-4 mt-4 grid grid-cols-2 gap-2">
+    <div class="rounded-2xl bg-brand p-3 text-white">
+      <p class="text-[11px] text-white/85">لك</p>
+      <p class="mt-1 text-xl font-extrabold">25,000</p>
+    </div>
+    <div class="rounded-2xl bg-white p-3">
+      <p class="text-[11px] text-muted">عليك</p>
+      <p class="mt-1 text-xl font-extrabold text-danger">7,500</p>
+    </div>
+  </div>
+
+  <p class="mx-4 mt-4 text-sm font-bold">الأشخاص</p>
+  <ul class="mx-4 mt-2 space-y-2 pb-6">
+    {
+      people.map((p) => (
+        <li class="flex items-center justify-between rounded-2xl bg-white px-3 py-2.5">
+          <div class="flex items-center gap-2">
+            <span class="flex size-8 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand">
+              {p.name.slice(0, 1)}
+            </span>
+            <p class="text-xs font-bold">{p.name}</p>
+          </div>
+          <div class="text-end">
+            <p class:list={['text-sm font-extrabold', p.side === 'لك' ? 'text-brand' : 'text-danger']}>{p.amount}</p>
+            <p class="text-[10px] text-muted">{p.side}</p>
+          </div>
+        </li>
+      ))
+    }
+  </ul>
+
+  <div
+    slot="overlay"
+    class="absolute -bottom-4 end-6 flex items-center gap-2 rounded-full bg-gold px-4 py-2.5 text-sm font-bold text-ink shadow-lg"
+  >
+    <Plus size={16} />
+    إضافة
+  </div>
+</PhoneFrame>

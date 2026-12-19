@@ -1,9 +1,11 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'package:muthbat/core/formatting/date_display.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/database/app_database.dart';
@@ -12,6 +14,9 @@ import '../../data/customer_disputes_repository.dart';
 import '../../data/customer_outbox.dart';
 import '../../data/customer_repository.dart';
 import '../../../../shared/widgets/dispute_timeline_section.dart';
+import '../../../../shared/widgets/account_components.dart';
+import '../../../../shared/widgets/home_components.dart';
+import '../../../../shared/widgets/thread_components.dart';
 
 String simpleCustomerDisputeStatus(String? status) => switch (status) {
   'awaiting_customer' => 'التاجر يحتاج توضيحًا منك',
@@ -48,6 +53,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
   List<Map<String, dynamic>> _rows = [], _queue = [];
   bool _loading = true, _syncing = false, _sending = false;
   String? _error, _selected;
+  bool _showClosed = false;
   bool _entrySelectionResolved = false;
   int _version = 0;
   bool get _current =>
@@ -141,7 +147,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
       if (_current) unawaited(_sync());
     } catch (e) {
       if (mounted && _current) {
-        ScaffoldMessenger.of(
+        TopNotice.of(
           context,
         ).showSnackBar(SnackBar(content: Text(_actions.friendlyError(e))));
       }
@@ -166,16 +172,28 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
 
   String _date(Object? value) {
     final parsed = DateTime.tryParse(value?.toString() ?? '');
-    return parsed == null
-        ? ''
-        : DateFormat('yyyy/MM/dd HH:mm').format(parsed.toLocal());
+    return parsed == null ? '' : formatDateTime(parsed);
   }
 
-  Color _statusColor(String? status) => switch (status) {
-    'awaiting_customer' => AppColors.warningStrong,
-    'accepted' || 'partially_accepted' => AppColors.primary,
-    'rejected' => AppColors.error,
-    _ => AppColors.textSecondary,
+  DateTime? _time(Object? value) =>
+      DateTime.tryParse(value?.toString() ?? '')?.toLocal();
+
+  String _money(Object? amount, Object? currency) => amount == null
+      ? '—'
+      : formatMoneyAmount(num.tryParse('$amount') ?? 0, '${currency ?? ''}');
+
+  (Color, IconData) _statusStyle(String? status) => switch (status) {
+    'awaiting_customer' => (
+      AppColors.warningStrong,
+      Icons.help_outline_rounded,
+    ),
+    'accepted' || 'partially_accepted' => (
+      AppColors.success,
+      Icons.check_circle_outline_rounded,
+    ),
+    'rejected' => (AppColors.error, Icons.cancel_outlined),
+    'closed' => (AppColors.textMuted, Icons.lock_outline_rounded),
+    _ => (AppColors.warning, Icons.hourglass_top_rounded),
   };
 
   void _showList() {
@@ -186,54 +204,18 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
     });
   }
 
-  Widget _panel({required Widget child, Color? color}) => Container(
-    margin: const EdgeInsets.only(bottom: 10),
-    padding: const EdgeInsets.all(AppSpace.md),
-    decoration: BoxDecoration(
-      color: color ?? AppColors.white,
-      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-      border: Border.all(color: AppColors.borderLight),
-    ),
-    child: child,
-  );
-
   Widget _status(String? status) {
-    final color = _statusColor(status);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: .09),
-        borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
-      ),
-      child: Text(
-        simpleCustomerDisputeStatus(status),
-        style: TextStyle(
-          color: color,
-          fontSize: AppTypeSize.caption,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
+    final (color, icon) = _statusStyle(status);
+    return StatusPill(
+      simpleCustomerDisputeStatus(status),
+      color: color,
+      icon: icon,
     );
   }
 
-  Widget _section(String title, IconData icon) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Row(
-      children: [
-        Icon(icon, size: 16, color: AppColors.primary),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontSize: AppTypeSize.detail,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
-            ),
-          ),
-        ),
-      ],
-    ),
+  Widget _label(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Text(text, style: AppTypography.caption(color: AppColors.textMuted)),
   );
 
   Widget _messageBubble(Map<String, dynamic> message) {
@@ -241,66 +223,160 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
     final fromCustomer =
         workspace == 'customer' ||
         (workspace == null && message['sender_user_id'] == _owner);
-    return Align(
-      alignment: fromCustomer
-          ? AlignmentDirectional.centerEnd
-          : AlignmentDirectional.centerStart,
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * .78,
+    return ThreadBubble(
+      body: message['message']?.toString() ?? '',
+      mine: fromCustomer,
+      sender: fromCustomer ? 'أنت' : 'التاجر',
+      time: _time(message['created_at']),
+    );
+  }
+
+  /// A reply still on this device: shown in the conversation as sending, or
+  /// as failed with the reason and a retry button.
+  Widget _pendingReply(Map<String, dynamic> action) {
+    final payload = _payload(action);
+    final failed = action['status'] == 'failed';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ThreadBubble(
+          body: payload['message']?.toString() ?? '',
+          mine: true,
+          sender: 'أنت',
+          sending: !failed,
+          failed: failed,
+          onRetry: failed && !_syncing ? () => _retry(action) : null,
         ),
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-        decoration: BoxDecoration(
-          color: fromCustomer ? AppColors.primaryContainer : AppColors.primary,
-          borderRadius: BorderRadiusDirectional.only(
-            topStart: const Radius.circular(15),
-            topEnd: const Radius.circular(15),
-            bottomStart: Radius.circular(fromCustomer ? 15 : 4),
-            bottomEnd: Radius.circular(fromCustomer ? 4 : 15),
+        _pendingNote(action),
+      ],
+    );
+  }
+
+  Future<void> _retry(Map<String, dynamic> action) async {
+    await _actions.retryAction(action['id'] as String);
+    if (_current) unawaited(_sync());
+  }
+
+  /// Lets the customer fix an objection the server refused and send it again.
+  Future<void> _revise(Map<String, dynamic> action) async {
+    final text = await showThreadTextDialog(
+      context,
+      title: 'تعديل الاعتراض',
+      subtitle: 'صحّح التوضيح ثم أرسله للتاجر مرة أخرى',
+      icon: Icons.edit_note_rounded,
+      label: 'ماذا تريد أن تقول للتاجر؟',
+      confirmLabel: 'إرسال للتاجر',
+      initialText: _payload(action)['description']?.toString() ?? '',
+      minLength: 5,
+      tooShortMessage: 'اكتب توضيحًا أوضح (5 أحرف على الأقل)',
+    );
+    if (text == null || !_current) return;
+    await _actions.reviseDispute(action['id'] as String, text);
+    if (_current) unawaited(_sync());
+  }
+
+  Future<void> _discard(Map<String, dynamic> action) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('حذف الطلب غير المرسل؟'),
+        content: const Text(
+          'لم يصل هذا الطلب إلى التاجر. سيُحذف من جهازك فقط، ويمكنك كتابة طلب جديد.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('تراجع'),
           ),
-          border: Border.all(color: AppColors.borderLight),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              fromCustomer ? 'أنت • الزبون' : 'التاجر',
-              style: const TextStyle(
-                fontWeight: FontWeight.w500,
-                color: AppColors.primaryDark,
-                fontSize: AppTypeSize.caption,
-              ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !_current) return;
+    await _actions.discardAction(action['id'] as String);
+    await _load();
+  }
+
+  Widget _pendingNote(Map<String, dynamic> action) {
+    final failed = action['status'] == 'failed';
+    final error = action['error']?.toString();
+    // Some refusals are about the request itself; sending it again cannot
+    // succeed, so only deleting it is offered.
+    final resendable = !CustomerRepository.isFinalRefusal(error);
+    final editable = failed && _payload(action)['kind'] == 'dispute';
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 4, bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            !failed
+                ? 'طلبك محفوظ. سنرسله عند توفر الإنترنت.'
+                : resendable
+                ? 'لم نتمكن من الإرسال. اضغط «إرسال مرة أخرى».'
+                : 'لا يمكن إرسال هذا الطلب كما هو. عدّله ثم أرسله.',
+            style: AppTypography.caption(
+              color: failed ? AppColors.error : AppColors.textMuted,
             ),
-            const SizedBox(height: 3),
+          ),
+          if (failed) ...[
+            const SizedBox(height: 2),
             Text(
-              message['message']?.toString() ?? '',
-              style: TextStyle(
-                fontSize: AppTypeSize.detail,
-                height: 1.5,
-                color: fromCustomer ? AppColors.textPrimary : AppColors.white,
-              ),
+              error ?? 'تعذر إرسال الطلب',
+              style: AppTypography.caption(color: AppColors.error),
             ),
-            const SizedBox(height: 3),
-            Text(
-              _date(message['created_at']),
-              style: TextStyle(
-                fontSize: AppTypeSize.caption,
-                color: fromCustomer
-                    ? AppColors.textSecondary
-                    : AppColors.white70,
-              ),
+            Wrap(
+              spacing: 4,
+              children: [
+                if (resendable)
+                  TextButton.icon(
+                    onPressed: _syncing ? null : () => _retry(action),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('إرسال مرة أخرى'),
+                  ),
+                if (editable)
+                  TextButton.icon(
+                    onPressed: _syncing ? null : () => _revise(action),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('تعديل وإرسال'),
+                  ),
+                TextButton.icon(
+                  onPressed: _syncing ? null : () => _discard(action),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: const Text('حذف'),
+                ),
+              ],
             ),
           ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _pending(Map<String, dynamic> action) {
+  /// A new objection that has not reached the server yet.
+  Widget _pendingDispute(Map<String, dynamic> action) {
     final payload = _payload(action);
     final failed = action['status'] == 'failed';
-    return _panel(
+    final color = failed ? AppColors.error : AppColors.warning;
+    return ThreadCard(
+      borderColor: color.withValues(alpha: .35),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -309,54 +385,218 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
               Icon(
                 failed
                     ? Icons.error_outline_rounded
-                    : Icons.check_circle_outline_rounded,
-                color: failed ? AppColors.error : AppColors.primary,
-                size: 21,
+                    : Icons.cloud_upload_outlined,
+                color: color,
+                size: 20,
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  payload['kind'] == 'dispute_reply' ? 'رسالتك' : 'طلبك محفوظ',
-                  style: const TextStyle(fontWeight: FontWeight.w500),
+                  failed ? 'لم يُرسل اعتراضك' : 'اعتراض بانتظار الإرسال',
+                  style: AppTypography.titleSmall(color: AppColors.textPrimary),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
             payload['message']?.toString() ??
                 payload['description']?.toString() ??
                 '',
+            style: AppTypography.bodySmall(color: AppColors.textPrimary),
           ),
-          const SizedBox(height: 8),
-          Text(
-            failed
-                ? 'لم نتمكن من الإرسال. اضغط «إرسال مرة أخرى».'
-                : 'طلبك محفوظ. سنرسله عند توفر الإنترنت.',
-            style: TextStyle(
-              fontSize: AppTypeSize.caption,
-              height: 1.6,
-              color: failed ? AppColors.error : AppColors.textSecondary,
-            ),
-          ),
-          if (failed) ...[
-            const SizedBox(height: 6),
-            Text(
-              action['error']?.toString() ?? 'تعذر إرسال الطلب',
-              style: const TextStyle(color: AppColors.error),
-            ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: _syncing
-                    ? null
-                    : () async {
-                        await _actions.retryAction(action['id'] as String);
-                        if (_current) unawaited(_sync());
-                      },
-                icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('إرسال مرة أخرى'),
+          const SizedBox(height: 4),
+          _pendingNote(action),
+        ],
+      ),
+    );
+  }
+
+  Widget _summary(Map<String, dynamic> dispute) {
+    final entry = Map<String, dynamic>.from(dispute['entry'] as Map? ?? {});
+    final status = dispute['status'] as String?;
+    final (color, _) = _statusStyle(status);
+    return ThreadCard(
+      padding: const EdgeInsets.all(AppSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: .1),
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
+                ),
+                child: Icon(
+                  Icons.receipt_long_outlined,
+                  color: color,
+                  size: 20,
+                ),
               ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'العملية المعترض عليها',
+                      style: AppTypography.caption(color: AppColors.textMuted),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      entry['description']?.toString() ?? 'عملية مسجلة',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.titleSmall(
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            _money(entry['amount'], entry['currency_code']),
+            style: const TextStyle(
+              fontSize: AppTypeSize.amount,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          if (_date(entry['occurred_at']).isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              _date(entry['occurred_at']),
+              style: AppTypography.caption(color: AppColors.textMuted),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _status(status),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _request(Map<String, dynamic> dispute) => ThreadCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _label('طلبك'),
+        Text(
+          dispute['description']?.toString() ?? '',
+          style: const TextStyle(
+            fontSize: AppTypeSize.detail,
+            height: 1.6,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'أُرسل في ${_date(dispute['created_at'])}',
+          style: AppTypography.caption(color: AppColors.textMuted),
+        ),
+      ],
+    ),
+  );
+
+  Widget _amountRow(String label, String value, {bool strong = false}) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: AppTypography.bodySmall(color: AppColors.textSecondary),
+              ),
+            ),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: AppTypeSize.detail,
+                fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
+                color: strong ? AppColors.success : AppColors.textPrimary,
+                decoration: strong ? null : TextDecoration.lineThrough,
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _decision(Map<String, dynamic> dispute) {
+    final entry = Map<String, dynamic>.from(dispute['entry'] as Map? ?? {});
+    final currency = entry['currency_code'];
+    final status = dispute['status'] as String?;
+    final (color, icon) = _statusStyle(status);
+    final outcome = switch (status) {
+      'accepted' =>
+        'وافق التاجر وألغى أثر هذه العملية. سيظهر التحديث في كشف حسابك.',
+      'partially_accepted' =>
+        'صحح التاجر المبلغ. سيظهر المبلغ الجديد في كشف حسابك.',
+      'rejected' => 'لم يتغير مبلغ العملية. يمكنك مراجعة سبب القرار أعلاه.',
+      _ => null,
+    };
+    return ThreadCard(
+      color: color.withValues(alpha: .04),
+      borderColor: color.withValues(alpha: .3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'رد التاجر',
+                  style: AppTypography.titleSmall(color: AppColors.textPrimary),
+                ),
+              ),
+            ],
+          ),
+          if (dispute['resolution_note'] != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              '${dispute['resolution_note']}',
+              style: const TextStyle(
+                fontSize: AppTypeSize.detail,
+                height: 1.6,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+          if (status == 'partially_accepted' &&
+              dispute['corrected_amount'] != null) ...[
+            const SizedBox(height: 6),
+            _amountRow('المبلغ قبل التصحيح', _money(entry['amount'], currency)),
+            _amountRow(
+              'المبلغ بعد التصحيح',
+              _money(dispute['corrected_amount'], currency),
+              strong: true,
+            ),
+          ],
+          if (outcome != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              outcome,
+              style: AppTypography.bodySmall(color: AppColors.textSecondary),
+            ),
+          ],
+          if (dispute['resolved_at'] != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'تاريخ القرار: ${_date(dispute['resolved_at'])}',
+              style: AppTypography.caption(color: AppColors.textMuted),
             ),
           ],
         ],
@@ -365,8 +605,6 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
   }
 
   Widget _detail(Map<String, dynamic> dispute) {
-    final entry = Map<String, dynamic>.from(dispute['entry'] as Map? ?? {});
-    final currency = entry['currency_code'] ?? '';
     final pending = _queue
         .where((a) => _payload(a)['target_id'] == dispute['id'])
         .toList();
@@ -378,131 +616,30 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          entry['description']?.toString() ?? 'عملية مسجلة',
-                          style: const TextStyle(
-                            fontSize: AppTypeSize.label,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          _date(entry['occurred_at']),
-                          style: AppTypography.caption(
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      '${entry['amount'] ?? '—'} $currency',
-                      style: const TextStyle(
-                        fontSize: AppTypeSize.subtitle,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              _status(status),
-              const Divider(height: 20),
-              const Text(
-                'طلبك',
-                style: TextStyle(
-                  fontSize: AppTypeSize.caption,
-                  color: AppColors.textMuted,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                dispute['description']?.toString() ?? '',
-                style: const TextStyle(
-                  fontSize: AppTypeSize.detail,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'تاريخ التقديم: ${_date(dispute['created_at'])}',
-                style: AppTypography.caption(color: AppColors.textSecondary),
-              ),
-              if (!open || dispute['resolution_note'] != null) ...[
-                const Divider(height: 20),
-                _section('رد التاجر', Icons.fact_check_outlined),
-                if (dispute['resolution_note'] != null)
-                  Text(
-                    '${dispute['resolution_note']}',
-                    style: const TextStyle(height: 1.7),
-                  ),
-                if (dispute['status'] == 'accepted') ...[
-                  const SizedBox(height: 8),
-                  const Text(
-                    'وافق التاجر وألغى أثر هذه العملية. سيظهر التحديث في كشف حسابك.',
-                  ),
-                ],
-                if (dispute['status'] == 'partially_accepted') ...[
-                  if (dispute['corrected_amount'] != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      'المبلغ قبل التصحيح: ${entry['amount']} $currency\nالمبلغ بعد التصحيح: ${dispute['corrected_amount']} $currency',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w500,
-                        height: 1.9,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  const Text(
-                    'صحح التاجر المبلغ. سيظهر المبلغ الجديد في كشف حسابك.',
-                  ),
-                ],
-                if (status == 'rejected') ...[
-                  const SizedBox(height: 8),
-                  const Text(
-                    'لم يتغير مبلغ العملية. يمكنك مراجعة سبب القرار أعلاه.',
-                  ),
-                ],
-                if (dispute['resolved_at'] != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    'تاريخ القرار: ${_date(dispute['resolved_at'])}',
-                    style: AppTypography.caption(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ],
-            ],
-          ),
-        ),
+        _summary(dispute),
+        _request(dispute),
+        if (!open || dispute['resolution_note'] != null) _decision(dispute),
         if (dispute['id'] != null)
-          DisputeTimelineSection(disputeId: dispute['id'].toString()),
-        _section('الحديث مع التاجر', Icons.forum_outlined),
-        if (messages.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 20),
+          DisputeTimelineSection(
+            // Reloads the events when the status or the conversation changes.
+            key: ValueKey('${dispute['id']}-$status-${messages.length}'),
+            disputeId: dispute['id'].toString(),
+          ),
+        const SizedBox(height: 14),
+        const HomeSectionTitle('المحادثة مع التاجر', inset: false),
+        const SizedBox(height: 10),
+        if (messages.isEmpty && pending.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
             child: Text(
-              'لم يرسل التاجر رسائل إضافية.',
-              style: TextStyle(color: AppColors.textSecondary),
+              open
+                  ? 'لا توجد رسائل بعد. إن طلب التاجر توضيحًا سيظهر هنا.'
+                  : 'لم يرسل التاجر رسائل إضافية.',
+              style: AppTypography.bodySmall(color: AppColors.textMuted),
             ),
           ),
         for (final message in messages) _messageBubble(message),
-        ...pending.map(_pending),
+        ...pending.map(_pendingReply),
       ],
     );
   }
@@ -511,165 +648,119 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
     final pending = _queue.any(
       (a) => _payload(a)['target_id'] == dispute['id'],
     );
-    final enabled = !_sending && !pending;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: Container(
-        decoration: const BoxDecoration(
-          color: AppColors.white,
-          border: Border(top: BorderSide(color: AppColors.borderLight)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _reply,
-                    minLines: 1,
-                    maxLines: 3,
-                    maxLength: 4000,
-                    enabled: enabled,
-                    style: const TextStyle(
-                      fontSize: AppTypeSize.detail,
-                      height: 1.5,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'اكتب ردك للتاجر…',
-                      counterText: '',
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      filled: true,
-                      fillColor: AppColors.backgroundLight,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusControl,
-                        ),
-                        borderSide: const BorderSide(
-                          color: AppColors.borderLight,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  tooltip: 'إرسال الرسالة',
-                  onPressed: enabled
-                      ? () => _send(dispute['id'] as String)
-                      : null,
-                  icon: const Icon(Icons.send_rounded, size: 20),
-                ),
-              ],
+      child: ThreadComposer(
+        controller: _reply,
+        hint: 'اكتب ردك للتاجر…',
+        tooltip: 'إرسال الرسالة',
+        maxLength: 4000,
+        enabled: !_sending && !pending,
+        sending: _sending,
+        onSend: () => _send(dispute['id'] as String),
+        above: [
+          if (pending)
+            const ComposerBanner(
+              icon: Icons.schedule_rounded,
+              text: 'سنرسل رسالتك السابقة أولًا، ثم يمكنك الكتابة مجددًا.',
+              color: AppColors.warning,
             ),
-          ),
-        ),
+        ],
       ),
     );
   }
 
-  Widget _iconTile(IconData icon) => Container(
-    padding: const EdgeInsets.all(7),
-    decoration: BoxDecoration(
-      color: AppColors.primaryContainer,
-      borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
-    ),
-    child: Icon(icon, color: AppColors.primaryDark, size: 18),
-  );
-
   Widget _listItem(Map<String, dynamic> dispute) {
     final entry = Map<String, dynamic>.from(dispute['entry'] as Map? ?? {});
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Material(
-        color: AppColors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-          side: const BorderSide(color: AppColors.borderLight),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-          onTap: () => setState(() {
-            _reply.clear();
-            _selected = dispute['id'] as String;
-          }),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpace.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    _iconTile(Icons.storefront_outlined),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            dispute['business_name']?.toString() ?? 'المتجر',
-                            style: AppTypography.titleSmall(
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _date(dispute['created_at']),
-                            style: AppTypography.caption(
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Icon(
-                      Icons.chevron_left_rounded,
-                      color: AppColors.textMuted,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        dispute['description']?.toString() ?? '',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: AppTypeSize.detail,
-                          height: 1.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        '${entry['amount'] ?? '—'} ${entry['currency_code'] ?? ''}',
-                        style: const TextStyle(
-                          fontSize: AppTypeSize.label,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primaryDark,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                _status(dispute['status'] as String?),
-              ],
-            ),
+    final status = dispute['status'] as String?;
+    final (color, _) = _statusStyle(status);
+    final created = _time(dispute['created_at']);
+    return ThreadListCard(
+      icon: Icons.storefront_outlined,
+      accent: color,
+      highlight: status == 'awaiting_customer',
+      title: dispute['business_name']?.toString() ?? 'المتجر',
+      subtitle: dispute['description']?.toString() ?? '',
+      amount: _money(entry['amount'], entry['currency_code']),
+      time: created == null ? null : threadTimeLabel(created),
+      status: _status(status),
+      onTap: () => setState(() {
+        _reply.clear();
+        _selected = dispute['id'] as String;
+      }),
+    );
+  }
+
+  Widget _errorBanner() => ThreadCard(
+    color: AppColors.warningLight,
+    borderColor: AppColors.warning.withValues(alpha: .25),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    child: Row(
+      children: [
+        const Icon(Icons.cloud_off_rounded, size: 18, color: AppColors.warning),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            _error!,
+            style: AppTypography.bodySmall(color: AppColors.textPrimary),
           ),
         ),
-      ),
-    );
+      ],
+    ),
+  );
+
+  List<Widget> _list() {
+    final open = _rows
+        .where((r) => customerDisputeOpen(r['status'] as String?))
+        .toList();
+    final closed = _rows
+        .where((r) => !customerDisputeOpen(r['status'] as String?))
+        .toList();
+    final shown = _showClosed ? closed : open;
+    final queued = _queue.where((a) => _payload(a)['kind'] == 'dispute');
+    return [
+      if (_selected != null)
+        ThreadCard(
+          child: Text(
+            'لم تُحمّل تفاصيل هذا الاعتراض بعد، أو تغير الوصول إليه. حدّث الصفحة عند الاتصال.',
+            style: AppTypography.bodySmall(color: AppColors.textSecondary),
+          ),
+        ),
+      if (_rows.isNotEmpty) ...[
+        SegmentedPills<bool>(
+          options: [
+            (false, 'المفتوحة (${open.length})'),
+            (true, 'المنتهية (${closed.length})'),
+          ],
+          selected: _showClosed,
+          onSelected: (value) => setState(() => _showClosed = value),
+        ),
+        const SizedBox(height: 12),
+      ],
+      ...queued.map(_pendingDispute),
+      if (_rows.isEmpty && _queue.isEmpty)
+        const ThreadEmptyState(
+          icon: Icons.fact_check_outlined,
+          title: 'لا توجد طلبات بعد',
+          message:
+              'إذا وجدت خطأ في عملية، افتحها واضغط «اعتراض». سنعرض رد التاجر هنا.',
+        )
+      else if (_rows.isNotEmpty && shown.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Text(
+            _showClosed
+                ? 'لا توجد اعتراضات منتهية.'
+                : 'لا توجد اعتراضات مفتوحة. كل حساباتك واضحة.',
+            textAlign: TextAlign.center,
+            style: AppTypography.bodySmall(color: AppColors.textMuted),
+          ),
+        ),
+      ...shown.map(_listItem),
+      ..._queue
+          .where((a) => _payload(a)['kind'] == 'dispute_reply')
+          .map(_pendingReply),
+    ];
   }
 
   @override
@@ -683,22 +774,17 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
     return PopScope(
       canPop: _selected == null,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && mounted) {
-          _showList();
-        }
+        if (!didPop && mounted) _showList();
       },
       child: Scaffold(
         backgroundColor: AppColors.backgroundLight,
         appBar: AppBar(
-          backgroundColor: AppColors.primaryDark,
-          foregroundColor: AppColors.white,
           elevation: 0,
           scrolledUnderElevation: 0,
+          backgroundColor: AppColors.backgroundLight,
+          centerTitle: false,
           toolbarHeight:
               64 + (MediaQuery.textScalerOf(context).scale(16) - 16) * 2,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
-          ),
           titleSpacing: 4,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -708,40 +794,36 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                 style: const TextStyle(
                   fontSize: AppTypeSize.action,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.white,
+                  color: AppColors.textPrimary,
                 ),
               ),
               const SizedBox(height: 2),
               Text(
                 selected != null
                     ? selected['business_name']?.toString() ?? 'المتجر'
-                    : 'طلباتك وردود التجار في مكان واحد',
+                    : 'اعتراضاتك وردود التجار',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: AppTypeSize.caption,
-                  color: AppColors.textWhiteSecondary,
+                  color: AppColors.textMuted,
                   height: 1.5,
                 ),
               ),
             ],
           ),
-          leading: _selected == null
-              ? null
-              : BackButton(
-                  onPressed: () {
-                    _showList();
-                  },
-                ),
+          leading: _selected == null ? null : BackButton(onPressed: _showList),
           actions: [
             IconButton(
               onPressed: _syncing ? null : () => unawaited(_sync()),
-              style: IconButton.styleFrom(
-                backgroundColor: AppColors.white.withValues(alpha: .12),
-                foregroundColor: AppColors.white,
-                disabledForegroundColor: AppColors.white60,
-              ),
-              icon: const Icon(Icons.refresh_rounded, size: 21),
+              style: pageActionStyle,
+              icon: _syncing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded),
               tooltip: 'تحديث الطلبات',
             ),
             const SizedBox(width: 12),
@@ -764,65 +846,10 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
                   children: [
-                    if (_error != null)
-                      _panel(
-                        child: Text(
-                          _error!,
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    if (selected != null)
-                      _detail(selected)
-                    else ...[
-                      if (_selected != null)
-                        _panel(
-                          child: const Text(
-                            'لم تُحمّل تفاصيل هذا الاعتراض بعد، أو تغير الوصول إليه. حدّث الصفحة عند الاتصال.',
-                          ),
-                        ),
-                      ..._queue
-                          .where((a) => _payload(a)['kind'] == 'dispute')
-                          .map(_pending),
-                      if (_rows.isEmpty && _queue.isEmpty)
-                        _panel(
-                          child: Column(
-                            children: [
-                              const SizedBox(height: 16),
-                              const Icon(
-                                Icons.fact_check_outlined,
-                                color: AppColors.primary,
-                                size: 44,
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'لا توجد طلبات بعد',
-                                style: AppTypography.titleSmall(
-                                  color: AppColors.textPrimary,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'إذا وجدت خطأ، افتح العملية واضغط «لدي مشكلة». سنعرض رد التاجر هنا.',
-                                style: TextStyle(
-                                  color: AppColors.textSecondary,
-                                  height: 1.7,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 16),
-                            ],
-                          ),
-                        ),
-                      ..._rows.map(_listItem),
-                      ..._queue
-                          .where((a) => _payload(a)['kind'] == 'dispute_reply')
-                          .map(_pending),
-                    ],
+                    if (_error != null) _errorBanner(),
+                    if (selected != null) _detail(selected) else ..._list(),
                   ],
                 ),
               ),

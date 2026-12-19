@@ -176,12 +176,7 @@ class _BusinessProfileEditScreenState
         business.businessLogoSyncStatus != 'dead_letter';
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        title: const Text('بيانات المتجر'),
-        backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimary,
-        elevation: 0,
-      ),
+      appBar: AppBar(title: const Text('بيانات المتجر'), elevation: 0),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -288,11 +283,13 @@ class _BusinessProfileEditScreenState
               label: 'العنوان التفصيلي',
               icon: Icons.location_on_outlined,
               maxLines: 2,
+              maxLength: 300,
             ),
             _field(
               controller: _phone,
               label: 'رقم تواصل المنشأة',
               icon: Icons.phone_outlined,
+              maxLength: 32,
               keyboardType: TextInputType.phone,
             ),
             const SizedBox(height: 8),
@@ -366,19 +363,29 @@ class _BusinessProfileEditScreenState
     String? hint,
     bool required = false,
     int maxLines = 1,
+    int maxLength = 160,
     TextInputType? keyboardType,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: TextFormField(
       controller: controller,
       maxLines: maxLines,
+      // The server refuses a store name over 160 characters; longer text in
+      // any field was saved locally and then rejected for good.
+      maxLength: maxLength,
       keyboardType: keyboardType,
-      decoration: _decoration(label, icon).copyWith(hintText: hint),
-      validator: required
-          ? (value) => value == null || value.trim().length < 2
-                ? 'يرجى إدخال $label بشكل صحيح'
-                : null
-          : null,
+      decoration: _decoration(
+        label,
+        icon,
+      ).copyWith(hintText: hint, counterText: ''),
+      validator: (value) {
+        final text = value?.trim() ?? '';
+        if (required && text.length < 2) return 'يرجى إدخال $label بشكل صحيح';
+        if (text.length > maxLength) {
+          return '$label يجب ألا يتجاوز $maxLength حرفًا';
+        }
+        return null;
+      },
     ),
   );
 }
