@@ -3244,6 +3244,9 @@ class AppDatabase {
     String businessId,
     List<Map<String, dynamic>> items, {
     String? snapshotId,
+    // False when the server left out customers and balances that did not
+    // change since this device's last snapshot.
+    bool complete = true,
   }) async {
     final db = await database;
     await db.transaction((txn) async {
@@ -3295,12 +3298,16 @@ class AppDatabase {
           .where((r) => r['kind'] == 'balance')
           .map((r) => Map<String, dynamic>.from(r['payload'] as Map))
           .toList();
-      final existingBalances = await txn.query(
-        'local_customer_currency_balances',
-        columns: ['business_customer_id', 'currency_code'],
-        where: 'business_id=?',
-        whereArgs: [businessId],
-      );
+      // Only a complete set proves that a balance missing from it is zero;
+      // a changes-only set simply left the unchanged ones out.
+      final existingBalances = complete
+          ? await txn.query(
+              'local_customer_currency_balances',
+              columns: ['business_customer_id', 'currency_code'],
+              where: 'business_id=?',
+              whereArgs: [businessId],
+            )
+          : const <Map<String, Object?>>[];
       final keys = balances
           .map((r) => '${r['business_customer_id']}:${r['currency_code']}')
           .toSet();

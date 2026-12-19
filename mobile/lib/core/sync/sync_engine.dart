@@ -1155,6 +1155,24 @@ class SyncEngine with WidgetsBindingObserver {
     }
   }
 
+  /// Whether the server can leave unchanged customers and balances out of a
+  /// snapshot. Turned off for the rest of the session the first time the
+  /// server turns out not to support it.
+  bool _serverSendsChangesOnly = true;
+
+  /// Changes-only snapshots trust the cached customers and balances, so a
+  /// complete set is still requested this often to correct any drift.
+  static const Duration kFullSnapshotRefresh = Duration(hours: 24);
+
+  String _fullSnapshotKey(String businessId) => 'snapshot_full_at:$businessId';
+
+  bool _isRecent(String? iso) {
+    final at = iso == null ? null : DateTime.tryParse(iso);
+    if (at == null) return false;
+    final age = _now().difference(at);
+    return !age.isNegative && age < kFullSnapshotRefresh;
+  }
+
   /// True when this account has never downloaded the currency catalog or
   /// last did so more than [kCurrencyCatalogRefresh] ago.
   Future<bool> _currencyCatalogDue() async {
@@ -1210,25 +1228,42 @@ class SyncEngine with WidgetsBindingObserver {
         .map((r) => r['client_request_id'] as String)
         .where((id) => RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(id))
         .toList();
-    final result = await client
-        .rpc(
-          'begin_merchant_sync_snapshot',
-          params: {
-            'p_business_id': businessId,
-            'p_cursor': await db.getLocalCheckpoint(businessId),
-            'p_pending_requests': requestIds,
-            'p_device_id': await _getOrCreateDeviceId(db),
-            'p_previous_snapshot_id': await db.getSyncStateValue(
-              'snapshot:$businessId',
-            ),
-          },
-        )
+    final params = <String, dynamic>{
+      'p_business_id': businessId,
+      'p_cursor': await db.getLocalCheckpoint(businessId),
+      'p_pending_requests': requestIds,
+      'p_device_id': await _getOrCreateDeviceId(db),
+      'p_previous_snapshot_id': await db.getSyncStateValue(
+        'snapshot:$businessId',
+      ),
+    };
+    final fullKey = _fullSnapshotKey(businessId);
+    final changesOnly =
+        _serverSendsChangesOnly &&
+        _isRecent(await db.getSyncStateValue(fullKey));
+    Future<dynamic> begin(Map<String, dynamic> params) => client
+        .rpc('begin_merchant_sync_snapshot', params: params)
         .timeout(const Duration(seconds: 15));
+    dynamic result;
+    try {
+      result = await begin({
+        ...params,
+        if (changesOnly) 'p_changes_only': true,
+      });
+    } on PostgrestException catch (error) {
+      // A server without the changes-only option does not know the extra
+      // parameter; it still serves the complete snapshot.
+      if (!changesOnly || error.code != 'PGRST202') rethrow;
+      _serverSendsChangesOnly = false;
+      result = await begin(params);
+    }
     if (result is! Map ||
         result['snapshot_id'] is! String ||
         result['item_count'] is! num) {
       throw StateError('Invalid snapshot');
     }
+    // Older servers always send every customer and balance and say nothing.
+    final complete = result['complete'] != false;
     final count = (result['item_count'] as num).toInt();
     final items = <Map<String, dynamic>>[];
     var after = 0;
@@ -1267,11 +1302,16 @@ class SyncEngine with WidgetsBindingObserver {
       businessId,
       items,
       snapshotId: result['snapshot_id'] as String,
+      complete: complete,
     );
+    if (complete) {
+      await db.setSyncStateValue(fullKey, _now().toUtc().toIso8601String());
+    }
     await _notify(
       SyncState.syncing,
       'تم تحديث بيانات الدفتر',
-      dataChanged: true,
+      // A changes-only snapshot with nothing in it changes nothing on screen.
+      dataChanged: count > 0,
     );
     unawaited(() async {
       try {
