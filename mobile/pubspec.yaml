@@ -1,7 +1,7 @@
 name: muthbat
 description: "منصة مُثبَت | MUTHBAT - لتوثيق وإدارة المعاملات المالية والديون"
 publish_to: 'none'
-version: 0.2.16+6100
+version: 0.2.17+6101
 
 environment:
   sdk: ^3.10.8
