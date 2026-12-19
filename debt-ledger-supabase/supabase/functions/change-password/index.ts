@@ -1,7 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireUser } from "../_shared/auth.ts";
 import { optionsResponse } from "../_shared/cors.ts";
-import { errorResponse, json, readJson, requirePost } from "../_shared/http.ts";
+import { errorResponse, json, rateLimitResponse, readJson, requirePost } from "../_shared/http.ts";
+import { passwordProofFailure } from "../_shared/password-proof.ts";
+import { enforceRateLimits, RateLimitExceededError } from "../_shared/rate-limit.ts";
 import { serviceClient } from "../_shared/supabase.ts";
 
 // Changes the signed-in caller's own password. The caller proves it is still
@@ -37,10 +39,12 @@ Deno.serve(async (request: Request) => {
     }
 
     const admin = serviceClient();
-    const { error: limitError } = await admin.rpc("service_consume_rate_limit", {
-      p_scope: "change-password-user", p_subject_key: user.id, p_max_hits: 5, p_window_seconds: 3600,
-    });
-    if (limitError) return errorResponse(request, 429, "rate_limited", "Too many attempts. Try again later.");
+    try {
+      await enforceRateLimits([{ scope: "change-password-user", subjectKey: user.id, maxHits: 5, windowSeconds: 3600 }]);
+    } catch (error) {
+      if (error instanceof RateLimitExceededError) return rateLimitResponse(request, error.retryAfterSeconds);
+      throw error;
+    }
 
     const credentials = user.phone
       ? { phone: user.phone.startsWith("+") ? user.phone : `+${user.phone}`, password: current }
@@ -53,7 +57,7 @@ Deno.serve(async (request: Request) => {
     });
     const { data: proof, error: proofError } = await verifier.auth.signInWithPassword(credentials);
     if (proofError || proof.user?.id !== user.id) {
-      return errorResponse(request, 403, "wrong_password", "The current password is incorrect.");
+      return passwordProofFailure(request, proofError, "The current password is incorrect.");
     }
     // The proof created a throwaway session; revoke only that one.
     if (proof.session?.access_token) {

@@ -20,14 +20,18 @@ export function errorResponse(
   return new Response(response.body, { status, headers });
 }
 
+/**
+ * The body carries the wait as well as the header: the app's functions client
+ * does not expose response headers, and without it the app could only guess.
+ */
 export function rateLimitResponse(request: Request, retryAfterSeconds: number): Response {
-  return errorResponse(
-    request,
-    429,
-    "rate_limited",
-    "Too many requests. Please try again later.",
-    { "Retry-After": String(retryAfterSeconds) },
-  );
+  const seconds = Math.max(1, Math.ceil(retryAfterSeconds));
+  const response = json(request, {
+    error: { code: "rate_limited", message: "Too many requests. Please try again later.", retryAfterSeconds: seconds },
+  }, 429);
+  const headers = new Headers(response.headers);
+  headers.set("Retry-After", String(seconds));
+  return new Response(response.body, { status: 429, headers });
 }
 
 export async function readJson<T>(request: Request): Promise<T> {

@@ -14,6 +14,35 @@ void main() {
       );
     });
 
+    test('drops the trunk zero typed after the country code', () {
+      expect(
+        AuthValidators.normalizePhone(raw: '+967 0771234567', dialCode: '+967'),
+        '+967771234567',
+      );
+      expect(
+        AuthValidators.normalizePhone(raw: '9670771234567', dialCode: '+967'),
+        '+967771234567',
+      );
+      expect(
+        AuthValidators.normalizePhone(raw: '00966 0501234567', dialCode: '+966'),
+        '+966501234567',
+      );
+      expect(
+        AuthValidators.normalizePhone(raw: '+967771234567', dialCode: '+967'),
+        '+967771234567',
+      );
+    });
+
+    test('password digits read the same from Arabic and Latin keyboards', () {
+      expect(AuthValidators.normalizePasswordDigits('كلمة١٢٣٤۵'), 'كلمة12345');
+      expect(AuthValidators.normalizePasswordDigits('Pass 12!'), 'Pass 12!');
+      expect(AuthValidators.passwordCandidates('abc١٢٣٤٥'), [
+        'abc12345',
+        'abc١٢٣٤٥',
+      ]);
+      expect(AuthValidators.passwordCandidates('abc12345'), ['abc12345']);
+    });
+
     test('rejects malformed phone and password values', () {
       expect(
         AuthValidators.phoneError(raw: 'abc1234567', dialCode: '+967'),

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:muthbat/core/formatting/arabic_elapsed.dart';
 import 'package:muthbat/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:muthbat/features/auth/presentation/widgets/auth_message_banner.dart';
 import 'package:muthbat/features/auth/presentation/widgets/country_code_picker.dart';
@@ -23,6 +24,31 @@ void main() {
       );
       expect(result.code, AuthErrorCode.accountExists);
       expect(result.message, contains('حساباً مسبقاً'));
+    });
+
+    test('a rate limit names the wait the server gives', () {
+      String message(Object? seconds) => AuthController.classifyAuthError(
+        FunctionException(
+          status: 429,
+          details: {
+            'error': {'code': 'rate_limited', 'retryAfterSeconds': seconds},
+          },
+        ),
+        fallback: 'fallback',
+      ).message;
+      expect(message(40), contains('بعد دقيقة.'));
+      expect(message(1500), contains('بعد 25 دقيقة.'));
+      expect(message(3600), contains('بعد ساعة.'));
+      expect(message(5 * 3600 + 10), contains('بعد 6 ساعات.'));
+      expect(message(null), contains('انتظر قليلاً'));
+    });
+
+    test('waits agree with the number in Arabic', () {
+      expect(arabicWait(const Duration(seconds: 5)), 'دقيقة');
+      expect(arabicWait(const Duration(seconds: 61)), 'دقيقتين');
+      expect(arabicWait(const Duration(minutes: 7)), '7 دقائق');
+      expect(arabicWait(const Duration(hours: 1)), 'ساعة');
+      expect(arabicWait(const Duration(minutes: 61)), 'ساعتين');
     });
 
     test('classifies invalid login credentials cleanly', () {
