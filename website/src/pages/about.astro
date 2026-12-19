@@ -1,0 +1,118 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PageHero from '../components/PageHero.astro';
+import IconCard from '../components/IconCard.astro';
+import { BadgeCheck, Eye, Lock, Sparkles, ShieldCheck, Target, Compass, WifiOff } from '@lucide/astro';
+
+const values = [
+  { icon: ShieldCheck, title: 'الثقة', text: 'كل قيد محفوظ ولا يُحذف.' },
+  { icon: Eye, title: 'الشفافية', text: 'الزبون يرى ما يراه التاجر.' },
+  { icon: Lock, title: 'الخصوصية', text: 'بياناتك مشفرة ولك وحدك.' },
+  { icon: Sparkles, title: 'البساطة', text: 'لغة واضحة: «لك» و«عليك».' },
+  { icon: WifiOff, title: 'الاستمرارية', text: 'يعمل معك حتى دون إنترنت.' },
+];
+
+// Lines for the paper-notebook illustration; crossed-out and corrected
+// amounts show why paper causes disputes.
+const paperLines = [
+  { name: 'أحمد', amount: '12,000', crossed: '10,000' },
+  { name: 'أبو خالد', amount: '7,500' },
+  { name: 'سالم', amount: '؟', crossed: '3,000' },
+  { name: 'محل النور', amount: '8,000' },
+];
+
+const appLines = [
+  { name: 'أحمد سالم', amount: '12,500', date: '18 ديسمبر' },
+  { name: 'أبو خالد', amount: '7,500', date: '17 ديسمبر' },
+  { name: 'سالم عمر', amount: '3,000', date: '15 ديسمبر' },
+  { name: 'محل النور', amount: '8,000', date: '12 ديسمبر' },
+];
+---
+
+<BaseLayout title="من نحن — مُثبَت" description="قصة مُثبَت ورؤيته: دفتر رقمي عربي يحفظ حق التاجر والزبون معًا.">
+  <PageHero eyebrow="من نحن" title="مُثبَت… لأن كل حق يستحق أن يُحفظ" lead="دفتر رقمي عربي يحفظ حق التاجر والزبون معًا." />
+
+  <!-- Story -->
+  <section class="section" aria-labelledby="story-title">
+    <div class="container-page grid items-center gap-12 lg:grid-cols-2">
+      <div class="reveal">
+        <h2 id="story-title" class="section-title">قصتنا</h2>
+        <p class="mt-5 text-lg leading-loose text-muted">
+          بدأ مُثبَت من مشهد يعرفه كل محل عربي: دفتر ورقي على الطاولة، وأسماء وأرقام تتراكم، وخلاف بين التاجر والزبون
+          حين تختلف الأرقام. بنينا تطبيقًا عربيًا بسيطًا يحول هذا الدفتر إلى سجل موثق يراه الطرفان، ويعمل حتى حين
+          تنقطع الشبكة.
+        </p>
+      </div>
+
+      <!-- Paper notebook vs the app, as an illustration -->
+      <div class="reveal grid gap-4 sm:grid-cols-2" aria-hidden="true">
+        <div class="relative rotate-[-1.5deg] rounded-card border border-[#e8dcc0] bg-[#fbf6e9] p-5 shadow-sm">
+          <p class="text-sm font-bold text-[#8a6d3b]">الدفتر الورقي</p>
+          <ul class="mt-3 space-y-0">
+            {
+              paperLines.map((l) => (
+                <li class="flex items-baseline justify-between border-b border-[#e8dcc0] py-2 text-sm text-[#5b4a2a]">
+                  <span>{l.name}</span>
+                  <span class="flex items-baseline gap-2">
+                    {l.crossed && <span class="text-xs line-through opacity-60">{l.crossed}</span>}
+                    <span class="font-bold">{l.amount}</span>
+                  </span>
+                </li>
+              ))
+            }
+          </ul>
+          <p class="mt-3 text-xs text-danger">أرقام مشطوبة، ولا تاريخ، ولا نسخة للزبون</p>
+        </div>
+        <div class="card shadow-lg sm:mt-8">
+          <p class="flex items-center gap-1.5 text-sm font-bold text-brand">
+            <BadgeCheck size={16} /> مُثبَت
+          </p>
+          <ul class="mt-3">
+            {
+              appLines.map((l) => (
+                <li class="flex items-center justify-between border-b border-line py-2 text-sm last:border-0">
+                  <span>
+                    <span class="block font-bold">{l.name}</span>
+                    <span class="block text-[11px] text-muted">{l.date}</span>
+                  </span>
+                  <span class="font-extrabold text-danger">{l.amount}</span>
+                </li>
+              ))
+            }
+          </ul>
+          <p class="mt-3 text-xs text-success">كل حركة مؤرخة، ويراها الزبون فورًا</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Vision and mission -->
+  <section class="section bg-surface" aria-label="الرؤية والرسالة">
+    <div class="container-page grid gap-5 md:grid-cols-2">
+      <article class="reveal rounded-panel bg-brand p-8 text-white sm:p-10">
+        <Compass size={32} aria-hidden="true" class="text-gold" />
+        <h2 class="mt-5 text-2xl text-white">رؤيتنا</h2>
+        <p class="mt-3 text-lg text-white/90">
+          أن يكون مُثبَت الدفتر الرقمي الأول لكل محل وزبون في العالم العربي، فلا يضيع حق ولا يُنسى دين.
+        </p>
+      </article>
+      <article class="reveal rounded-panel border border-line bg-white p-8 sm:p-10">
+        <Target size={32} aria-hidden="true" class="text-brand" />
+        <h2 class="mt-5 text-2xl">رسالتنا</h2>
+        <p class="mt-3 text-lg text-muted">
+          نحوّل دفتر الديون الورقي إلى سجل رقمي موثّق يحفظ حق التاجر والزبون معًا، بتطبيق عربي بسيط يعمل دون إنترنت.
+        </p>
+      </article>
+    </div>
+  </section>
+
+  <!-- Values -->
+  <section class="section" aria-labelledby="values-title">
+    <div class="container-page">
+      <h2 id="values-title" class="reveal section-title text-center">قيمنا</h2>
+      <div class="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
+        {values.map((v) => <IconCard icon={v.icon} title={v.title} text={v.text} />)}
+      </div>
+    </div>
+  </section>
+</BaseLayout>

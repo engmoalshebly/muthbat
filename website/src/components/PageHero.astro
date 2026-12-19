@@ -1,0 +1,25 @@
+---
+import SplitWords from './SplitWords.astro';
+
+interface Props {
+  eyebrow?: string;
+  title: string;
+  lead: string;
+}
+
+const { eyebrow, title, lead } = Astro.props;
+---
+
+<section class="relative overflow-hidden bg-surface">
+  <div
+    aria-hidden="true"
+    class="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_70%_at_15%_20%,var(--color-brand-soft),transparent_70%)]"
+  >
+  </div>
+  <div class="container-page relative py-16 sm:py-24">
+    {eyebrow && <span class="eyebrow" data-intro style="--i: 0">{eyebrow}</span>}
+    <h1 class="mt-4 max-w-3xl text-4xl font-extrabold sm:text-5xl"><SplitWords text={title} /></h1>
+    <p class="mt-5 max-w-2xl text-lg text-muted sm:text-xl" data-intro style="--i: 4">{lead}</p>
+    <div data-intro style="--i: 5"><slot /></div>
+  </div>
+</section>

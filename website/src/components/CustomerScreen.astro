@@ -1,0 +1,69 @@
+---
+// The customer's home screen: one card per shop, balances kept apart by
+// currency, and the latest entry with its dispute button.
+// Shop names and amounts are illustrative sample data.
+import { Bell, Store } from '@lucide/astro';
+import PhoneFrame from './PhoneFrame.astro';
+
+const shops = [
+  { name: 'بقالة الأمانة', balances: [{ amount: '12,500', currency: 'ر.ي' }], note: 'عليك' },
+  { name: 'صيدلية الشفاء', balances: [{ amount: '3,200', currency: 'ر.ي' }, { amount: '40', currency: 'ر.س' }], note: 'عليك' },
+  { name: 'محل النور', balances: [{ amount: '0', currency: 'ر.ي' }], note: 'مسدد' },
+];
+---
+
+<PhoneFrame>
+  <div class="flex items-center justify-between px-5 pt-4">
+    <div>
+      <p class="text-[11px] text-muted">مرحبًا</p>
+      <p class="text-sm font-bold">حساباتي لدى المحلات</p>
+    </div>
+    <span class="relative">
+      <Bell size={18} class="text-muted" />
+      <span class="absolute -end-1 -top-1 size-2.5 rounded-full bg-gold"></span>
+    </span>
+  </div>
+
+  <ul class="mx-4 mt-4 space-y-2">
+    {
+      shops.map((shop) => (
+        <li class="rounded-2xl bg-white p-3">
+          <div class="flex items-center gap-2">
+            <span class="flex size-8 items-center justify-center rounded-xl bg-brand-soft text-brand">
+              <Store size={16} />
+            </span>
+            <p class="flex-1 text-xs font-bold">{shop.name}</p>
+            <span
+              class:list={[
+                'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                shop.note === 'مسدد' ? 'bg-brand-soft text-success' : 'bg-surface text-danger',
+              ]}
+            >
+              {shop.note}
+            </span>
+          </div>
+          <div class="mt-2 flex gap-2">
+            {shop.balances.map((b) => (
+              <span class="rounded-lg bg-surface px-2 py-1 text-xs font-extrabold">
+                {b.amount} <span class="text-[10px] font-medium text-muted">{b.currency}</span>
+              </span>
+            ))}
+          </div>
+        </li>
+      ))
+    }
+  </ul>
+
+  <!-- Latest entry -->
+  <div class="mx-4 mt-3 mb-5 rounded-2xl border border-line bg-white p-3">
+    <p class="text-[10px] font-bold text-muted">آخر حركة · بقالة الأمانة</p>
+    <div class="mt-1 flex items-center justify-between">
+      <p class="text-xs">كيس أرز 25 كجم</p>
+      <p class="text-sm font-extrabold text-danger">5,000</p>
+    </div>
+    <div class="mt-2 flex gap-2 text-[10px] font-bold">
+      <span class="rounded-full bg-surface px-3 py-1">التفاصيل</span>
+      <span class="rounded-full border border-danger/40 px-3 py-1 text-danger">اعتراض</span>
+    </div>
+  </div>
+</PhoneFrame>

@@ -1,0 +1,124 @@
+---
+// Shared template for /merchants, /customers and /personal:
+// opening section with a phone screen, then benefits, then steps.
+// The call-to-action band comes from BaseLayout.
+import BaseLayout from '../layouts/BaseLayout.astro';
+import DownloadButton from './DownloadButton.astro';
+import IconCard from './IconCard.astro';
+import SplitWords from './SplitWords.astro';
+import { Check } from '@lucide/astro';
+
+interface Props {
+  seoTitle: string;
+  seoDescription: string;
+  eyebrow: string;
+  title: string;
+  lead: string;
+  ctaLabel: string;
+  highlights: string[];
+  benefitsTitle: string;
+  benefits: { icon: any; title: string; text: string }[];
+  stepsTitle: string;
+  steps: string[];
+  /** Optional chips, e.g. the kinds of shops that fit. */
+  fitTitle?: string;
+  fitFor?: string[];
+}
+
+const p = Astro.props;
+---
+
+<BaseLayout title={p.seoTitle} description={p.seoDescription}>
+  <section class="relative overflow-hidden bg-surface">
+    <div
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-0 bg-[radial-gradient(55%_70%_at_15%_30%,var(--color-brand-soft),transparent_70%)]"
+    >
+    </div>
+    <div class="container-page relative grid items-center gap-14 py-16 sm:py-20 lg:grid-cols-[1.15fr_1fr]">
+      <div>
+        <span class="eyebrow" data-intro style="--i: 0">{p.eyebrow}</span>
+        <h1 class="mt-5 text-4xl font-extrabold sm:text-5xl"><SplitWords text={p.title} /></h1>
+        <p class="mt-5 max-w-xl text-lg text-muted sm:text-xl" data-intro style="--i: 4">{p.lead}</p>
+        <div class="mt-8 flex flex-wrap gap-3" data-intro style="--i: 5">
+          <DownloadButton label={p.ctaLabel} />
+          <a href="#steps" class="btn-secondary">كيف أبدأ؟</a>
+        </div>
+        <ul class="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted" data-intro style="--i: 6">
+          {
+            p.highlights.map((item) => (
+              <li class="flex items-center gap-1.5">
+                <Check size={16} class="text-brand" aria-hidden="true" />
+                {item}
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+      <div class="pb-6" data-intro style="--i: 3">
+        <slot name="visual" />
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="benefits-title">
+    <div class="container-page">
+      <h2 id="benefits-title" class="reveal section-title max-w-2xl">{p.benefitsTitle}</h2>
+      <div class="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {p.benefits.map((b) => <IconCard icon={b.icon} title={b.title} text={b.text} />)}
+      </div>
+    </div>
+  </section>
+
+  {
+    p.fitFor && (
+      <section class="pb-20 sm:pb-28" aria-labelledby="fit-title">
+        <div class="container-page">
+          <div class="reveal rounded-panel border border-line p-8 sm:p-10">
+            <h2 id="fit-title" class="text-2xl">
+              {p.fitTitle}
+            </h2>
+            <ul class="mt-6 flex flex-wrap gap-3">
+              {p.fitFor.map((item) => (
+                <li class="rounded-full bg-brand-soft px-4 py-2 font-medium text-brand-dark">{item}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  <section id="steps" class="section bg-surface" aria-labelledby="steps-title">
+    <div class="container-page">
+      <h2 id="steps-title" class="reveal section-title text-center">{p.stepsTitle}</h2>
+      <ol
+        class:list={[
+          'relative mx-auto mt-14 grid max-w-5xl gap-8',
+          p.steps.length === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3',
+        ]}
+      >
+        <li
+          aria-hidden="true"
+          class:list={[
+            'reveal line-draw absolute top-7 hidden h-0.5 bg-linear-to-l from-brand via-gold to-brand',
+            p.steps.length === 4 ? 'inset-x-[12.5%] lg:block' : 'inset-x-[16.66%] md:block',
+          ]}
+        >
+        </li>
+        {
+          p.steps.map((step, i) => (
+            <li class="reveal relative text-center">
+              <span class="relative mx-auto flex size-14 items-center justify-center rounded-full bg-brand text-2xl font-extrabold text-white shadow-[0_0_0_8px_var(--color-surface)]">
+                {i + 1}
+              </span>
+              <p class="mt-5 text-lg font-bold">{step}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </section>
+
+  <slot />
+</BaseLayout>

@@ -1,0 +1,35 @@
+---
+import SolutionPage from '../components/SolutionPage.astro';
+import Hero3D from '../components/Hero3D.astro';
+import PhoneMockup from '../components/PhoneMockup.astro';
+import { BellRing, FileCheck, Scale, ShoppingBasket, Wallet, WifiOff } from '@lucide/astro';
+
+const benefits = [
+  { icon: Wallet, title: 'إجمالي ما لك في الشاشة الأولى', text: 'موزعًا حسب العملة، دون حساب يدوي آخر الشهر.' },
+  { icon: BellRing, title: 'تحصيل أسرع', text: 'تذكير تلقائي للزبون بدل المطالبة المحرجة.' },
+  { icon: Scale, title: 'لا خلاف على المبالغ', text: 'الزبون يرى الحركة نفسها فور تسجيلها.' },
+  { icon: FileCheck, title: 'كشف باسم محلك', text: 'بشعارك وبياناتك ورمز تحقق يثبت أصالته.' },
+  { icon: WifiOff, title: 'العمل دون إنترنت', text: 'المحل لا يتوقف إذا انقطعت الشبكة.' },
+  { icon: ShoppingBasket, title: 'طلبات من زبائنك', text: 'تصلك طلبات البضاعة والاستفسارات داخل التطبيق.' },
+];
+---
+
+<SolutionPage
+  seoTitle="مُثبَت لأصحاب المحلات — نظّم حسابات الآجل"
+  seoDescription="حوّل دفتر الآجل إلى نظام حسابات في هاتفك: إجمالي ما لك، وتذكير الزبائن، وكشوف باسم محلك."
+  eyebrow="لأصحاب المحلات"
+  title="حسابات عملائك منظمة، وديونك محفوظة"
+  lead="مُثبَت يحول دفتر الآجل إلى نظام حسابات بسيط في هاتفك. تعرف في أي لحظة كم لك عند الناس، ومن تأخر في السداد."
+  ctaLabel="أنشئ حساب متجرك"
+  highlights={['يعمل دون إنترنت', '9 عملات', 'كشوف برمز تحقق']}
+  benefitsTitle="ما الذي يتغير في محلك مع مُثبَت؟"
+  benefits={benefits}
+  fitTitle="لمن يناسب مُثبَت؟"
+  fitFor={['البقالات', 'الصيدليات', 'محلات الجملة', 'محلات التجزئة', 'الورش', 'كل نشاط يبيع بالآجل']}
+  stepsTitle="ابدأ في أربع خطوات"
+  steps={['سجّل برقم هاتفك', 'أنشئ محلك واختر عملتك', 'أضف عملاءك', 'سجّل أول حركة']}
+>
+  <Hero3D slot="visual" variant="merchant">
+    <PhoneMockup />
+  </Hero3D>
+</SolutionPage>

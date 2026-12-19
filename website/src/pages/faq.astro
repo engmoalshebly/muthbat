@@ -1,0 +1,58 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PageHero from '../components/PageHero.astro';
+import { faqs } from '../data/faq';
+
+const groups = [...new Set(faqs.map((f) => f.group))];
+---
+
+<BaseLayout
+  title="الأسئلة الشائعة — مُثبَت"
+  description="إجابات عن العمل دون إنترنت، وتصحيح الحركات، والاعتراضات، والعملات، وحماية بياناتك في مُثبَت."
+>
+  <PageHero
+    eyebrow="المساعدة"
+    title="الأسئلة الشائعة"
+    lead="إجابات سريعة عن أكثر ما يسأل عنه التجار والزبائن."
+  >
+    <p class="mt-4 text-muted">
+      لم تجد إجابتك؟ <a href="/contact" class="font-bold text-brand underline-offset-4 hover:underline">تواصل معنا</a>.
+    </p>
+  </PageHero>
+
+  <div class="container-page max-w-3xl py-16 sm:py-20">
+    {
+      groups.map((group) => (
+        <section class="mb-12" aria-labelledby={`g-${group}`}>
+          <h2 id={`g-${group}`} class="text-2xl">
+            {group}
+          </h2>
+          <div class="mt-5 divide-y divide-line rounded-card border border-line">
+            {faqs
+              .filter((f) => f.group === group)
+              .map((item) => (
+                <details class="group px-6 py-5">
+                  <summary class="flex cursor-pointer list-none items-center justify-between gap-4 text-lg font-bold">
+                    {item.q}
+                    <span
+                      class="text-2xl leading-none text-brand transition-transform group-open:rotate-45"
+                      aria-hidden="true"
+                    >
+                      +
+                    </span>
+                  </summary>
+                  <p class="mt-3 text-muted">{item.a}</p>
+                </details>
+              ))}
+          </div>
+        </section>
+      ))
+    }
+  </div>
+</BaseLayout>
+
+<style>
+  summary::-webkit-details-marker {
+    display: none;
+  }
+</style>

@@ -1,0 +1,116 @@
+---
+// No contact form yet: a form needs a service to receive messages.
+// Until one is chosen, each message type opens an email with its subject.
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PageHero from '../components/PageHero.astro';
+import { ChevronLeft, Clock, Mail, MessageCircle, ShieldAlert, Smartphone } from '@lucide/astro';
+import { site } from '../data/site';
+
+const topics = ['استفسار', 'مشكلة تقنية', 'اقتراح', 'شراكة'];
+const mailto = (subject?: string) =>
+  `mailto:${site.supportEmail}${subject ? `?subject=${encodeURIComponent(subject)}` : ''}`;
+const inAppPath = ['الحساب', 'الدعم وطلبات الحساب', 'تواصل مع الدعم'];
+---
+
+<BaseLayout
+  title="تواصل معنا — مُثبَت"
+  description="راسل فريق مُثبَت بسؤالك أو مشكلتك عبر البريد أو من داخل التطبيق."
+  hideCta
+>
+  <PageHero
+    eyebrow="تواصل معنا"
+    title="نحن هنا لمساعدتك"
+    lead="لديك سؤال أو مشكلة أو اقتراح؟ راسلنا وسنرد عليك."
+  >
+    {
+      site.responseTime && (
+        <p class="mt-4 inline-flex items-center gap-2 text-muted">
+          <Clock size={18} aria-hidden="true" class="text-brand" />
+          نرد {site.responseTime}
+        </p>
+      )
+    }
+  </PageHero>
+
+  <section class="section" aria-label="طرق التواصل">
+    <div class="container-page grid gap-5 lg:grid-cols-2">
+      <!-- Email -->
+      <article class="reveal card flex flex-col p-8">
+        <span class="flex size-12 items-center justify-center rounded-card bg-brand text-white">
+          <Mail size={24} aria-hidden="true" />
+        </span>
+        <h2 class="mt-5 text-2xl">البريد الإلكتروني</h2>
+        <a href={mailto()} class="mt-2 text-lg font-bold text-brand hover:underline" dir="ltr">
+          {site.supportEmail}
+        </a>
+        <p class="mt-6 text-sm font-bold text-muted">اختر نوع رسالتك ليفتح بريدك بالعنوان المناسب:</p>
+        <ul class="mt-3 flex flex-wrap gap-2">
+          {
+            topics.map((t) => (
+              <li>
+                <a
+                  href={mailto(`${t} — ${site.name}`)}
+                  class="inline-flex rounded-full border border-line px-4 py-2 text-sm font-medium transition-colors hover:border-brand hover:text-brand"
+                >
+                  {t}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </article>
+
+      <!-- In the app -->
+      <article class="reveal card flex flex-col p-8">
+        <span class="flex size-12 items-center justify-center rounded-card bg-brand text-white">
+          <Smartphone size={24} aria-hidden="true" />
+        </span>
+        <h2 class="mt-5 text-2xl">من داخل التطبيق</h2>
+        <p class="mt-2 text-muted">ويصلك الرد داخل التطبيق.</p>
+        <ol class="mt-6 flex flex-wrap items-center gap-2 text-sm font-bold">
+          {
+            inAppPath.map((step, i) => (
+              <li class="flex items-center gap-2">
+                <span class="rounded-control bg-surface px-3 py-2">{step}</span>
+                {i < inAppPath.length - 1 && <ChevronLeft size={16} aria-hidden="true" class="text-muted" />}
+              </li>
+            ))
+          }
+        </ol>
+      </article>
+
+      {
+        site.supportWhatsApp && (
+          <article class="reveal card flex flex-col p-8 lg:col-span-2">
+            <span class="flex size-12 items-center justify-center rounded-card bg-brand text-white">
+              <MessageCircle size={24} aria-hidden="true" />
+            </span>
+            <h2 class="mt-5 text-2xl">واتساب الدعم</h2>
+            <a
+              href={`https://wa.me/${site.supportWhatsApp}`}
+              class="mt-2 text-lg font-bold text-brand hover:underline"
+              dir="ltr"
+              rel="noopener"
+            >
+              +{site.supportWhatsApp}
+            </a>
+          </article>
+        )
+      }
+    </div>
+
+    <div class="container-page mt-8">
+      <p class="reveal flex items-start gap-3 rounded-card border border-warning/30 bg-[#fdf6ec] p-5 text-warning">
+        <ShieldAlert size={22} aria-hidden="true" class="mt-0.5 shrink-0" />
+        <span class="font-medium">لا ترسل كلمة المرور أو رمز التحقق لأي شخص، وفريق مُثبَت لن يطلبهما منك.</span>
+      </p>
+    </div>
+
+    <div class="container-page mt-12 text-center">
+      <p class="text-muted">
+        قد تجد إجابتك أسرع في
+        <a href="/faq" class="font-bold text-brand hover:underline">الأسئلة الشائعة</a>.
+      </p>
+    </div>
+  </section>
+</BaseLayout>

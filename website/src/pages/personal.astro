@@ -1,0 +1,32 @@
+---
+import SolutionPage from '../components/SolutionPage.astro';
+import Hero3D from '../components/Hero3D.astro';
+import PersonalScreen from '../components/PersonalScreen.astro';
+import { ChartPie, CloudUpload, DatabaseBackup, Lock, Zap } from '@lucide/astro';
+
+const benefits = [
+  { icon: Zap, title: 'بدء فوري', text: 'افتح التطبيق وابدأ التسجيل مباشرة.' },
+  { icon: Lock, title: 'خصوصية كاملة', text: 'بياناتك على هاتفك فقط، مشفرة.' },
+  { icon: ChartPie, title: 'تقارير وتصنيفات', text: 'اعرف إجمالي ما لك ومن أكثر من عليه دين.' },
+  { icon: DatabaseBackup, title: 'نسخة احتياطية مشفرة', text: 'احفظها واستعدها على هاتف جديد.' },
+  { icon: CloudUpload, title: 'انتقل للسحابة متى شئت', text: 'انقل دفترك كاملًا إلى حساب متجر إن كبر نشاطك.' },
+];
+---
+
+<SolutionPage
+  seoTitle="دفتر ديون شخصي دون تسجيل — مُثبَت"
+  seoDescription="سجّل ما لك وما عليك مع الأهل والأصدقاء في دفتر مشفر على جهازك، دون حساب أو إنترنت."
+  eyebrow="للأفراد"
+  title="دفترك الشخصي، دون تسجيل أو إنترنت"
+  lead="سجّل ما لك وما عليك مع الأهل والأصدقاء والزملاء. الدفتر محفوظ على جهازك ومشفر، ولا يحتاج رقم هاتف أو حسابًا."
+  ctaLabel="ابدأ دفترك الآن"
+  highlights={['دون رقم هاتف', 'دون إنترنت', 'مشفر على جهازك']}
+  benefitsTitle="كل ما لك وما عليك، في جيبك"
+  benefits={benefits}
+  stepsTitle="أسهل بداية"
+  steps={['حمّل التطبيق', 'اختر «مستخدم عادي»', 'سجّل أول دين']}
+>
+  <Hero3D slot="visual" variant="personal">
+    <PersonalScreen />
+  </Hero3D>
+</SolutionPage>

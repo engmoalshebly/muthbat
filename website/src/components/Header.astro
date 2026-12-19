@@ -1,0 +1,130 @@
+---
+import { Image } from 'astro:assets';
+import { ChevronDown, Menu, X } from '@lucide/astro';
+import logo from '../assets/brand/logo-horizontal.png';
+import DownloadButton from './DownloadButton.astro';
+import { mainNav, solutionsNav, site } from '../data/site';
+
+const path = Astro.url.pathname.replace(/\/$/, '') || '/';
+const isCurrent = (href: string) => path === (href.replace(/\/$/, '') || '/');
+const solutionsActive = solutionsNav.some((l) => isCurrent(l.href));
+---
+
+<header data-site-header class="sticky top-0 z-40 border-b border-line/70 bg-white/90 backdrop-blur">
+  <div class="container-page flex h-18 items-center justify-between gap-6">
+    <a href="/" class="shrink-0" aria-label={`${site.name} — الرئيسية`}>
+      <Image src={logo} alt="" width={120} height={40} densities={[1, 2, 3]} loading="eager" class="h-10 w-auto" />
+    </a>
+
+    <!-- Desktop navigation -->
+    <nav aria-label="القائمة الرئيسية" class="hidden lg:block">
+      <ul class="flex items-center gap-1 text-[15px] font-medium">
+        <li>
+          <a href={mainNav[0].href} class="nav-link" aria-current={isCurrent(mainNav[0].href) ? 'page' : undefined}>
+            {mainNav[0].label}
+          </a>
+        </li>
+        <li class="relative">
+          <details class="solutions group">
+            <summary class:list={['nav-link flex cursor-pointer list-none items-center gap-1', solutionsActive && 'text-brand']}>
+              الحلول
+              <ChevronDown size={16} aria-hidden="true" class="transition-transform group-open:rotate-180" />
+            </summary>
+            <ul class="absolute start-0 top-full mt-2 w-64 rounded-card border border-line bg-white p-2 shadow-lg">
+              {
+                solutionsNav.map((link) => (
+                  <li>
+                    <a
+                      href={link.href}
+                      class="block rounded-control px-3 py-2 hover:bg-surface"
+                      aria-current={isCurrent(link.href) ? 'page' : undefined}
+                    >
+                      <span class="block font-bold text-ink">{link.label}</span>
+                      <span class="block text-sm text-muted">{link.note}</span>
+                    </a>
+                  </li>
+                ))
+              }
+            </ul>
+          </details>
+        </li>
+        {
+          mainNav.slice(1).map((link) => (
+            <li>
+              <a href={link.href} class="nav-link" aria-current={isCurrent(link.href) ? 'page' : undefined}>
+                {link.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <div class="flex items-center gap-2">
+      <DownloadButton class="hidden sm:inline-flex" />
+
+      <!-- Mobile navigation -->
+      <details class="mobile-menu group lg:hidden">
+        <summary
+          class="flex size-11 cursor-pointer list-none items-center justify-center rounded-control border border-line"
+          aria-label="فتح القائمة"
+        >
+          <Menu size={22} aria-hidden="true" class="group-open:hidden" />
+          <X size={22} aria-hidden="true" class="hidden group-open:block" />
+        </summary>
+        <nav
+          aria-label="القائمة الرئيسية"
+          class="absolute inset-x-0 top-full border-b border-line bg-white px-5 pb-6 pt-2 shadow-lg"
+        >
+          <ul class="flex flex-col text-lg font-medium">
+            <li><a href={mainNav[0].href} class="mobile-link">{mainNav[0].label}</a></li>
+            {solutionsNav.map((link) => <li><a href={link.href} class="mobile-link">{link.label}</a></li>)}
+            {mainNav.slice(1).map((link) => <li><a href={link.href} class="mobile-link">{link.label}</a></li>)}
+          </ul>
+          <DownloadButton class="mt-4 w-full" />
+        </nav>
+      </details>
+    </div>
+  </div>
+</header>
+
+<style>
+  @reference '../styles/global.css';
+
+  .nav-link {
+    @apply rounded-control px-3 py-2 text-ink transition-colors hover:text-brand;
+  }
+  .nav-link[aria-current='page'] {
+    @apply text-brand;
+  }
+  .mobile-link {
+    @apply block border-b border-line py-3 text-ink;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+</style>
+
+<script>
+  // Close the open menu on a click outside it, on Escape, and after choosing a link.
+  const menus = document.querySelectorAll<HTMLDetailsElement>('details.solutions, details.mobile-menu');
+
+  const closeAll = (except?: HTMLDetailsElement) => {
+    menus.forEach((menu) => {
+      if (menu !== except) menu.open = false;
+    });
+  };
+
+  document.addEventListener('click', (event) => {
+    const inside = (event.target as Element).closest('details.solutions, details.mobile-menu');
+    closeAll(inside as HTMLDetailsElement | undefined);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const open = [...menus].find((menu) => menu.open);
+    if (!open) return;
+    open.open = false;
+    open.querySelector('summary')?.focus();
+  });
+</script>

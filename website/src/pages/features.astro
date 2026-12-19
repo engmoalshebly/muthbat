@@ -1,0 +1,171 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PageHero from '../components/PageHero.astro';
+import IconCard from '../components/IconCard.astro';
+import {
+  ArrowLeftRight,
+  Bell,
+  BellRing,
+  BookOpenCheck,
+  Building2,
+  CalendarCheck,
+  ChartColumn,
+  ChartPie,
+  CircleAlert,
+  Coins,
+  Contact,
+  CopyCheck,
+  FileCheck,
+  FileDown,
+  FileStack,
+  FileText,
+  Layers,
+  ListOrdered,
+  MessageSquareWarning,
+  MessagesSquare,
+  Paperclip,
+  PenLine,
+  RefreshCw,
+  Search,
+  Share2,
+  ShoppingBasket,
+  Store,
+  Tags,
+  TrendingUp,
+  UserCheck,
+  Wallet,
+  WifiOff,
+} from '@lucide/astro';
+
+const groups = [
+  {
+    id: 'recording',
+    icon: PenLine,
+    title: 'التسجيل والمتابعة',
+    items: [
+      { icon: ArrowLeftRight, title: 'أنواع الحركات', text: 'سجّل دينًا أو دفعة أو خصمًا أو تسوية، مع التاريخ والوصف.' },
+      { icon: Tags, title: 'التصنيفات', text: 'صنّف كل عملية لتعرف أين تذهب ديونك وتحصيلاتك.' },
+      { icon: Paperclip, title: 'مرفقات السندات', text: 'أرفق صورة الفاتورة أو السند مع الحركة.' },
+      { icon: UserCheck, title: 'حالة كل عميل', text: 'مديون، أو مسدد، أو له رصيد مقدم، بنظرة واحدة.' },
+      { icon: ListOrdered, title: 'سجل متسلسل', text: 'كل حركات العميل مرتبة مع الرصيد بعد كل حركة.' },
+      { icon: Search, title: 'بحث وفرز', text: 'ابحث بالاسم أو رقم الهاتف، ورتّب حسب الاسم أو الأعلى مديونية.' },
+      { icon: Contact, title: 'جهات الاتصال', text: 'أضف العميل من جهات اتصال هاتفك مباشرة.' },
+    ],
+  },
+  {
+    id: 'offline',
+    icon: WifiOff,
+    title: 'العمل دون إنترنت',
+    items: [
+      { icon: WifiOff, title: 'تسجيل دون اتصال', text: 'التطبيق يعمل كاملًا دون إنترنت.' },
+      { icon: RefreshCw, title: 'مزامنة تلقائية', text: 'الحركات تُرسل للخادم تلقائيًا عند عودة الاتصال.' },
+      { icon: CopyCheck, title: 'لا تكرار', text: 'الحركة لا تُسجل مرتين حتى لو انقطعت الشبكة أثناء الإرسال.' },
+      { icon: CircleAlert, title: 'العمليات المرفوضة', text: 'إن رفض الخادم حركة، تظهر لك مع سبب الرفض.' },
+    ],
+  },
+  {
+    id: 'currencies',
+    icon: Coins,
+    title: 'العملات',
+    items: [
+      {
+        icon: Coins,
+        title: '9 عملات',
+        text: 'الريال اليمني والسعودي والعماني والقطري، والدولار، والدرهم، والدينار الكويتي والبحريني، واليورو.',
+      },
+      { icon: Wallet, title: 'رصيد لكل عملة', text: 'كل عملة لها رصيد مستقل، ولا تُجمع العملات المختلفة في رقم واحد.' },
+      { icon: FileStack, title: 'كشف لكل عملة', text: 'ملف PDF بصفحة مستقلة لكل عملة.' },
+    ],
+  },
+  {
+    id: 'reports',
+    icon: FileText,
+    title: 'الكشوف والتقارير',
+    items: [
+      { icon: FileCheck, title: 'كشف حساب موثق', text: 'رصيد افتتاحي وختامي ورمز تحقق رقمي يُفحص على الويب.' },
+      { icon: ChartColumn, title: 'التقرير المالي', text: 'إجماليات الديون والدفعات والخصومات لأي فترة تختارها.' },
+      { icon: TrendingUp, title: 'أعلى المدينين', text: 'أعلى 5 أرصدة مستحقة في الفترة.' },
+      { icon: ChartPie, title: 'تحليل العملاء', text: 'حالة العملاء والعمليات حسب التصنيف.' },
+      { icon: FileDown, title: 'التصدير', text: 'تقرير ملخص أو تفصيلي بصيغة PDF أو جدول Excel.' },
+      { icon: Share2, title: 'المشاركة', text: 'أرسل السند أو الكشف عبر واتساب.' },
+    ],
+  },
+  {
+    id: 'customers',
+    icon: MessagesSquare,
+    title: 'التواصل مع الزبون',
+    items: [
+      { icon: Bell, title: 'الإشعارات', text: 'الزبون يصله إشعار بكل حركة جديدة.' },
+      { icon: MessageSquareWarning, title: 'الاعتراضات', text: 'الزبون يعترض، والتاجر يرد ويعالج بقيد تصحيحي موثق.' },
+      { icon: ShoppingBasket, title: 'طلبات الزبائن', text: 'الزبون يرسل طلب بضاعة أو استفسارًا، والتاجر يقبله أو يرفضه ويرد عليه.' },
+      {
+        icon: BellRing,
+        title: 'التذكير التلقائي',
+        text: 'قبل الاستحقاق، وفي يومه، وبعد التأخر، برسالة تكتبها أنت وفي الأوقات التي تحددها.',
+      },
+    ],
+  },
+  {
+    id: 'business',
+    icon: Building2,
+    title: 'للمحلات الأكبر',
+    items: [
+      { icon: Store, title: 'ملف المحل', text: 'الاسم والشعار والبيانات تظهر في الكشوف وملفات PDF.' },
+      { icon: BookOpenCheck, title: 'المحاسبة المتقدمة', text: 'قيود يومية متوازنة، ومطابقة الدفتر العام مع أرصدة العملاء.' },
+      { icon: CalendarCheck, title: 'إقفال الفترات', text: 'إقفال فترة محاسبية بعد مراجعتها.' },
+      { icon: Layers, title: 'أكثر من مساحة', text: 'تنقّل بين متجرك وحسابك كزبون ودفاتر جهازك دون تسجيل خروج.' },
+    ],
+  },
+];
+---
+
+<BaseLayout
+  title="مميزات مُثبَت — تسجيل، تقارير، كشوف موثقة"
+  description="تسجيل الديون دون إنترنت، وتذكير تلقائي، وتقارير PDF وExcel، وكشوف برمز تحقق، و9 عملات برصيد مستقل."
+>
+  <PageHero
+    eyebrow="المميزات"
+    title="مميزات صُممت لحفظ كل حق"
+    lead="من تسجيل أول دين إلى كشف حساب موثق، كل ما يحتاجه المحل والزبون في تطبيق واحد."
+  >
+    <nav aria-label="مجموعات المميزات" class="mt-8">
+      <ul class="flex flex-wrap gap-2">
+        {
+          groups.map(({ id, icon: Icon, title }) => (
+            <li>
+              <a
+                href={`#${id}`}
+                class="inline-flex items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-sm font-medium transition-colors hover:border-brand hover:text-brand"
+              >
+                <Icon size={16} aria-hidden="true" class="text-brand" />
+                {title}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+  </PageHero>
+
+  {
+    groups.map(({ id, icon: Icon, title, items }, i) => (
+      <section id={id} class:list={['section', i % 2 === 1 && 'bg-surface']} aria-labelledby={`${id}-title`}>
+        <div class="container-page">
+          <div class="reveal flex items-center gap-4">
+            <span class="flex size-12 items-center justify-center rounded-card bg-brand text-white">
+              <Icon size={24} aria-hidden="true" />
+            </span>
+            <h2 id={`${id}-title`} class="section-title">
+              {title}
+            </h2>
+          </div>
+          <div class="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {items.map((item) => (
+              <IconCard icon={item.icon} title={item.title} text={item.text} />
+            ))}
+          </div>
+        </div>
+      </section>
+    ))
+  }
+</BaseLayout>
