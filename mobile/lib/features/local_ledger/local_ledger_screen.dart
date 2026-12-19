@@ -1305,7 +1305,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                         FilledButton(
                           style: FilledButton.styleFrom(
                             backgroundColor: LocalPalette.teal,
-                            minimumSize: const Size(double.infinity, 54),
+                            minimumSize: const Size(double.infinity, 46),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(
                                 AppDecorations.radiusMedium,
@@ -1667,13 +1667,7 @@ class _LocalAccountScreenState extends ConsumerState<LocalAccountScreen> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: LocalPalette.canvas,
     appBar: AppBar(
-      backgroundColor: AppColors.primary,
-      foregroundColor: AppColors.white,
-      systemOverlayStyle: SystemUiOverlayStyle.light,
-      titleTextStyle: Theme.of(context).textTheme.titleLarge?.copyWith(
-        color: AppColors.white,
-        fontWeight: FontWeight.w700,
-      ),
+      backgroundColor: LocalPalette.canvas,
       title: Text(
         otp
             ? 'تأكيد الرقم'
@@ -1767,7 +1761,7 @@ class _LocalAccountScreenState extends ConsumerState<LocalAccountScreen> {
           const SizedBox(height: 24),
           FilledButton(
             style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(54),
+              minimumSize: const Size.fromHeight(46),
               backgroundColor: LocalPalette.teal,
             ),
             onPressed: busy ? null : submit,

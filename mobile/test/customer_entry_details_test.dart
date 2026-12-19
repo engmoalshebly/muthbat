@@ -49,7 +49,7 @@ void main() {
       ),
     );
     expect(find.text('بقالة الاختبار'), findsOneWidget);
-    expect(find.text('25 YER'), findsOneWidget);
+    expect(find.text('\u206625\u2069 ر.ي'), findsOneWidget);
     expect(find.text('سداد حساب'), findsOneWidget);
     expect(find.text('تعديل'), findsNothing);
     expect(find.text('حذف'), findsNothing);
@@ -117,6 +117,8 @@ void main() {
       });
       expect(find.text('متابعة طلبك'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      // Let the confirmation notice at the top close on its own.
+      await tester.pump(const Duration(seconds: 6));
     },
   );
 

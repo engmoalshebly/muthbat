@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_scale.dart';
+import 'package:muthbat/app/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
@@ -230,7 +231,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           decoration: compactAuthDecoration(
             _selectedType == UserAccountType.merchant ? 'اسم المنشأة' : 'اسمك',
             error: _nameError,
-            fillColor: Colors.white,
+            fillColor: AppColors.white,
           ),
         ),
         const SizedBox(height: 12),
@@ -248,7 +249,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           decoration: compactAuthDecoration(
             'رقم الهاتف',
             error: _phoneError,
-            fillColor: Colors.white,
+            fillColor: AppColors.white,
             prefix: CountryCodePickerButton(
               selectedCountry: _selectedCountry,
               onSelected: (v) {
@@ -280,7 +281,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           decoration: compactAuthDecoration(
             'كلمة المرور · 8 أحرف على الأقل',
             error: _passwordError,
-            fillColor: Colors.white,
+            fillColor: AppColors.white,
             suffix: IconButton(
               tooltip: 'إظهار أو إخفاء كلمة المرور',
               icon: Icon(
@@ -311,7 +312,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           decoration: compactAuthDecoration(
             'تأكيد كلمة المرور',
             error: _confirmPasswordError,
-            fillColor: Colors.white,
+            fillColor: AppColors.white,
             suffix: IconButton(
               tooltip: 'إظهار أو إخفاء تأكيد كلمة المرور',
               icon: Icon(

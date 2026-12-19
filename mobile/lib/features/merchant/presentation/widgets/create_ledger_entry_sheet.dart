@@ -319,7 +319,7 @@ class _CreateLedgerEntrySheetState
             style: FilledButton.styleFrom(
               backgroundColor: accent,
               foregroundColor: AppColors.white,
-              minimumSize: const Size.fromHeight(54),
+              minimumSize: const Size.fromHeight(46),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(
                   AppDecorations.radiusMedium,

@@ -178,8 +178,6 @@ class _BusinessProfileEditScreenState
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         title: const Text('بيانات المتجر'),
-        backgroundColor: AppColors.white,
-        foregroundColor: AppColors.textPrimary,
         elevation: 0,
       ),
       body: Form(

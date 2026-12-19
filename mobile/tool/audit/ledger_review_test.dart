@@ -86,7 +86,7 @@ void main() {
       ),
     );
 
-    expect(find.text('0.001 KWD'), findsOneWidget);
+    expect(find.text('\u20660.001\u2069 د.ك'), findsOneWidget);
   });
   test('repeating an older restore preserves one historical copy', () async {
     sqfliteFfiInit();

@@ -17,7 +17,6 @@ import 'dart:async';
 import 'dart:convert';
 import '../../../../app/router/app_routes.dart';
 import '../../../../core/sync/sync_engine.dart';
-import 'package:flutter/services.dart';
 
 class DisputeDetailScreen extends ConsumerStatefulWidget {
   final DisputeModel dispute;
@@ -212,20 +211,17 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
       resizeToAvoidBottomInset: true,
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: AppColors.white,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
         elevation: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               'تفاصيل الاعتراض',
-              style: AppTypography.titleMedium(color: AppColors.white),
+              style: AppTypography.titleMedium(),
             ),
             Text(
               _dispute.customerDisplayName ?? 'معاملة مالية',
-              style: AppTypography.caption(color: AppColors.accentGold),
+              style: AppTypography.caption(color: AppColors.textMuted),
             ),
           ],
         ),
@@ -236,13 +232,13 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
               icon: const Icon(
                 Icons.gavel_rounded,
                 size: 18,
-                color: AppColors.accentGold,
+                color: AppColors.primary,
               ),
               label: const Text(
                 'اتخاذ قرار',
                 style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.accentGold,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primary,
                 ),
               ),
             ),
@@ -381,7 +377,7 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                       ),
                     if (_dispute.createdAt != null)
                       Text(
-                        'تاريخ الفتح: ${DateFormat('yyyy/MM/dd - hh:mm a').format(DateTime.parse(_dispute.createdAt!).toLocal())}',
+                        'تاريخ الفتح: ${DateFormat('yyyy/MM/dd - hh:mm a', 'ar').format(DateTime.parse(_dispute.createdAt!).toLocal())}',
                         style: AppTypography.caption(
                           color: AppColors.textSecondary,
                         ),

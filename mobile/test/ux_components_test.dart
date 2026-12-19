@@ -49,7 +49,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('12,345,678.9 SAR'), findsOneWidget);
+    expect(find.text('\u206612,345,678.9\u2069 ر.س'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('لك')).dy,
       greaterThan(tester.getTopLeft(find.text('عليك')).dy),

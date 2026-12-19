@@ -219,7 +219,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.widget<Text>(find.text('متابعة طلبك')).style?.color,
-        AppColors.white,
+        AppColors.textPrimary,
       );
       expect(find.text('متجر الاختبار'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('رد التاجر'), 200);
@@ -293,7 +293,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('وافق التاجر • صُحح المبلغ'), findsOneWidget);
       expect(
-        find.text('المبلغ قبل التصحيح: 100 SAR\nالمبلغ بعد التصحيح: 80 SAR'),
+        find.text('المبلغ قبل التصحيح: \u2066100\u2069 ر.س\nالمبلغ بعد التصحيح: \u206680\u2069 ر.س'),
         findsOneWidget,
       );
       expect(find.byType(TextField), findsNothing);

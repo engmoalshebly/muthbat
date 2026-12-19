@@ -190,7 +190,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           decoration: compactAuthDecoration(
             'رقم الهاتف',
             error: _phoneError,
-            fillColor: Colors.white,
+            fillColor: AppColors.white,
             prefix: CountryCodePickerButton(
               selectedCountry: _selectedCountry,
               onSelected: (v) {
@@ -220,7 +220,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           decoration: compactAuthDecoration(
             'كلمة المرور',
             error: _passwordError,
-            fillColor: Colors.white,
+            fillColor: AppColors.white,
             suffix: IconButton(
               tooltip: 'إظهار أو إخفاء كلمة المرور',
               icon: Icon(

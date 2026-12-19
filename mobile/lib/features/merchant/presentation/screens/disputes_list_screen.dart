@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
@@ -11,7 +12,6 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../data/models/dispute_model.dart';
 import '../controllers/merchant_controller.dart';
-import 'package:flutter/services.dart';
 
 class DisputesListScreen extends ConsumerStatefulWidget {
   const DisputesListScreen({super.key});
@@ -65,20 +65,18 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: AppColors.white,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
         elevation: 0,
         title: Text(
           'الاعتراضات والنزاعات',
-          style: AppTypography.titleMedium(color: AppColors.white),
+          style: AppTypography.titleMedium(),
         ),
         bottom: TabBar(
           controller: _tabController,
-          indicatorColor: AppColors.accentGold,
+          indicatorColor: AppColors.primary,
           indicatorWeight: 3,
-          labelColor: AppColors.white,
-          unselectedLabelColor: AppColors.white60,
+          labelColor: AppColors.primary,
+          unselectedLabelColor: AppColors.textMuted,
+          dividerColor: AppColors.borderLight,
           tabs: [
             Tab(
               child: Row(
@@ -215,7 +213,6 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
       );
     }
 
-    final currencyFormatter = NumberFormat('#,##0.##');
 
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -387,7 +384,7 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
                       children: [
                         if (item.entryAmount != null)
                           Text(
-                            'المبلغ المعترض عليه: ${currencyFormatter.format(item.entryAmount)} $currency',
+                            'المبلغ المعترض عليه: ${formatMoneyAmount(item.entryAmount!, item.currencyCode ?? currency)}',
                             style: const TextStyle(
                               fontWeight: FontWeight.w500,
                               fontSize: AppTypeSize.detail,

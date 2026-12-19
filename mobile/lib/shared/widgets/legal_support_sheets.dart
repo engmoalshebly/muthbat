@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -231,7 +232,7 @@ Future<void> openSupportSheet(BuildContext context) {
                       ClipboardData(text: values.supportEmail),
                     );
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
+                      TopNotice.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
                             'لا يوجد تطبيق بريد؛ تم نسخ بريد الدعم إلى الحافظة.',
@@ -252,7 +253,7 @@ Future<void> openSupportSheet(BuildContext context) {
                     ClipboardData(text: values.supportEmail),
                   );
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    TopNotice.of(context).showSnackBar(
                       const SnackBar(content: Text('تم نسخ بريد الدعم')),
                     );
                   }
@@ -493,8 +494,6 @@ Future<void> _launchExternal(
 }) async {
   final opened = await _tryLaunchExternal(uri);
   if (!opened && context.mounted) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(fallbackMessage)));
+    TopNotice.of(context).showSnackBar(SnackBar(content: Text(fallbackMessage)));
   }
 }

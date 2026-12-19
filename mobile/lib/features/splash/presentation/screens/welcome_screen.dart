@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../auth/presentation/widgets/entry_visual_theme.dart';
 import '../widgets/welcome_illustration.dart';
@@ -63,7 +64,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(
+      TopNotice.of(context).showSnackBar(
         const SnackBar(content: Text('تعذر حفظ اختيارك. حاول مجددًا.')),
       );
     }

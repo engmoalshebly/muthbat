@@ -156,7 +156,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           decoration: const BoxDecoration(
             color: AppColors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -422,7 +422,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
         decoration: const BoxDecoration(
           color: AppColors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -625,10 +625,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         label: const Text('إضافة عملية'),
       ),
       appBar: AppBar(
-        backgroundColor: AppColors.surfaceLight,
-        surfaceTintColor: AppColors.transparent,
         elevation: 0,
-        centerTitle: true,
         iconTheme: const IconThemeData(color: AppColors.textPrimary),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -1906,7 +1903,6 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final formatter = NumberFormat('#,##0.####', 'ar');
     final amountSign = entry.direction == 'credit' ? '-' : '+';
 
     return Container(
@@ -1915,7 +1911,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
       ),
       decoration: const BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
       ),
       child: SafeArea(
         top: false,
@@ -1979,7 +1975,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '\u2066$amountSign${formatter.format(entry.amount)}\u2069 $currencySymbol',
+                      '\u2066$amountSign${formatAmountNumber(entry.amount, entry.currencyCode)}\u2069 $currencySymbol',
                       style: TextStyle(
                         color: _accentColor,
                         fontSize: AppTypeSize.heading,

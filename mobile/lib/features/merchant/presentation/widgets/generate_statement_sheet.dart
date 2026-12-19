@@ -129,7 +129,7 @@ class _GenerateStatementSheetState
       ),
       decoration: const BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

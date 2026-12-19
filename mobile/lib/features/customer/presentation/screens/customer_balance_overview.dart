@@ -1,8 +1,8 @@
 import 'package:muthbat/core/finance/money.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/shared/widgets/summary_card.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart' show NumberFormat;
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_decorations.dart';
 import '../../data/models/customer_summary_model.dart';
@@ -26,7 +26,6 @@ class CustomerBalanceOverview extends StatelessWidget {
       }
     }
     final shopsCount = summaries.map((s) => s.businessId).toSet().length;
-    final format = NumberFormat('#,##0.####');
 
     return SummaryCard(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -90,7 +89,10 @@ class CustomerBalanceOverview extends StatelessWidget {
                     final amounts = total.value
                         .map(
                           (v) =>
-                              format.format(Money.fromMinorUnits(v).toDouble()),
+                              formatAmountNumber(
+                                Money.fromMinorUnits(v).toDouble(),
+                                total.key,
+                              ),
                         )
                         .toList();
                     final longest = amounts
@@ -187,8 +189,7 @@ class _BalanceTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '$amount $currency',
-                  textDirection: TextDirection.ltr,
+                  '\u2066$amount\u2069 ${CurrencyCatalog.forCode(currency).symbol}',
                   style: TextStyle(
                     color: tint,
                     fontSize: AppTypeSize.action,

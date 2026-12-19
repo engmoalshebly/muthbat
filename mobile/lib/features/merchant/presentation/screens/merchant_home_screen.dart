@@ -1009,7 +1009,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       final occurred = DateTime.tryParse(entry.occurredAt)?.toLocal();
       final date = occurred == null
           ? entry.occurredAt
-          : DateFormat('d MMM، HH:mm', 'ar').format(occurred);
+          : DateFormat('d MMM، hh:mm a', 'ar').format(occurred);
       final typeLabel = switch (entry.entryType) {
         'debt' => 'دين',
         'payment' => 'سداد',
@@ -1338,8 +1338,8 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             isZero
                 ? 'خالص (0.00)'
                 : (hasDebt
-                      ? '${currencyFormatter.format(bal)} $defaultCurrency'
-                      : '${currencyFormatter.format(bal.abs())} $defaultCurrency'),
+                      ? formatMoneyAmount(bal, defaultCurrency)
+                      : formatMoneyAmount(bal.abs(), defaultCurrency)),
             style: TextStyle(
               fontSize: AppTypeSize.detail,
               fontWeight: FontWeight.w700,
@@ -2117,8 +2117,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           const SizedBox(height: 12),
           AccountIdentity(
             title: state.businessName.isEmpty ? 'متجري' : state.businessName,
-            role:
-                '${auth.displayName ?? 'التاجر'} • ${isOwner ? 'المالك' : 'عضو فريق'}',
+            // Skip the person's name when it just repeats the store name.
+            role: [
+              if ((auth.displayName ?? '').trim().isNotEmpty &&
+                  auth.displayName!.trim() != state.businessName.trim())
+                auth.displayName!.trim(),
+              isOwner ? 'المالك' : 'عضو فريق',
+            ].join(' • '),
             phone: auth.phoneNumber,
             avatar: BusinessLogoAvatar(
               name: state.businessName,

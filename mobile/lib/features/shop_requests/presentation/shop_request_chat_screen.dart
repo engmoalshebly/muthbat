@@ -623,10 +623,22 @@ class _Bubble extends StatelessWidget {
                       ),
                     ),
                     if (onReply != null) ...[
-                      const SizedBox(width: 6),
-                      InkWell(
-                        onTap: onReply,
-                        child: const Icon(Icons.reply_rounded, size: 16, color: AppColors.textMuted),
+                      const SizedBox(width: 2),
+                      // A 40px target around the small icon so it is easy to hit.
+                      IconButton(
+                        onPressed: onReply,
+                        tooltip: 'رد',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 40,
+                          height: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(
+                          Icons.reply_rounded,
+                          size: 20,
+                          color: AppColors.textMuted,
+                        ),
                       ),
                     ],
                   ],

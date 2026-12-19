@@ -94,7 +94,7 @@ void main() {
       );
       await note(tester);
       await review(tester);
-      expect(find.text('المبلغ بعد التصحيح: 80.5 SAR'), findsWidgets);
+      expect(find.text('المبلغ بعد التصحيح: \u206680.5\u2069 ر.س'), findsWidgets);
       expect(controller.decisions, isEmpty);
       await tester.tap(find.text('العودة للتعديل'));
       await tester.pumpAndSettle();

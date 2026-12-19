@@ -123,8 +123,9 @@ class AppTheme {
         ),
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.surfaceLight,
+        backgroundColor: AppColors.backgroundLight,
         foregroundColor: AppColors.textPrimary,
+        surfaceTintColor: AppColors.transparent,
         elevation: 0,
         centerTitle: true,
         toolbarHeight: 56,

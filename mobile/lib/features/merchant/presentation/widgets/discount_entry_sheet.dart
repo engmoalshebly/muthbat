@@ -114,7 +114,7 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
       ),
       decoration: const BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
       ),
       child: Form(
         key: _formKey,

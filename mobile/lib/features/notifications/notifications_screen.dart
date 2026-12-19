@@ -1,4 +1,6 @@
 import 'package:muthbat/shared/widgets/account_components.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'package:muthbat/core/formatting/date_display.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:async';
 import '../../core/database/app_database.dart';
@@ -237,7 +239,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       if (row != null && _current) await _open(row);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopNotice.of(context).showSnackBar(
           const SnackBar(content: Text('تعذر فتح الإشعار. أعد المحاولة.')),
         );
       }
@@ -485,7 +487,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       await _showNotice(row);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopNotice.of(context).showSnackBar(
           const SnackBar(
             content: Text('تعذر فتح الإشعار المحفوظ. أعد المحاولة.'),
           ),
@@ -569,7 +571,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
               PushNotificationService.instance.changes.value++;
             } catch (_) {
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
+                TopNotice.of(context).showSnackBar(
                   const SnackBar(content: Text('تعذر حفظ حالة القراءة.')),
                 );
               }
@@ -622,7 +624,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                       trailing: const Icon(Icons.chevron_right),
                       title: Text(row['title'] as String),
                       subtitle: Text(
-                        '${row['body']}\n${DateTime.tryParse(row['created_at'] as String)?.toLocal().toString().substring(0, 16) ?? ''}',
+                        '${row['body']}\n${DateTime.tryParse(row['created_at'] as String) == null ? '' : formatDateTime(DateTime.parse(row['created_at'] as String))}',
                       ),
                       isThreeLine: true,
                       onTap: () => _open(row),
@@ -688,7 +690,7 @@ class _NotificationSettingsScreenState
       PushNotificationService.instance.changes.value++;
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopNotice.of(context).showSnackBar(
           const SnackBar(content: Text('تعذر حفظ الإعداد. أعد المحاولة.')),
         );
       }

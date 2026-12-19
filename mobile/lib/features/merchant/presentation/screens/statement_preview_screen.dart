@@ -246,19 +246,16 @@ class StatementPreviewScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
-        backgroundColor: AppColors.primaryDark,
-        foregroundColor: AppColors.white,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
         elevation: 0,
         title: Text(
           isLocalPending ? 'كشف حساب محلي' : 'كشف حساب موثق',
-          style: AppTypography.titleMedium(color: AppColors.white),
+          style: AppTypography.titleMedium(),
         ),
         actions: [
           if (!isLocalPending)
             IconButton(
               tooltip: 'نسخ رمز التحقق',
-              icon: const Icon(AppIcons.copy, color: AppColors.accentGold),
+              icon: const Icon(AppIcons.copy, color: AppColors.primary),
               onPressed: () {
                 Clipboard.setData(
                   ClipboardData(text: statement.verificationCode),
@@ -680,7 +677,6 @@ ${isLocalPending ? 'الحالة: نسخة من بيانات الجهاز' : 'ر
   }
 
   Widget _buildCombinedPreview(BuildContext context) {
-    final formatter = NumberFormat('#,##0.##');
     final dateFormat = DateFormat('yyyy/MM/dd');
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
@@ -709,23 +705,23 @@ ${isLocalPending ? 'الحالة: نسخة من بيانات الجهاز' : 'ر
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.currencyCode,
+                      CurrencyCatalog.forCode(item.currencyCode).name,
                       style: AppTypography.titleMedium(
                         color: AppColors.primary,
                       ),
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'الرصيد الافتتاحي: ${formatter.format(item.openingBalance)} ${item.currencyCode}',
+                      'الرصيد الافتتاحي: ${formatMoneyAmount(item.openingBalance, item.currencyCode)}',
                     ),
                     Text(
-                      'الديون: ${formatter.format(item.totalDebits)} ${item.currencyCode}',
+                      'الديون: ${formatMoneyAmount(item.totalDebits, item.currencyCode)}',
                     ),
                     Text(
-                      'السدادات والخصومات: ${formatter.format(item.totalCredits)} ${item.currencyCode}',
+                      'السدادات والخصومات: ${formatMoneyAmount(item.totalCredits, item.currencyCode)}',
                     ),
                     Text(
-                      'الرصيد الختامي: ${formatter.format(item.closingBalance)} ${item.currencyCode}',
+                      'الرصيد الختامي: ${formatMoneyAmount(item.closingBalance, item.currencyCode)}',
                     ),
                     Text(
                       item.id.startsWith('statement-local-')
@@ -774,7 +770,7 @@ ${isLocalPending ? 'الحالة: نسخة من بيانات الجهاز' : 'ر
           ),
         ),
         Text(
-          '${formatter.format(amount)} $symbol',
+          '\u2066${formatter.format(amount)}\u2069 $symbol',
           style: TextStyle(
             fontSize: isBold ? 16 : 13,
             fontWeight: FontWeight.w700,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/theme/app_colors.dart';
@@ -71,7 +72,7 @@ class ShopEntryCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${entry.typeLabel} • \u2066$amount\u2069 ${entry.currencyCode}',
+                  '${entry.typeLabel} • \u2066$amount\u2069 ${CurrencyCatalog.forCode(entry.currencyCode).symbol}',
                   style: AppTypography.bodySmall(color: color).copyWith(
                     fontWeight: FontWeight.w500,
                   ),

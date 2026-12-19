@@ -1,9 +1,9 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/finance/money.dart';
@@ -49,7 +49,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
   }
 
   String _amount(num value) =>
-      '${NumberFormat('#,##0.####').format(value)} $_currency';
+      formatMoneyAmount(value, _currency);
 
   String get _decisionLabel => switch (_selectedResolution) {
     'partially_accepted' => 'قبول الاعتراض وتصحيح المبلغ',
@@ -181,7 +181,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
       ),
       decoration: const BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
       ),
       child: Form(
         key: _formKey,
@@ -283,7 +283,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
                   decoration: InputDecoration(
                     labelText: 'المبلغ الصحيح للعملية *',
                     hintText: 'أدخل المبلغ المتفق عليه',
-                    suffixText: _currency,
+                    suffixText: CurrencyCatalog.forCode(_currency).symbol,
                     filled: true,
                     fillColor: AppColors.backgroundLight,
                     border: OutlineInputBorder(

@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/shared/widgets/empty_state.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import '../../app/theme/app_icons.dart';
 import 'package:flutter/material.dart';
@@ -106,7 +107,10 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                   ),
                   Expanded(
                     child: matches.isEmpty
-                        ? const Center(child: Text('لا يوجد عميل مطابق'))
+                        ? const EmptyState(
+                            icon: Icons.person_search_outlined,
+                            title: 'لا يوجد عميل مطابق',
+                          )
                         : ListView.builder(
                             itemCount: matches.length,
                             itemBuilder: (_, index) {
@@ -274,7 +278,7 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: color,
-                minimumSize: const Size.fromHeight(50),
+                minimumSize: const Size.fromHeight(46),
               ),
               onPressed: saving ? null : save,
               icon: Icon(saving ? Icons.hourglass_top : Icons.check),

@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart' show NumberFormat;
+
 class CurrencyInfo {
   final String code;
   final String name;
@@ -146,3 +148,17 @@ class CurrencyCatalog {
         value.contains('â');
   }
 }
+
+/// Grouped digits with no more decimals than the currency has: two for the
+/// riyal, three for the Kuwaiti dinar, so 0.001 KWD never shows as 0.
+String formatAmountNumber(num value, String currencyCode) {
+  final scale = CurrencyCatalog.forCode(currencyCode).decimalScale.clamp(0, 4);
+  return NumberFormat(scale == 0 ? '#,##0' : '#,##0.${'#' * scale}')
+      .format(value);
+}
+
+/// The one way to show money on screen: the number kept left-to-right
+/// inside Arabic text, then the currency symbol (ر.ي rather than YER).
+String formatMoneyAmount(num value, String currencyCode) =>
+    '\u2066${formatAmountNumber(value, currencyCode)}\u2069 '
+    '${CurrencyCatalog.forCode(currencyCode).symbol}';

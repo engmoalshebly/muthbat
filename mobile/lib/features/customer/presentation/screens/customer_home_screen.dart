@@ -1,4 +1,6 @@
 import 'package:muthbat/shared/widgets/account_components.dart';
+import 'package:muthbat/shared/widgets/empty_state.dart';
+import 'package:muthbat/core/formatting/date_display.dart';
 import 'package:muthbat/shared/widgets/legal_support_sheets.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
@@ -48,7 +50,6 @@ class CustomerHomeScreen extends ConsumerStatefulWidget {
 
 class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     with WidgetsBindingObserver {
-  final currencyFormatter = NumberFormat('#,##0.####');
   final Set<String> _busyActions = {};
   String _businessSearch = '';
   int _selectedTab = 0;
@@ -308,7 +309,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${currencyFormatter.format(entry.amount)} ${_currencySymbol(entry.currencyCode)} • ${_relativeTime(entry.occurredAt)}',
+                                    '\u2066${formatAmountNumber(entry.amount, entry.currencyCode)}\u2069 ${_currencySymbol(entry.currencyCode)} • ${_relativeTime(entry.occurredAt)}',
                                     style: AppTypography.caption(
                                       color: AppColors.textSecondary,
                                     ),
@@ -465,7 +466,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                     icon: Icons.schedule_rounded,
                     label: state.updatedAt == null
                         ? 'لم يحدّث'
-                        : 'تحديث ${DateFormat('HH:mm').format(DateTime.parse(state.updatedAt!).toLocal())}',
+                        : 'تحديث ${formatTimeOfDay(DateTime.parse(state.updatedAt!))}',
                     color: AppColors.textMuted,
                     onTap: () => _showAccountStatusDetails(state, null),
                   ),
@@ -1137,7 +1138,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                         ),
                       ),
                       Text(
-                        '${currencyFormatter.format(entry.amount)} ${_currencySymbol(entry.currencyCode)}',
+                        '\u2066${formatAmountNumber(entry.amount, entry.currencyCode)}\u2069 ${_currencySymbol(entry.currencyCode)}',
                         style: AppTypography.titleSmall(
                           color: entry.direction == 'debit'
                               ? AppColors.debtRed
@@ -1500,9 +1501,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             ),
           ),
         if (state.summaries.isNotEmpty && visible.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(AppSpace.xl),
-            child: Text('لا توجد بقالة مطابقة للبحث'),
+          const EmptyState(
+            icon: Icons.search_off_rounded,
+            title: 'لا توجد بقالة مطابقة للبحث',
           ),
         if (state.summaries.isEmpty)
           Padding(
@@ -1631,7 +1632,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                           fit: BoxFit.scaleDown,
                           alignment: AlignmentDirectional.centerEnd,
                           child: Text(
-                            '\u2066${currencyFormatter.format(balance.abs())}\u2069 ${_currencySymbol(summary.currencyCode)}',
+                            '\u2066${formatAmountNumber(balance.abs(), summary.currencyCode)}\u2069 ${_currencySymbol(summary.currencyCode)}',
                             maxLines: 1,
                             textAlign: TextAlign.end,
                             style: TextStyle(

@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:typed_data';
 import 'package:file_saver/file_saver.dart';
@@ -80,7 +81,7 @@ class _LocalPdfPreviewState extends State<LocalPdfPreview> {
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        TopNotice.of(context).showSnackBar(
           const SnackBar(content: Text('تعذر إكمال العملية. حاول مرة أخرى.')),
         );
       }

@@ -1,9 +1,11 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'package:muthbat/core/formatting/date_display.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/database/app_database.dart';
@@ -141,9 +143,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
       if (_current) unawaited(_sync());
     } catch (e) {
       if (mounted && _current) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_actions.friendlyError(e))));
+        TopNotice.of(context).showSnackBar(SnackBar(content: Text(_actions.friendlyError(e))));
       }
     } finally {
       if (_current) setState(() => _sending = false);
@@ -168,7 +168,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
     final parsed = DateTime.tryParse(value?.toString() ?? '');
     return parsed == null
         ? ''
-        : DateFormat('yyyy/MM/dd HH:mm').format(parsed.toLocal());
+        : formatDateTime(parsed);
   }
 
   Color _statusColor(String? status) => switch (status) {
@@ -408,7 +408,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                   const SizedBox(width: 10),
                   Flexible(
                     child: Text(
-                      '${entry['amount'] ?? '—'} $currency',
+                      entry['amount'] == null ? '—' : formatMoneyAmount(num.tryParse('${entry['amount']}') ?? 0, '$currency'),
                       style: const TextStyle(
                         fontSize: AppTypeSize.subtitle,
                         fontWeight: FontWeight.w700,
@@ -459,7 +459,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                   if (dispute['corrected_amount'] != null) ...[
                     const SizedBox(height: 12),
                     Text(
-                      'المبلغ قبل التصحيح: ${entry['amount']} $currency\nالمبلغ بعد التصحيح: ${dispute['corrected_amount']} $currency',
+                      'المبلغ قبل التصحيح: ${formatMoneyAmount(num.tryParse('${entry['amount']}') ?? 0, '$currency')}\nالمبلغ بعد التصحيح: ${formatMoneyAmount(num.tryParse('${dispute['corrected_amount']}') ?? 0, '$currency')}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w500,
                         height: 1.9,
@@ -690,15 +690,11 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
       child: Scaffold(
         backgroundColor: AppColors.backgroundLight,
         appBar: AppBar(
-          backgroundColor: AppColors.primaryDark,
-          foregroundColor: AppColors.white,
           elevation: 0,
           scrolledUnderElevation: 0,
+          centerTitle: false,
           toolbarHeight:
               64 + (MediaQuery.textScalerOf(context).scale(16) - 16) * 2,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
-          ),
           titleSpacing: 4,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -708,7 +704,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                 style: const TextStyle(
                   fontSize: AppTypeSize.action,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.white,
+                  color: AppColors.textPrimary,
                 ),
               ),
               const SizedBox(height: 2),
@@ -720,7 +716,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: AppTypeSize.caption,
-                  color: AppColors.textWhiteSecondary,
+                  color: AppColors.textMuted,
                   height: 1.5,
                 ),
               ),
@@ -737,9 +733,9 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
             IconButton(
               onPressed: _syncing ? null : () => unawaited(_sync()),
               style: IconButton.styleFrom(
-                backgroundColor: AppColors.white.withValues(alpha: .12),
-                foregroundColor: AppColors.white,
-                disabledForegroundColor: AppColors.white60,
+                backgroundColor: AppColors.primaryContainer,
+                foregroundColor: AppColors.primary,
+                disabledForegroundColor: AppColors.textMuted,
               ),
               icon: const Icon(Icons.refresh_rounded, size: 21),
               tooltip: 'تحديث الطلبات',

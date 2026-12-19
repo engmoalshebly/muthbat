@@ -1,7 +1,9 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
+import 'package:muthbat/core/formatting/date_display.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../controllers/customer_controller.dart';
@@ -38,7 +40,7 @@ Future<bool> presentCustomerDispute(
     );
     if (!context.mounted || repository.userId != owner) return false;
     PushNotificationService.instance.changes.value++;
-    ScaffoldMessenger.of(context).showSnackBar(
+    TopNotice.of(context).showSnackBar(
       const SnackBar(
         content: Text(
           'طلبك محفوظ. سنرسله للتاجر عند توفر الإنترنت. تابع رده من «طلباتي للتاجر».',
@@ -48,9 +50,7 @@ Future<bool> presentCustomerDispute(
     return true;
   } catch (e) {
     if (context.mounted && repository.userId == owner) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(repository.friendlyError(e))));
+      TopNotice.of(context).showSnackBar(SnackBar(content: Text(repository.friendlyError(e))));
     }
     return false;
   }
@@ -276,7 +276,7 @@ class _DisputeDialogState extends State<_DisputeDialog> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '${widget.entry!['amount']} ${widget.entry!['currency_code']}\n${widget.entry!['description'] ?? ''}\n${DateTime.tryParse(widget.entry!['occurred_at']?.toString() ?? '') == null ? '' : DateFormat('yyyy/MM/dd HH:mm').format(DateTime.parse(widget.entry!['occurred_at'] as String).toLocal())}',
+                      '${formatMoneyAmount(num.tryParse('${widget.entry!['amount']}') ?? 0, '${widget.entry!['currency_code'] ?? ''}')}\n${widget.entry!['description'] ?? ''}\n${DateTime.tryParse(widget.entry!['occurred_at']?.toString() ?? '') == null ? '' : formatDateTime(DateTime.parse(widget.entry!['occurred_at'] as String))}',
                       style: const TextStyle(
                         height: 1.7,
                         color: AppColors.textSecondary,

@@ -30,11 +30,11 @@ void main() {
         ),
       ),
     );
-    expect(find.text('100 YER'), findsOneWidget);
-    expect(find.text('20 YER'), findsOneWidget);
-    expect(find.text('5 SAR'), findsOneWidget);
+    expect(find.text('\u2066100\u2069 ر.ي'), findsOneWidget);
+    expect(find.text('\u206620\u2069 ر.ي'), findsOneWidget);
+    expect(find.text('\u20665\u2069 ر.س'), findsOneWidget);
     expect(find.text('2 بقالات'), findsOneWidget);
-    expect(find.text('80 YER'), findsNothing);
+    expect(find.text('\u206680\u2069 ر.ي'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

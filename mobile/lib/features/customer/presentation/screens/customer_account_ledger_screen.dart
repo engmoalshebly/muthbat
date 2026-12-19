@@ -1,4 +1,7 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/shared/widgets/empty_state.dart';
+import 'package:muthbat/core/formatting/date_display.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_icons.dart';
@@ -322,7 +325,7 @@ class _CustomerAccountLedgerScreenState
           fit: BoxFit.scaleDown,
           alignment: AlignmentDirectional.centerStart,
           child: Text(
-            '\u2066${formatter.format(amount)}\u2069 ${widget.summary.currencyCode}',
+            formatMoneyAmount(amount, widget.summary.currencyCode),
             maxLines: 1,
             style: TextStyle(
               fontSize: AppTypeSize.action,
@@ -351,7 +354,7 @@ class _CustomerAccountLedgerScreenState
       'discount': 'خصم',
       'reversal': 'عكس',
     };
-    final formatter = NumberFormat('#,##0.####');
+    final formatter = NumberFormat('#,##0.##');
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
@@ -373,7 +376,7 @@ class _CustomerAccountLedgerScreenState
             ),
             const SizedBox(height: 2),
             Text(
-              'كشف الحساب • ${widget.summary.currencyCode}',
+              'كشف الحساب • ${CurrencyCatalog.forCode(widget.summary.currencyCode).name}',
               style: const TextStyle(
                 fontSize: AppTypeSize.caption,
                 color: AppColors.textSecondary,
@@ -539,7 +542,7 @@ class _CustomerAccountLedgerScreenState
             const SizedBox(height: 6),
             if (_updated != null)
               Text(
-                '${_cached ? 'نسخة الجهاز • آخر مزامنة' : 'آخر تحديث'}: ${DateFormat('yyyy/MM/dd HH:mm').format(DateTime.parse(_updated!).toLocal())}',
+                '${_cached ? 'نسخة الجهاز • آخر مزامنة' : 'آخر تحديث'}: ${formatDateTime(DateTime.parse(_updated!))}',
                 style: const TextStyle(
                   fontSize: AppTypeSize.caption,
                   color: AppColors.textMuted,
@@ -578,9 +581,9 @@ class _CustomerAccountLedgerScreenState
                 ),
               ),
             if (!_busy && _rows.isEmpty && _error == null)
-              const Padding(
-                padding: EdgeInsets.all(AppSpace.section),
-                child: Text('لا توجد حركات بهذه العملة.'),
+              const EmptyState(
+                icon: Icons.receipt_long_outlined,
+                title: 'لا توجد حركات بهذه العملة.',
               ),
             ..._rows
                 .where(
@@ -649,7 +652,7 @@ class _CustomerAccountLedgerScreenState
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              '\u2066${formatter.format(entry.amount)}\u2069 ${entry.currencyCode}',
+                              formatMoneyAmount(entry.amount, entry.currencyCode),
                               textAlign: TextAlign.end,
                               style: TextStyle(
                                 fontSize: AppTypeSize.label,

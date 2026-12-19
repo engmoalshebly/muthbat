@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:muthbat/shared/widgets/empty_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -587,7 +588,10 @@ class _AdvancedAccountingScreenState
 
   Widget _buildJournalsTab() {
     if (_journals.isEmpty) {
-      return const Center(child: Text('لا توجد قيود يومية مرحّلة بعد.'));
+      return const EmptyState(
+        icon: Icons.menu_book_outlined,
+        title: 'لا توجد قيود يومية مرحّلة بعد.',
+      );
     }
     final accountById = {
       for (final a in _accounts) a['id'].toString(): a,
@@ -888,11 +892,9 @@ class _AdvancedAccountingScreenState
           const SizedBox(height: 16),
         ],
         if (_periods.isEmpty)
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('لا توجد فترات محاسبية مقفلة بعد.'),
-            ),
+          const EmptyState(
+            icon: Icons.lock_clock_outlined,
+            title: 'لا توجد فترات محاسبية مقفلة بعد.',
           )
         else
           for (final p in _periods)

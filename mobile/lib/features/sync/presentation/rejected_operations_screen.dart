@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_scale.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -49,9 +50,7 @@ class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
       await SyncEngine.instance.triggerSync();
     } on StateError catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        TopNotice.of(context).showSnackBar(SnackBar(content: Text(error.message)));
       }
     }
     if (mounted) _refresh();

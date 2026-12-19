@@ -1,9 +1,10 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/core/finance/currency_info.dart';
+import 'package:muthbat/core/formatting/date_display.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_icons.dart';
-import 'package:intl/intl.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../widgets/customer_dispute_button.dart';
@@ -44,13 +45,13 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
       'البقالة': businessName,
       'نوع العملية': type,
       'المبلغ':
-          '${NumberFormat('#,##0.####').format(entry['amount'] ?? 0)} ${entry['currency_code'] ?? ''}',
+          formatMoneyAmount(num.tryParse('${entry['amount'] ?? 0}') ?? 0, '${entry['currency_code'] ?? ''}'),
       'الوصف': (entry['description']?.toString().trim().isNotEmpty ?? false)
           ? entry['description'].toString()
           : 'لم يُضف وصف لهذه الحركة',
       'التاريخ': date == null
           ? 'غير متاح'
-          : DateFormat('yyyy/MM/dd • HH:mm').format(date.toLocal()),
+          : formatDateTime(date),
       'حالة العملية': entry['is_reversed'] == true
           ? 'تم عكسها بقيد تصحيحي'
           : 'مسجلة في الحساب',
@@ -62,8 +63,8 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
       if ((entry['dispute_resolution_note'] as String?)?.isNotEmpty == true)
         'رد التاجر': entry['dispute_resolution_note'] as String,
       if (entry['dispute_resolved_at'] != null)
-        'تاريخ معالجة الاعتراض': DateFormat('yyyy/MM/dd • HH:mm').format(
-          DateTime.parse(entry['dispute_resolved_at'] as String).toLocal(),
+        'تاريخ معالجة الاعتراض': formatDateTime(
+          DateTime.parse(entry['dispute_resolved_at'] as String),
         ),
       if (entry['is_reversed'] == true)
         'حالة القيد': 'تم عكسه بقيد تصحيحي؛ الأصل محفوظ',

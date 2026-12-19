@@ -196,7 +196,7 @@ class SyncStatusIndicator extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
       ),
       builder: (ctx) => _SyncDetailsSheet(progress: progress),
     );

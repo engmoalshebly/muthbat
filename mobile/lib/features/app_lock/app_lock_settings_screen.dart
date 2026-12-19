@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_scale.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:flutter/material.dart';
 import '../auth/presentation/widgets/pin_code_fields.dart';
 
@@ -61,9 +62,7 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
     if (pin == null) return false;
     final ok = await AppLockService.instance.verifyPin(pin);
     if (!ok && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('رمز القفل غير صحيح')));
+      TopNotice.of(context).showSnackBar(const SnackBar(content: Text('رمز القفل غير صحيح')));
     }
     return ok;
   }

@@ -1,4 +1,5 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
+import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:async';
 import 'dart:io';
@@ -128,9 +129,7 @@ class _DaraiChatScreenState extends State<DaraiChatScreen> {
       });
       _scrollToBottom();
     } on Object catch (error) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('تعذر إرسال الرسالة: $error')));
+      TopNotice.of(context).showSnackBar(SnackBar(content: Text('تعذر إرسال الرسالة: $error')));
     }
   }
 
@@ -168,9 +167,7 @@ class _DaraiChatScreenState extends State<DaraiChatScreen> {
       _scrollToBottom();
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('تعذر رفع الصورة: $error')));
+      TopNotice.of(context).showSnackBar(SnackBar(content: Text('تعذر رفع الصورة: $error')));
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
