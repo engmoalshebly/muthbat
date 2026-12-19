@@ -33,7 +33,10 @@ void main() {
     expect(find.text('\u2066100\u2069 ر.ي'), findsOneWidget);
     expect(find.text('\u206620\u2069 ر.ي'), findsOneWidget);
     expect(find.text('\u20665\u2069 ر.س'), findsOneWidget);
-    expect(find.text('2 بقالات'), findsOneWidget);
+    // One card per currency: YER owes 100 across 2 shops, and the shop
+    // that owes the customer 20 is shown separately.
+    expect(find.text('ريال يمني'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
     expect(find.text('\u206680\u2069 ر.ي'), findsNothing);
     expect(tester.takeException(), isNull);
   });

@@ -1,4 +1,5 @@
 import 'package:muthbat/core/constants/asset_paths.dart';
+import 'package:muthbat/core/pdf/pdf_text.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -21,6 +22,9 @@ Future<Uint8List> localStatementPdf(
   DateTime? generatedAt,
   Map<String, List<LedgerEntryItemModel>> itemsByEntryId = const {},
 }) async {
+  // Names and descriptions are user text; see pdfSafe.
+  customer = pdfSafe(customer);
+  businessName = businessName == null ? null : pdfSafe(businessName);
   final font = pw.Font.ttf(
     await rootBundle.load(AssetPaths.fontRegular),
   );
@@ -77,13 +81,13 @@ Future<Uint8List> localStatementPdf(
         if (e['is_reversed'] == 1 || e['is_reversed'] == true) 'معكوس',
         if (unsynced) 'لم يُرسل بعد',
       ];
-      final description = e['description']?.toString().trim() ?? '';
+      final description = pdfSafe(e['description']?.toString().trim() ?? '');
       final entryId = e['id']?.toString() ?? '';
       final items = itemsByEntryId[entryId] ?? const [];
       final itemLines = items
           .map(
             (it) =>
-                '• ${it.itemName}: ${LedgerEntryItemModel.formatTrimmedDecimal(it.quantity, 3)}'
+                '• ${pdfSafe(it.itemName)}: ${LedgerEntryItemModel.formatTrimmedDecimal(it.quantity, 3)}'
                 '${it.unit != null ? ' ${it.unit}' : ''} × ${amount(Money.fromNum(it.unitPrice))} = ${amount(Money.fromNum(it.lineTotal))}',
           )
           .join('\n');

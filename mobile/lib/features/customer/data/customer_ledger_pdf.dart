@@ -1,4 +1,5 @@
 import 'package:muthbat/core/constants/asset_paths.dart';
+import 'package:muthbat/core/pdf/pdf_text.dart';
 import '../../../app/theme/app_document_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
@@ -43,7 +44,7 @@ Future<Uint8List> customerLedgerPdf({
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
           pw.Text(
-            summary.businessName,
+            pdfSafe(summary.businessName),
             style: const pw.TextStyle(fontSize: 22),
           ),
           pw.Text('حركات حساب الزبون - ${summary.currencyCode}'),
@@ -78,12 +79,12 @@ Future<Uint8List> customerLedgerPdf({
             final itemLines = items
                 .map(
                   (it) =>
-                      '• ${it.itemName}: ${LedgerEntryItemModel.formatTrimmedDecimal(it.quantity, 3)}'
+                      '• ${pdfSafe(it.itemName)}: ${LedgerEntryItemModel.formatTrimmedDecimal(it.quantity, 3)}'
                       '${it.unit != null ? ' ${it.unit}' : ''} × ${it.unitPrice} = ${it.lineTotal}',
                 )
                 .join('\n');
             final baseDesc =
-                '${labels[entry.entryType] ?? entry.entryType}: ${entry.description}';
+                '${labels[entry.entryType] ?? entry.entryType}: ${pdfSafe(entry.description)}';
             return [
               status,
               entry.direction == 'credit' ? '${entry.amount}' : '-',

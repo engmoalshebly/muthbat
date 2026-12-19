@@ -50,10 +50,7 @@ void main() {
       ),
     );
     expect(find.text('\u206612,345,678.9\u2069 ر.س'), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.text('لك')).dy,
-      greaterThan(tester.getTopLeft(find.text('عليك')).dy),
-    );
+    expect(find.text('إجمالي ما عليك'), findsOneWidget);
     await tester.tap(find.text('حفظ العملية المالية'));
     expect(taps, 0);
     expect(tester.takeException(), isNull);

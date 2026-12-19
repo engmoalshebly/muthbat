@@ -1,4 +1,5 @@
 import 'package:muthbat/shared/widgets/account_components.dart';
+import '../../../../shared/widgets/home_components.dart';
 import 'package:muthbat/shared/widgets/empty_state.dart';
 import 'package:muthbat/core/formatting/date_display.dart';
 import 'package:muthbat/shared/widgets/legal_support_sheets.dart';
@@ -175,209 +176,6 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     );
   }
 
-  /// يعرض العمليات المسجلة دون انتظار موافقة العميل.
-  void _openPendingEntriesSheet(
-    CustomerHomeState state, {
-    String? businessCustomerId,
-  }) {
-    final entries = businessCustomerId == null
-        ? state.pendingEntries
-        : state.pendingEntries
-              .where((e) => e.businessCustomerId == businessCustomerId)
-              .toList();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.transparent,
-      builder: (ctx) {
-        return Container(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.7,
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          decoration: const BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(AppDecorations.radiusSheet),
-            ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 42,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.borderLight,
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusLine,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'عمليات مسجلة في حسابك',
-                style: AppTypography.titleMedium(color: AppColors.textPrimary),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'تُحتسب العمليات مباشرة في رصيدك. يمكنك الاعتراض عند الحاجة من تفاصيل العملية.',
-                style: AppTypography.caption(color: AppColors.textSecondary),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-              if (entries.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  child: Column(
-                    children: [
-                      const Icon(
-                        AppIcons.shieldCheck,
-                        size: 44,
-                        color: AppColors.success,
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'لا توجد عمليات جديدة',
-                        style: AppTypography.titleSmall(
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: entries.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (_, index) {
-                      final entry = entries[index];
-                      final isDebit = entry.direction == 'debit';
-                      final isBusy = _busyActions.contains(entry.id);
-                      return Container(
-                        padding: const EdgeInsets.all(AppSpace.md),
-                        decoration: BoxDecoration(
-                          color: AppColors.backgroundLight,
-                          borderRadius: BorderRadius.circular(
-                            AppDecorations.radiusMedium,
-                          ),
-                          border: Border.all(color: AppColors.borderLight),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(AppSpace.sm),
-                              decoration: BoxDecoration(
-                                color:
-                                    (isDebit
-                                            ? AppColors.debtRed
-                                            : AppColors.paymentGreen)
-                                        .withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(
-                                  AppDecorations.radiusControl,
-                                ),
-                              ),
-                              child: Icon(
-                                isDebit ? AppIcons.debt : AppIcons.payment,
-                                size: 18,
-                                color: isDebit
-                                    ? AppColors.debtRed
-                                    : AppColors.paymentGreen,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    entry.description.isNotEmpty
-                                        ? entry.description
-                                        : (isDebit ? 'قيد دين' : 'دفعة سداد'),
-                                    style: AppTypography.titleSmall(
-                                      color: AppColors.textPrimary,
-                                    ).copyWith(fontSize: AppTypeSize.caption),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '\u2066${formatAmountNumber(entry.amount, entry.currencyCode)}\u2069 ${_currencySymbol(entry.currencyCode)} • ${_relativeTime(entry.occurredAt)}',
-                                    style: AppTypography.caption(
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            isBusy
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: AppColors.paymentGreen,
-                                    ),
-                                  )
-                                : Column(
-                                    children: [
-                                      ElevatedButton(
-                                        onPressed: () {
-                                          Navigator.pop(ctx);
-                                          _openEntry(entry);
-                                        },
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor:
-                                              AppColors.paymentGreen,
-                                          foregroundColor: AppColors.white,
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                        child: const Text(
-                                          'تفاصيل',
-                                          style: TextStyle(
-                                            fontSize: AppTypeSize.caption,
-                                          ),
-                                        ),
-                                      ),
-                                      TextButton(
-                                        onPressed: () {
-                                          Navigator.pop(ctx);
-                                          _openDispute(entry);
-                                        },
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: AppColors.debtRed,
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                        child: const Text(
-                                          'اعتراض',
-                                          style: TextStyle(
-                                            fontSize: AppTypeSize.caption,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
@@ -394,6 +192,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
         backgroundColor: AppColors.backgroundLight,
         foregroundColor: AppColors.textPrimary,
         elevation: 0,
+        centerTitle: false,
         titleSpacing: 16,
         title: WorkspaceSwitcherButton(currentKind: 'customer', name: userName),
 
@@ -444,7 +243,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
       body: Column(
         children: [
           if (_selectedTab == 0)
-            Padding(
+            Container(
+              // Status chips sit at the start, under the greeting.
+              alignment: AlignmentDirectional.centerStart,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Wrap(
                 spacing: 8,
@@ -818,15 +619,6 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           ),
         if (_selectedTab == 0) ...[
           _buildHomeShortcuts(state),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: _accountAction(
-              icon: Icons.forum_outlined,
-              title: 'طلباتي للتاجر',
-              subtitle: 'عرض الرد على مشكلة في عملية',
-              onTap: _openMyDisputes,
-            ),
-          ),
           if (authState.userId != null)
             CustomerOfflineCoverage(owner: authState.userId!),
           if (state.linkRequests.isNotEmpty) _buildLinkRequestsSection(state),
@@ -910,96 +702,41 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
   }
 
   Widget _buildHomeShortcuts(CustomerHomeState state) {
-    final shops = state.summaries.map((s) => s.businessId).toSet().length;
     final pending = state.pendingEntries.length;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: _shortcutCard(
-              icon: Icons.storefront_outlined,
-              title: 'بقالاتي',
-              value: '$shops متجر',
-              onTap: () => setState(() => _selectedTab = 1),
+      padding: const EdgeInsets.only(top: 16, bottom: 4),
+      child: ServiceGrid(
+        columns: 4,
+        items: [
+          ServiceItem(
+            label: 'بقالاتي',
+            icon: Icons.storefront_outlined,
+            accent: AppColors.primary,
+            onTap: () => setState(() => _selectedTab = 1),
+          ),
+          ServiceItem(
+            label: 'عملياتي',
+            icon: Icons.fact_check_outlined,
+            accent: AppColors.secondary,
+            badge: pending > 0 ? '$pending' : null,
+            onTap: () => setState(() => _selectedTab = 2),
+          ),
+          ServiceItem(
+            label: 'مراسلة المحل',
+            icon: Icons.forum_outlined,
+            accent: AppColors.paymentGreen,
+            onTap: () => ShopRequestsScreen.openCustomer(
+              context,
+              targets: _shopTargets(state),
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _shortcutCard(
-              icon: Icons.fact_check_outlined,
-              title: 'عملياتك',
-              value: '$pending قيد',
-              onTap: () => setState(() => _selectedTab = 2),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _shortcutCard(
-              icon: Icons.forum_outlined,
-              title: 'طلبات المحل',
-              value: 'المراسلة',
-              onTap: () => ShopRequestsScreen.openCustomer(
-                context,
-                targets: _shopTargets(state),
-              ),
-            ),
+          ServiceItem(
+            label: 'اعتراضاتي',
+            icon: Icons.report_gmailerrorred_outlined,
+            accent: AppColors.warning,
+            onTap: _openMyDisputes,
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _shortcutCard({
-    required IconData icon,
-    required String title,
-    required String value,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-        child: Container(
-          padding: const EdgeInsets.all(AppSpace.md),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-            border: Border.all(color: AppColors.borderLight),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, color: AppColors.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: AppTypography.caption(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      value,
-                      style: AppTypography.titleSmall(
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: AppColors.textMuted,
-                size: 20,
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1010,25 +747,15 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'حساباتك المرتبطة',
-                  style: const TextStyle(
-                    fontSize: AppTypeSize.body,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              if (state.summaries.length > 2)
-                TextButton(
-                  onPressed: () => setState(() => _selectedTab = 1),
-                  child: const Text('عرض الكل'),
-                ),
-            ],
+          padding: const EdgeInsets.only(top: 18, bottom: 8),
+          child: HomeSectionTitle(
+            'حساباتك المرتبطة',
+            action: state.summaries.length > 2
+                ? TextButton(
+                    onPressed: () => setState(() => _selectedTab = 1),
+                    child: const Text('عرض الكل'),
+                  )
+                : null,
           ),
         ),
         if (summaries.isEmpty)
@@ -1613,7 +1340,10 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          _relativeTime(summary.lastEntryAt),
+                          [
+                            _relativeTime(summary.lastEntryAt),
+                            if (pendingCount > 0) '$pendingCount عمليات جديدة',
+                          ].join(' • '),
                           style: const TextStyle(
                             fontSize: AppTypeSize.caption,
                             color: AppColors.textSecondary,
@@ -1671,20 +1401,6 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                   ),
                 ],
               ),
-              if (pendingCount > 0) ...[
-                const Divider(height: 16, color: AppColors.borderLight),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: () => _openPendingEntriesSheet(
-                      state,
-                      businessCustomerId: summary.businessCustomerId,
-                    ),
-                    icon: const Icon(Icons.fact_check_outlined, size: 18),
-                    label: const Text('عرض العمليات المسجلة'),
-                  ),
-                ),
-              ],
             ],
           ),
         ),

@@ -168,15 +168,18 @@ class ReportMetrics extends StatelessWidget {
 
 // The 48dp tap target stays from the default padded tap target size; only
 // the drawn circle is smaller.
+/// Header actions (sync, notifications, menu): soft rounded squares that
+/// sit lightly on the page instead of outlined circles.
 ButtonStyle get accountActionStyle => IconButton.styleFrom(
-  minimumSize: const Size(40, 40),
-  fixedSize: const Size(40, 40),
+  minimumSize: const Size(42, 42),
+  fixedSize: const Size(42, 42),
   padding: EdgeInsets.zero,
-  iconSize: 20,
+  iconSize: 21,
   foregroundColor: AppColors.primaryDark,
-  backgroundColor: AppColors.white,
-  side: const BorderSide(color: AppColors.borderLight),
-  shape: const CircleBorder(),
+  backgroundColor: AppColors.primaryContainer,
+  shape: RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+  ),
 );
 
 class MovementChart extends StatelessWidget {

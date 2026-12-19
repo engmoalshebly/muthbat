@@ -1,4 +1,5 @@
 import '../../app/theme/app_document_colors.dart';
+import 'package:muthbat/core/pdf/pdf_text.dart';
 import '../../core/constants/asset_paths.dart';
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
@@ -32,7 +33,7 @@ Future<Uint8List> localLedgerPdf(JsonMap doc, JsonMap customer) async {
       e['direction'] == 'credit' ? LocalLedgerStore.money(e['minor']) : '-',
       e['direction'] == 'debit' ? LocalLedgerStore.money(e['minor']) : '-',
       e['category']?.toString() ?? 'غير مصنف',
-      e['description']?.toString() ?? '—',
+      pdfSafe(e['description']?.toString() ?? '—'),
       '${e['direction'] == 'debit' ? 'مدين +' : 'دائن −'}\n${LocalLedgerStore.labels[e['type']] ?? e['type']}',
       LocalLedgerStore.localDate(e['occurred_at']),
       '${rows.length + 1}',
@@ -63,7 +64,7 @@ Future<Uint8List> localLedgerPdf(JsonMap doc, JsonMap customer) async {
                     ),
                   ),
                   pw.Text(
-                    '${doc['name']} • ${customer['name']}',
+                    pdfSafe('${doc['name']} • ${customer['name']}'),
                     style: pw.TextStyle(
                       fontSize: 12,
                       color: AppDocumentColors.muted,
