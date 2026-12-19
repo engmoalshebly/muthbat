@@ -10,9 +10,11 @@ import '../../../../core/database/app_database.dart';
 
 import 'package:flutter/material.dart';
 import '../../../../shared/widgets/account_components.dart';
+import '../../../../shared/widgets/home_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/finance/currency_info.dart';
 import '../../../../core/services/statement_sharing_service.dart';
 import '../../../../app/theme/app_colors.dart';
@@ -41,7 +43,10 @@ class CustomerLedgerScreen extends ConsumerStatefulWidget {
 
 class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   late BusinessCustomerModel _customer;
-  List<LedgerEntryModel> _entries = [];
+
+  /// Every entry of the customer, newest first.
+  List<LedgerEntryModel> _allEntries = [];
+  bool _tableView = false;
   bool _isLoading = true;
   bool _entriesLoadInFlight = false;
   bool _entriesReloadRequested = false;
@@ -50,15 +55,70 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
 
   String _currencySymbol(String code) => CurrencyCatalog.forCode(code).symbol;
 
-  List<String> get _availableCurrencies => {
-    ..._customer.currencyBalances.keys.map((e) => e.toUpperCase()),
-    ..._entries.map((e) => e.currencyCode.toUpperCase()),
-  }.toList()..sort();
+  static const _tableViewPrefKey = 'customer_ledger.table_view';
+
+  List<LedgerEntryModel>? _filtered;
+  String? _filteredCode;
+  List<LedgerEntryModel>? _filteredSource;
+
+  /// The entries shown, after the currency filter. Cached, because the
+  /// list and table builders read it once per row.
+  List<LedgerEntryModel> get _entries {
+    final code = _selectedCurrencyFilter;
+    if (code == null) return _allEntries;
+    if (_filtered == null ||
+        _filteredCode != code ||
+        !identical(_filteredSource, _allEntries)) {
+      _filteredCode = code;
+      _filteredSource = _allEntries;
+      _filtered = _allEntries
+          .where((entry) => entry.currencyCode.toUpperCase() == code)
+          .toList();
+    }
+    return _filtered!;
+  }
+
+  /// The customer's currencies, the store's base currency first (as on the
+  /// home card), then the rest alphabetically.
+  List<String> get _availableCurrencies {
+    final codes = {
+      ..._customer.currencyBalances.keys.map((e) => e.toUpperCase()),
+      ..._allEntries.map((e) => e.currencyCode.toUpperCase()),
+    }.toList()..sort();
+    final base = ref
+        .read(merchantControllerProvider)
+        .currencyCode
+        .toUpperCase();
+    if (codes.remove(base)) codes.insert(0, base);
+    return codes;
+  }
+
+  Future<void> _loadViewMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final table = prefs.getBool(_tableViewPrefKey) ?? false;
+      if (mounted && table != _tableView) setState(() => _tableView = table);
+    } catch (_) {
+      // The cards view stays the default.
+    }
+  }
+
+  Future<void> _setTableView(bool table) async {
+    if (table == _tableView) return;
+    setState(() => _tableView = table);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_tableViewPrefKey, table);
+    } catch (_) {
+      // Only the remembered choice is lost.
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _customer = widget.customer;
+    _loadViewMode();
     _loadEntries();
     _syncSubscription = SyncEngine.instance.progressStream.listen((progress) {
       if (mounted &&
@@ -82,7 +142,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
       return;
     }
     _entriesLoadInFlight = true;
-    if (showLoading && _entries.isEmpty) setState(() => _isLoading = true);
+    if (showLoading && _allEntries.isEmpty) setState(() => _isLoading = true);
     try {
       final repo = ref.read(merchantRepositoryProvider);
 
@@ -90,21 +150,20 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
       final resolvedId =
           await AppDatabase.instance.getServerId(_customer.id) ?? _customer.id;
       final updatedCust = await repo.getCustomer(resolvedId);
-      final list = await repo.getLedgerEntries(
-        resolvedId,
-        currencyCode: _selectedCurrencyFilter,
-      );
+      // All currencies at once: the filter, the per-currency totals and the
+      // running balance are worked out from the same list.
+      final list = await repo.getLedgerEntries(resolvedId);
       if (mounted) {
         final nextCustomer = updatedCust ?? _customer;
         if (!showLoading &&
             jsonEncode(nextCustomer.toMap()) == jsonEncode(_customer.toMap()) &&
             jsonEncode(list.map((item) => item.toMap()).toList()) ==
-                jsonEncode(_entries.map((item) => item.toMap()).toList())) {
+                jsonEncode(_allEntries.map((item) => item.toMap()).toList())) {
           return;
         }
         setState(() {
           _customer = nextCustomer;
-          _entries = list;
+          _allEntries = list;
           _isLoading = false;
         });
       }
@@ -157,7 +216,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
           decoration: const BoxDecoration(
             color: AppColors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(AppDecorations.radiusSheet),
+            ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -423,7 +484,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
         decoration: const BoxDecoration(
           color: AppColors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppDecorations.radiusSheet),
+          ),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -621,9 +684,11 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     height: 44,
     child: Row(
       children: [
-        Icon(icon, size: 19, color: color == AppColors.textPrimary
-            ? AppColors.primaryDark
-            : color),
+        Icon(
+          icon,
+          size: 19,
+          color: color == AppColors.textPrimary ? AppColors.primaryDark : color,
+        ),
         const SizedBox(width: 12),
         Text(
           label,
@@ -679,8 +744,6 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final formatter = NumberFormat('#,##0.##', 'ar');
-
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       floatingActionButton: FloatingActionButton.extended(
@@ -780,137 +843,19 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           ),
           slivers: [
             SliverToBoxAdapter(child: CustomerSyncNotice(customer: _customer)),
-            // 1. بطاقة الرصيد والبيانات العامة للعميل
+            // 1. رصيد العميل: بطاقة لكل عملة بنفس تصميم بطاقة الرئيسية
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                  decoration: BoxDecoration(
-                    gradient: AppColors.cardGradient,
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusSheet,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.14),
-                        blurRadius: 18,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    children: [
-                      // رقم الهاتف ومعلومات الربط
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.phone_outlined,
-                                  color: AppColors.white70,
-                                  size: 16,
-                                ),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    _customer.phone != null ? '\u2066${_customer.phone}\u2069' : 'بدون رقم مسجل',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.bodySmall(
-                                      color: AppColors.white70,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _customer.linkStatus == 'linked'
-                                  ? AppColors.paymentGreen.withValues(
-                                      alpha: 0.2,
-                                    )
-                                  : AppColors.accentGold.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(
-                                AppDecorations.radiusControl,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  _customer.linkStatus == 'linked'
-                                      ? Icons.verified_rounded
-                                      : Icons.link_off_rounded,
-                                  size: 14,
-                                  color: _customer.linkStatus == 'linked'
-                                      ? AppColors.secondaryLight
-                                      : AppColors.accentGold,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  _customer.linkStatus == 'linked'
-                                      ? 'حساب موثق ومربوط'
-                                      : 'حساب محلي غير مربوط',
-                                  style: TextStyle(
-                                    fontSize: AppTypeSize.caption,
-                                    fontWeight: FontWeight.w500,
-                                    color: _customer.linkStatus == 'linked'
-                                        ? AppColors.secondaryLight
-                                        : AppColors.accentGold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // بطاقة الأرصدة متعددة العملات
-                      _buildHomeStyleBalanceCard(formatter),
-                    ],
-                  ),
-                ),
-              ),
-
-              // 2. شريط فلترة العملات (إذا كان هناك قيود بعملات مختلفة)
-            ),
-
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-                child: Row(
-                  children: [
-                    Text(
-                      'كشف العمليات (${_entries.length})',
-                      style: AppTypography.titleMedium(
-                        color: AppColors.textPrimary,
-                      ).copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const Spacer(),
-                    // فلاتر العملات
-                    _buildCurrencyFilterChip(null, 'الكل'),
-                    const SizedBox(width: 4),
-                    ..._availableCurrencies.expand(
-                      (code) => [
-                        const SizedBox(width: 4),
-                        _buildCurrencyFilterChip(code, _currencySymbol(code)),
-                      ],
-                    ),
-                  ],
-                ),
+                padding: const EdgeInsets.only(top: 12),
+                child: _buildBalanceCarousel(),
               ),
             ),
+            SliverToBoxAdapter(child: _buildContactStrip()),
 
-            // 3. قائمة العمليات
+            // 2. عنوان الكشف، طريقة العرض، وفلترة العملات
+            SliverToBoxAdapter(child: _buildEntriesHeader()),
+
+            // 3. العمليات: بطاقات أو جدول
             if (_isLoading)
               const SliverFillRemaining(
                 child: Center(
@@ -941,6 +886,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                         const SizedBox(height: 6),
                         Text(
                           'استخدم زر «إضافة عملية» لتسجيل دين أو سداد أو خصم.',
+                          textAlign: TextAlign.center,
                           style: AppTypography.caption(
                             color: AppColors.textSecondary,
                           ),
@@ -950,463 +896,16 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                   ),
                 ),
               )
+            else if (_tableView)
+              ..._buildEntriesTable()
             else
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 100),
                 sliver: SliverList(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final entry = _entries[index];
-                    final isDebt = entry.entryType == 'debt';
-                    final isPayment = entry.entryType == 'payment';
-                    final isDiscount = entry.entryType == 'discount';
-                    final isReversal = entry.entryType == 'reversal';
-                    final isReversed = entry.isReversed;
-                    final currSymbol = _currencySymbol(entry.currencyCode);
-
-                    // تحديد اللون والأيقونة حسب نوع العملية
-                    Color entryColor;
-                    IconData entryIcon;
-                    String entrySign;
-                    if (isReversal) {
-                      entryColor = AppColors.transactionColor(entry.entryType);
-                      entryIcon = AppIcons.reversal;
-                      entrySign = entry.direction == 'debit' ? '+' : '-';
-                    } else if (isDebt) {
-                      entryColor = AppColors.debtRed;
-                      entryIcon = AppIcons.debt;
-                      entrySign = '+';
-                    } else if (isPayment) {
-                      entryColor = AppColors.paymentGreen;
-                      entryIcon = AppIcons.payment;
-                      entrySign = '-';
-                    } else if (isDiscount) {
-                      entryColor = AppColors.discount;
-                      entryIcon = AppIcons.discount;
-                      entrySign = '-';
-                    } else {
-                      entryColor = AppColors.info;
-                      entryIcon = AppIcons.balance;
-                      entrySign = '';
-                    }
-
-                    // أيقونة التصنيف وطريقة السداد
-                    String categoryLabel = '';
-                    if (entry.category == 'goods') categoryLabel = '📦 بضاعة';
-                    if (entry.category == 'cash') categoryLabel = '💵 نقد';
-                    if (entry.category == 'service') categoryLabel = '🛠️ خدمة';
-                    if (entry.category == 'transfer') {
-                      categoryLabel = '🔄 حوالة';
-                    }
-
-                    String paymentLabel = '';
-                    if (entry.paymentMethod == 'bank_transfer') {
-                      paymentLabel =
-                          '🏦 تحويل${entry.bankOrAgentName != null ? " (${entry.bankOrAgentName})" : ""}';
-                    } else if (entry.paymentMethod == 'cheque') {
-                      paymentLabel = '📝 شيك';
-                    }
-
-                    return GestureDetector(
-                      onTap: () => _showEntryDetails(entry),
-                      onLongPress: () => _showEntryActions(entry),
-                      child: Opacity(
-                        opacity: isReversed ? 0.5 : 1.0,
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: isReversed
-                                ? AppColors.backgroundLight
-                                : AppColors.white,
-                            borderRadius: BorderRadius.circular(
-                              AppDecorations.radiusMedium,
-                            ),
-                            border: Border.all(
-                              color: isReversed
-                                  ? AppColors.warning.withValues(alpha: 0.3)
-                                  : AppColors.borderLight,
-                            ),
-                            boxShadow: isReversed
-                                ? []
-                                : [
-                                    BoxShadow(
-                                      color: AppColors.primary.withValues(
-                                        alpha: 0.02,
-                                      ),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // أيقونة نوع العملية
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: entryColor.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(
-                                    AppDecorations.radiusMedium,
-                                  ),
-                                ),
-                                child: Icon(
-                                  entryIcon,
-                                  color: entryColor,
-                                  size: 20,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-
-                              // تفاصيل البيان والتاريخ والتصنيفات
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            entry.description.isNotEmpty
-                                                ? entry.description
-                                                : (isDebt
-                                                      ? 'قيد دين'
-                                                      : 'سداد دفعة'),
-                                            style:
-                                                AppTypography.titleSmall(
-                                                  color: isReversed
-                                                      ? AppColors.textSecondary
-                                                      : AppColors.textPrimary,
-                                                ).copyWith(
-                                                  fontWeight: FontWeight.w500,
-                                                  fontSize: AppTypeSize.detail,
-                                                ),
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        if (isReversal ||
-                                            isDiscount ||
-                                            isReversed)
-                                          Container(
-                                            margin: const EdgeInsets.only(
-                                              right: 6,
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: isReversed
-                                                  ? AppColors.warning
-                                                        .withValues(alpha: 0.15)
-                                                  : (isReversal
-                                                        ? AppColors.warning
-                                                              .withValues(
-                                                                alpha: 0.15,
-                                                              )
-                                                        : AppColors.accentGold
-                                                              .withValues(
-                                                                alpha: 0.15,
-                                                              )),
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    AppDecorations.radiusSmall,
-                                                  ),
-                                            ),
-                                            child: Text(
-                                              isReversed
-                                                  ? 'مُلغى'
-                                                  : (isReversal
-                                                        ? 'عكس'
-                                                        : 'خصم'),
-                                              style: TextStyle(
-                                                fontSize: AppTypeSize.caption,
-                                                fontWeight: FontWeight.w500,
-                                                color: isReversed || isReversal
-                                                    ? AppColors.warning
-                                                    : AppColors.accentGold,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-
-                                    // شارات التصنيف وطريقة السداد
-                                    Wrap(
-                                      spacing: 4,
-                                      runSpacing: 4,
-                                      children: [
-                                        if ((entry.localCategoryLabel ??
-                                                categoryLabel)
-                                            .isNotEmpty)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 5,
-                                              vertical: 1.5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.badgeGoodsBg,
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    AppDecorations.radiusTiny,
-                                                  ),
-                                            ),
-                                            child: Text(
-                                              entry.localCategoryLabel ??
-                                                  categoryLabel,
-                                              style: const TextStyle(
-                                                fontSize: AppTypeSize.caption,
-                                                color: AppColors.badgeGoodsText,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        if (paymentLabel.isNotEmpty)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 5,
-                                              vertical: 1.5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.badgeCashBg,
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    AppDecorations.radiusTiny,
-                                                  ),
-                                            ),
-                                            child: Text(
-                                              paymentLabel,
-                                              style: const TextStyle(
-                                                fontSize: AppTypeSize.caption,
-                                                color: AppColors.badgeCashText,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        if (entry.referenceNumber != null)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 5,
-                                              vertical: 1.5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.badgeRefBg,
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    AppDecorations.radiusTiny,
-                                                  ),
-                                            ),
-                                            child: Text(
-                                              'مرجع: ${entry.referenceNumber}',
-                                              style: const TextStyle(
-                                                fontSize: AppTypeSize.caption,
-                                                color: AppColors.badgeRefText,
-                                              ),
-                                            ),
-                                          ),
-                                        if (entry.attachmentPath != null &&
-                                            entry.attachmentPath!
-                                                .trim()
-                                                .isNotEmpty)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 5,
-                                              vertical: 1.5,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.primaryContainer,
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    AppDecorations.radiusTiny,
-                                                  ),
-                                            ),
-                                            child: const Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  Icons.attach_file_rounded,
-                                                  size: 10,
-                                                  color: AppColors.primary,
-                                                ),
-                                                SizedBox(width: 2),
-                                                Text(
-                                                  'مرفق',
-                                                  style: TextStyle(
-                                                    fontSize:
-                                                        AppTypeSize.caption,
-                                                    color: AppColors.primary,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      DateFormat(
-                                        'yyyy/MM/dd - hh:mm a',
-                                        'ar',
-                                      ).format(
-                                        DateTime.parse(entry.occurredAt).toLocal(),
-                                      ),
-                                      style: AppTypography.caption(
-                                        color: AppColors.textSecondary,
-                                      ).copyWith(fontSize: AppTypeSize.caption),
-                                    ),
-                                    if (entry.dueDate != null) ...[
-                                      const SizedBox(height: 3),
-                                      Row(
-                                        children: [
-                                          const Icon(
-                                            Icons.event_available_rounded,
-                                            size: 12,
-                                            color: AppColors.accentGold,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            'تاريخ الاستحقاق: ${entry.dueDate}',
-                                            style:
-                                                AppTypography.caption(
-                                                  color: AppColors.accentGold,
-                                                ).copyWith(
-                                                  fontSize: AppTypeSize.caption,
-                                                ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-
-                              // المبلغ المالي والعملة وحالة المزامنة
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    '\u2066$entrySign${formatter.format(entry.amount)}\u2069',
-                                    style: TextStyle(
-                                      fontSize: AppTypeSize.body,
-                                      fontWeight: FontWeight.w700,
-                                      color: entryColor,
-                                      decoration: isReversed
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                    ),
-                                  ),
-                                  Text(
-                                    currSymbol,
-                                    style: TextStyle(
-                                      fontSize: AppTypeSize.caption,
-                                      fontWeight: FontWeight.w500,
-                                      color: entryColor,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  if (entry.syncStatus == 'dead_letter' ||
-                                      entry.syncStatus == 'blocked')
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.errorLight,
-                                        borderRadius: BorderRadius.circular(
-                                          AppDecorations.radiusTiny,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        entry.syncStatus == 'blocked'
-                                            ? 'تحتاج مراجعة بيانات العميل'
-                                            : 'مرفوض',
-                                        style: const TextStyle(
-                                          fontSize: AppTypeSize.caption,
-                                          color: AppColors.error,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    )
-                                  else if (entry.syncStatus != 'synced')
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.textMuted.withValues(
-                                          alpha: 0.15,
-                                        ),
-                                        borderRadius: BorderRadius.circular(
-                                          AppDecorations.radiusTiny,
-                                        ),
-                                      ),
-                                      child: const Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.check_circle_outline,
-                                            size: 9,
-                                            color: AppColors.textMuted,
-                                          ),
-                                          SizedBox(width: 2),
-                                          Text(
-                                            'محفوظة',
-                                            style: TextStyle(
-                                              fontSize: AppTypeSize.caption,
-                                              color: AppColors.textMuted,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  else
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: AppColors.successLight,
-                                        borderRadius: BorderRadius.circular(
-                                          AppDecorations.radiusTiny,
-                                        ),
-                                      ),
-                                      child: const Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.cloud_done_rounded,
-                                            size: 9,
-                                            color: AppColors.success,
-                                          ),
-                                          SizedBox(width: 2),
-                                          Text(
-                                            'موثق',
-                                            style: TextStyle(
-                                              fontSize: AppTypeSize.caption,
-                                              color: AppColors.success,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }, childCount: _entries.length),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => _buildEntryCard(_entries[index]),
+                    childCount: _entries.length,
+                  ),
                 ),
               ),
           ],
@@ -1415,226 +914,780 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     );
   }
 
-  /// ويدجت عرض أرصدة العملات المتعددة
-  Widget _buildHomeStyleBalanceCard(NumberFormat formatter) {
-    final balances = _customer.currencyBalances.isEmpty
-        ? <String, double>{'YER': _customer.currentBalance}
-        : _customer.currencyBalances;
-    final first = balances.entries.first;
-    final firstInfo = CurrencyCatalog.forCode(first.key);
+  // ==================== رصيد العميل ====================
 
-    Widget breakdownCard({
-      required String label,
-      required double amount,
-      required IconData icon,
-      required Color color,
-    }) {
-      return Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            color: AppColors.white.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-            border: Border.all(color: AppColors.white.withValues(alpha: 0.07)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(AppSpace.xs),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(
-                    AppDecorations.radiusSmall,
-                  ),
-                ),
-                child: Icon(icon, size: 13, color: color),
+  /// Balance per currency, keyed by upper-case code.
+  Map<String, double> get _balances {
+    final stored = _customer.currencyBalances;
+    if (stored.isEmpty) return {'YER': _customer.currentBalance};
+    return {
+      for (final entry in stored.entries) entry.key.toUpperCase(): entry.value,
+    };
+  }
+
+  Widget _buildBalanceCarousel() {
+    final balances = _balances;
+    final codes = <String>{..._availableCurrencies, ...balances.keys}.toList();
+    return BalanceHeroCarousel(
+      title: 'رصيد العميل',
+      icon: Icons.account_balance_wallet_outlined,
+      pages: [
+        for (final code in codes) _balancePage(code, balances[code] ?? 0),
+      ],
+    );
+  }
+
+  BalanceHeroPage _balancePage(String code, double balance) {
+    // Same rule as the reports: reversed entries and their reversals are
+    // left out, so the two figures are what is still in effect.
+    var debts = 0.0;
+    var settled = 0.0;
+    for (final entry in _allEntries) {
+      if (entry.currencyCode.toUpperCase() != code) continue;
+      if (entry.isReversed || entry.entryType == 'reversal') continue;
+      if (entry.direction == 'debit') {
+        debts += entry.amount;
+      } else {
+        settled += entry.amount;
+      }
+    }
+    final label = balance > 0.004
+        ? 'المستحق لك على العميل'
+        : balance < -0.004
+        ? 'رصيد لصالح العميل'
+        : 'الحساب مسدد بالكامل';
+    return BalanceHeroPage(
+      currencyCode: code,
+      label: label,
+      amount: balance.abs(),
+      stats: [
+        ('الديون', formatMoneyAmount(debts, code)),
+        ('السداد والخصم', formatMoneyAmount(settled, code)),
+      ],
+    );
+  }
+
+  Widget _buildContactStrip() {
+    final phone = _customer.phone?.trim() ?? '';
+    final (
+      statusText,
+      statusColor,
+      statusIcon,
+    ) = switch (_customer.linkStatus) {
+      'linked' => (
+        'حساب موثق ومربوط',
+        AppColors.success,
+        Icons.verified_rounded,
+      ),
+      'pending' => (
+        'بانتظار موافقة العميل',
+        AppColors.warning,
+        Icons.hourglass_top_rounded,
+      ),
+      _ => ('غير مربوط بحساب', AppColors.textMuted, Icons.link_off_rounded),
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+          border: Border.all(color: AppColors.borderLight),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.phone_outlined,
+              size: 18,
+              color: AppColors.textMuted,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                phone.isEmpty ? 'لا يوجد رقم مسجل' : '\u2066$phone\u2069',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.bodySmall(color: AppColors.textPrimary),
               ),
-              const SizedBox(width: 6),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(AppDecorations.radiusPill),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(statusIcon, size: 14, color: statusColor),
+                  const SizedBox(width: 4),
+                  Text(
+                    statusText,
+                    style: AppTypography.caption(
+                      color: statusColor,
+                    ).copyWith(fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ==================== رأس الكشف ====================
+
+  Widget _buildEntriesHeader() {
+    final currencies = _availableCurrencies;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        color: AppColors.white70,
-                        fontSize: AppTypeSize.caption,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${formatter.format(amount)} ${firstInfo.symbol}',
-                      style: TextStyle(
-                        color: AppColors.white,
-                        fontSize: AppTypeSize.caption,
-                        fontWeight: FontWeight.w700,
-                      ),
+                child: Text(
+                  'كشف العمليات (${_entries.length})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.titleMedium(
+                    color: AppColors.textPrimary,
+                  ).copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _buildViewToggle(),
+            ],
+          ),
+          if (currencies.length > 1) ...[
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _buildCurrencyFilterChip(null, 'كل العملات'),
+                  for (final code in currencies) ...[
+                    const SizedBox(width: 6),
+                    _buildCurrencyFilterChip(
+                      code,
+                      CurrencyCatalog.forCode(code).name,
                     ),
                   ],
-                ),
+                ],
               ),
-            ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildViewToggle() {
+    Widget option({
+      required bool table,
+      required IconData icon,
+      required String label,
+    }) {
+      final selected = _tableView == table;
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        excludeSemantics: true,
+        child: Tooltip(
+          message: label,
+          child: InkWell(
+            onTap: () => _setTableView(table),
+            borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 38,
+              height: 30,
+              decoration: BoxDecoration(
+                color: selected ? AppColors.primary : AppColors.transparent,
+                borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
+              ),
+              child: Icon(
+                icon,
+                size: 18,
+                color: selected ? AppColors.white : AppColors.textSecondary,
+              ),
+            ),
           ),
         ),
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(
-                color: AppColors.white.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
-              ),
-              child: const Icon(
-                Icons.account_balance_wallet_rounded,
-                color: AppColors.accentGold,
-                size: 15,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '💱 ${firstInfo.name}',
-              style: const TextStyle(
-                color: AppColors.white,
-                fontSize: AppTypeSize.detail,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: AppColors.white.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
-              ),
-              child: Text(
-                balances.length > 1
-                    ? '${balances.length} عملات'
-                    : 'حساب العميل',
-                style: const TextStyle(
-                  color: AppColors.accentGold,
-                  fontSize: AppTypeSize.caption,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (balances.length == 1)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                formatter.format(first.value.abs()),
-                style: AppTypography.financialAmount(
-                  color: AppColors.white,
-                  fontSize: AppTypeSize.heading,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                firstInfo.symbol,
-                style: const TextStyle(
-                  color: AppColors.white70,
-                  fontSize: AppTypeSize.detail,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                first.value > 0 ? 'إجمالي ما لك (ديون)' : 'الرصيد الحالي',
-                style: const TextStyle(
-                  color: AppColors.white70,
-                  fontSize: AppTypeSize.caption,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          )
-        else
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: balances.entries.map((entry) {
-              final info = CurrencyCatalog.forCode(entry.key);
-              return Text(
-                '${formatter.format(entry.value.abs())} ${info.symbol}',
-                style: const TextStyle(
-                  color: AppColors.white,
-                  fontSize: AppTypeSize.subtitle,
-                  fontWeight: FontWeight.w700,
-                ),
-              );
-            }).toList(),
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          option(
+            table: false,
+            icon: Icons.view_agenda_outlined,
+            label: 'عرض كبطاقات',
           ),
-        const SizedBox(height: 10),
-        if (balances.length == 1)
-          Row(
-            children: [
-              breakdownCard(
-                label: 'له (دفعة مقدمة)',
-                amount: first.value < 0 ? first.value.abs() : 0,
-                icon: Icons.south_west_rounded,
-                color: AppColors.secondaryLight,
-              ),
-              const SizedBox(width: 8),
-              breakdownCard(
-                label: 'عليه (دين)',
-                amount: first.value > 0 ? first.value : 0,
-                icon: Icons.north_east_rounded,
-                color: AppColors.accentGold,
-              ),
-            ],
-          )
-        else
-          Text(
-            'الأرصدة معروضة منفصلة حسب العملة',
-            style: const TextStyle(
-              color: AppColors.white70,
-              fontSize: AppTypeSize.caption,
-              fontWeight: FontWeight.w500,
-            ),
+          const SizedBox(width: 2),
+          option(
+            table: true,
+            icon: Icons.table_rows_outlined,
+            label: 'عرض كجدول',
           ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _buildCurrencyFilterChip(String? currencyCode, String label) {
     final isSelected = _selectedCurrencyFilter == currencyCode;
-    return GestureDetector(
-      onTap: () {
-        setState(() => _selectedCurrencyFilter = currencyCode);
-        _loadEntries();
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary : AppColors.white,
-          borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
-          border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.borderLight,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: InkWell(
+        onTap: () => setState(() => _selectedCurrencyFilter = currencyCode),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusPill),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: isSelected ? AppColors.primary : AppColors.white,
+            borderRadius: BorderRadius.circular(AppDecorations.radiusPill),
+            border: Border.all(
+              color: isSelected ? AppColors.primary : AppColors.borderLight,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: AppTypeSize.caption,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            color: isSelected ? AppColors.white : AppColors.textPrimary,
+          child: Text(
+            label,
+            style: AppTypography.caption(
+              color: isSelected ? AppColors.white : AppColors.textPrimary,
+            ).copyWith(fontWeight: FontWeight.w500),
           ),
         ),
       ),
     );
+  }
+
+  // ==================== نصوص العملية ====================
+
+  static String _entryTypeLabel(LedgerEntryModel entry) =>
+      switch (entry.entryType) {
+        'debt' => 'دين',
+        'payment' => 'سداد',
+        'discount' => 'خصم',
+        'fee' => 'رسوم',
+        'reversal' => 'عكس عملية',
+        'opening_balance' => 'رصيد افتتاحي',
+        _ => 'عملية مالية',
+      };
+
+  static String _entryCategoryLabel(LedgerEntryModel entry) {
+    final custom = entry.localCategoryLabel?.trim() ?? '';
+    if (custom.isNotEmpty) return custom;
+    return switch (entry.category) {
+      'goods' => 'بضاعة',
+      'cash' => 'نقد',
+      'service' => 'خدمة',
+      'transfer' => 'حوالة',
+      _ => '',
+    };
+  }
+
+  static String _entryPaymentLabel(LedgerEntryModel entry) {
+    switch (entry.paymentMethod) {
+      case 'bank_transfer':
+        final bank = entry.bankOrAgentName?.trim() ?? '';
+        return bank.isEmpty ? 'تحويل بنكي' : 'تحويل: $bank';
+      case 'cheque':
+        return 'شيك';
+      default:
+        return '';
+    }
+  }
+
+  static String _entryTitle(LedgerEntryModel entry) {
+    final description = entry.description.trim();
+    return description.isNotEmpty ? description : _entryTypeLabel(entry);
+  }
+
+  static DateTime? _entryDate(LedgerEntryModel entry) =>
+      DateTime.tryParse(entry.occurredAt)?.toLocal();
+
+  /// '+200' for what raises the customer's debt, '-100' for what lowers it.
+  static String _signedAmount(LedgerEntryModel entry, {bool symbol = true}) {
+    final sign = entry.direction == 'debit' ? '+' : '-';
+    final number =
+        '\u2066$sign${formatAmountNumber(entry.amount, entry.currencyCode)}\u2069';
+    if (!symbol) return number;
+    return '$number ${CurrencyCatalog.forCode(entry.currencyCode).symbol}';
+  }
+
+  /// A line through a cancelled amount. Drawn by hand: TextDecoration is not
+  /// painted on the amounts, which are wrapped in direction isolates.
+  static Widget _struck(
+    Widget child, {
+    required bool on,
+    required Color color,
+  }) {
+    if (!on) return child;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        child,
+        Positioned.fill(
+          child: Center(
+            child: Container(height: 1.5, color: color.withValues(alpha: 0.8)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _tag(String text, Color color, {Color? background, IconData? icon}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: background ?? color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusTiny),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11, color: color),
+            const SizedBox(width: 3),
+          ],
+          Text(
+            text,
+            style: AppTypography.caption(
+              color: color,
+            ).copyWith(fontWeight: FontWeight.w500),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _syncBadge(LedgerEntryModel entry) {
+    final (text, color, icon) = switch (entry.syncStatus) {
+      'synced' => ('موثق', AppColors.success, Icons.cloud_done_rounded),
+      'blocked' => (
+        'تحتاج مراجعة',
+        AppColors.error,
+        Icons.error_outline_rounded,
+      ),
+      'dead_letter' => ('مرفوض', AppColors.error, Icons.error_outline_rounded),
+      _ => ('بانتظار المزامنة', AppColors.textMuted, Icons.schedule_rounded),
+    };
+    return _tag(text, color, icon: icon);
+  }
+
+  // ==================== عرض البطاقات ====================
+
+  Widget _buildEntryCard(LedgerEntryModel entry) {
+    final color = AppColors.transactionColor(entry.entryType);
+    final reversed = entry.isReversed;
+    final date = _entryDate(entry);
+    final dateText = date == null
+        ? entry.occurredAt
+        : DateFormat('d MMMM yyyy، hh:mm a', 'ar').format(date);
+    final category = _entryCategoryLabel(entry);
+    final payment = _entryPaymentLabel(entry);
+    final reference = entry.referenceNumber?.trim() ?? '';
+    final hasAttachment = entry.attachmentPath?.trim().isNotEmpty ?? false;
+    final tags = <Widget>[
+      _tag(_entryTypeLabel(entry), color),
+      if (reversed) _tag('مُلغاة', AppColors.warning),
+      if (entry.disputeStatus == 'open')
+        _tag('عليها اعتراض', AppColors.error, icon: Icons.gavel_rounded),
+      if (category.isNotEmpty)
+        _tag(
+          category,
+          AppColors.badgeGoodsText,
+          background: AppColors.badgeGoodsBg,
+        ),
+      if (payment.isNotEmpty)
+        _tag(
+          payment,
+          AppColors.badgeCashText,
+          background: AppColors.badgeCashBg,
+        ),
+      if (reference.isNotEmpty)
+        _tag(
+          'مرجع $reference',
+          AppColors.badgeRefText,
+          background: AppColors.badgeRefBg,
+        ),
+      if (hasAttachment)
+        _tag('مرفق', AppColors.primary, icon: Icons.attach_file_rounded),
+      if (entry.dueDate != null)
+        _tag(
+          'يستحق ${entry.dueDate}',
+          AppColors.accentGold,
+          icon: Icons.event_available_rounded,
+        ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: reversed ? AppColors.backgroundLight : AppColors.white,
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+        child: InkWell(
+          onTap: () => _showEntryDetails(entry),
+          onLongPress: () => _showEntryActions(entry),
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+              border: Border.all(
+                color: reversed
+                    ? AppColors.warning.withValues(alpha: 0.3)
+                    : AppColors.borderLight,
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.10),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    AppIcons.transaction(entry.entryType),
+                    color: color,
+                    size: 19,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _entryTitle(entry),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.bodyMedium(
+                          color: reversed
+                              ? AppColors.textSecondary
+                              : AppColors.textPrimary,
+                        ).copyWith(fontWeight: FontWeight.w500, height: 1.3),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        dateText,
+                        style: AppTypography.bodySmall(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 4, runSpacing: 4, children: tags),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _struck(
+                      Text(
+                        _signedAmount(entry),
+                        style: AppTypography.bodyMedium(
+                          color: color,
+                        ).copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      on: reversed,
+                      color: color,
+                    ),
+                    const SizedBox(height: 6),
+                    _syncBadge(entry),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ==================== عرض الجدول ====================
+
+  /// Balance after each entry in [code], oldest first. Null when the entries
+  /// on the device do not add up to the customer's balance (e.g. some are not
+  /// synced yet), so the table never shows a running balance that is wrong.
+  Map<String, double>? _runningBalances(String code) {
+    final inCurrency = _allEntries
+        .where((entry) => entry.currencyCode.toUpperCase() == code)
+        .toList()
+        .reversed;
+    var balance = 0.0;
+    final after = <String, double>{};
+    for (final entry in inCurrency) {
+      balance += entry.direction == 'debit' ? entry.amount : -entry.amount;
+      after[entry.id] = balance;
+    }
+    final expected = _balances[code];
+    if (expected == null || (expected - balance).abs() > 0.009) return null;
+    return after;
+  }
+
+  List<Widget> _buildEntriesTable() {
+    final currencies = _availableCurrencies;
+    final code =
+        _selectedCurrencyFilter ??
+        (currencies.length == 1 ? currencies.first : null);
+    final running = code == null ? null : _runningBalances(code);
+    // With every currency mixed, each amount carries its own symbol.
+    final withSymbol = code == null;
+    final amountWidth = withSymbol ? 78.0 : 66.0;
+    const dateWidth = 50.0;
+    const balanceWidth = 72.0;
+    final scaler = MediaQuery.textScalerOf(context);
+
+    final headerStyle = AppTypography.caption(
+      color: AppColors.primaryDark,
+    ).copyWith(fontWeight: FontWeight.w700);
+    final cellStyle = AppTypography.caption(color: AppColors.textPrimary);
+    final mutedStyle = AppTypography.caption(color: AppColors.textMuted);
+
+    Widget amountCell(
+      String text,
+      double width,
+      TextStyle style, {
+      bool struck = false,
+    }) => SizedBox(
+      width: scaler.scale(width),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerEnd,
+        child: _struck(
+          Text(text, maxLines: 1, style: style),
+          on: struck && text.isNotEmpty,
+          color: style.color ?? AppColors.textPrimary,
+        ),
+      ),
+    );
+
+    String money(double value, String currency) {
+      final number = '\u2066${formatAmountNumber(value, currency)}\u2069';
+      return withSymbol
+          ? '$number ${CurrencyCatalog.forCode(currency).symbol}'
+          : number;
+    }
+
+    var debitTotal = 0.0;
+    var creditTotal = 0.0;
+    for (final entry in _entries) {
+      if (entry.direction == 'debit') {
+        debitTotal += entry.amount;
+      } else {
+        creditTotal += entry.amount;
+      }
+    }
+
+    Widget header() => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: const BoxDecoration(
+        color: AppColors.primaryContainer,
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppDecorations.radiusMedium),
+        ),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: scaler.scale(dateWidth),
+            child: Text('التاريخ', style: headerStyle),
+          ),
+          Expanded(child: Text('البيان', style: headerStyle)),
+          amountCell('مدين', amountWidth, headerStyle),
+          amountCell('دائن', amountWidth, headerStyle),
+          if (running != null) amountCell('الرصيد', balanceWidth, headerStyle),
+        ],
+      ),
+    );
+
+    Widget row(int index) {
+      final entry = _entries[index];
+      final reversed = entry.isReversed;
+      final color = AppColors.transactionColor(entry.entryType);
+      final date = _entryDate(entry);
+      final amountStyle = AppTypography.caption(
+        color: color,
+      ).copyWith(fontWeight: FontWeight.w700);
+      final amount = money(entry.amount, entry.currencyCode);
+      final note = [
+        _entryTypeLabel(entry),
+        if (reversed) 'مُلغاة',
+        if (entry.disputeStatus == 'open') 'عليها اعتراض',
+        if (entry.syncStatus == 'blocked' || entry.syncStatus == 'dead_letter')
+          'مرفوضة'
+        else if (entry.syncStatus != 'synced')
+          'بانتظار المزامنة',
+      ].join(' • ');
+      final balance = running?[entry.id];
+      return Material(
+        color: index.isOdd
+            ? AppColors.backgroundLight.withValues(alpha: 0.6)
+            : AppColors.white,
+        child: InkWell(
+          onTap: () => _showEntryDetails(entry),
+          onLongPress: () => _showEntryActions(entry),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: AppColors.borderLight)),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: scaler.scale(dateWidth),
+                  child: date == null
+                      ? Text(entry.occurredAt, style: mutedStyle, maxLines: 2)
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              DateFormat('dd/MM', 'ar').format(date),
+                              style: cellStyle.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            Text(
+                              DateFormat('yyyy', 'ar').format(date),
+                              style: mutedStyle,
+                            ),
+                          ],
+                        ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _entryTitle(entry),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: cellStyle.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: reversed
+                              ? AppColors.textSecondary
+                              : AppColors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        note,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption(
+                          color: reversed ? AppColors.warning : color,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                amountCell(
+                  entry.direction == 'debit' ? amount : '',
+                  amountWidth,
+                  amountStyle,
+                  struck: reversed,
+                ),
+                amountCell(
+                  entry.direction == 'debit' ? '' : amount,
+                  amountWidth,
+                  amountStyle,
+                  struck: reversed,
+                ),
+                if (running != null)
+                  amountCell(
+                    balance == null ? '' : money(balance, code!),
+                    balanceWidth,
+                    cellStyle.copyWith(fontWeight: FontWeight.w700),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget footer() {
+      final totalStyle = AppTypography.caption(
+        color: AppColors.textPrimary,
+      ).copyWith(fontWeight: FontWeight.w700);
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: const BoxDecoration(
+          color: AppColors.primaryContainer,
+          borderRadius: BorderRadius.vertical(
+            bottom: Radius.circular(AppDecorations.radiusMedium),
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                withSymbol
+                    ? 'الإجمالي'
+                    : 'الإجمالي (${CurrencyCatalog.forCode(code).name})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: headerStyle,
+              ),
+            ),
+            if (!withSymbol) ...[
+              amountCell(money(debitTotal, code), amountWidth, totalStyle),
+              amountCell(money(creditTotal, code), amountWidth, totalStyle),
+              if (running != null)
+                amountCell(
+                  money(debitTotal - creditTotal, code),
+                  balanceWidth,
+                  totalStyle,
+                ),
+            ] else
+              Text(
+                'اختر عملة لعرض الإجمالي والرصيد',
+                style: AppTypography.caption(color: AppColors.textSecondary),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 100),
+        sliver: DecoratedSliver(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+            border: Border.all(color: AppColors.borderLight),
+          ),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate((context, index) {
+              if (index == 0) return header();
+              if (index == _entries.length + 1) return footer();
+              return row(index - 1);
+            }, childCount: _entries.length + 2),
+          ),
+        ),
+      ),
+    ];
   }
 }
 
@@ -1975,7 +2028,9 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
       ),
       decoration: const BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppDecorations.radiusSheet),
+        ),
       ),
       child: SafeArea(
         top: false,
