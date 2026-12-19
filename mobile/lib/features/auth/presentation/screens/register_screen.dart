@@ -1,5 +1,4 @@
 import 'package:muthbat/app/theme/app_scale.dart';
-import 'package:muthbat/app/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
@@ -203,9 +202,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final auth = ref.watch(authControllerProvider);
     final loading = auth.status == AuthStatus.loading;
     return CompactAuthLayout(
-      title: 'إنشاء حساب',
-      subtitle: 'بيانات بسيطة لبدء الاستخدام',
-      showCard: false,
+      title: 'إنشاء حساب جديد',
+      subtitle: 'دقيقة واحدة وتبدأ: اختر نوع الحساب وأدخل بياناتك.',
+      footer: [
+        AuthSwitchLink(
+          question: 'لديك حساب؟',
+          action: 'تسجيل الدخول',
+          onPressed: loading
+              ? null
+              : () {
+                  _clearAuthError();
+                  Navigator.pushReplacementNamed(context, AppRoutes.login);
+                },
+        ),
+      ],
       children: [
         AuthRoleTabs(
           customerSelected: _selectedType == UserAccountType.customer,
@@ -218,7 +228,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   _nameError = null;
                 }),
         ),
-        const SizedBox(height: 26),
+        const SizedBox(height: 20),
         TextField(
           controller: _nameController,
           enabled: !loading,
@@ -231,7 +241,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           decoration: compactAuthDecoration(
             _selectedType == UserAccountType.merchant ? 'اسم المنشأة' : 'اسمك',
             error: _nameError,
-            fillColor: AppColors.white,
+            icon: _selectedType == UserAccountType.merchant
+                ? Icons.storefront_outlined
+                : Icons.badge_outlined,
           ),
         ),
         const SizedBox(height: 12),
@@ -249,7 +261,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           decoration: compactAuthDecoration(
             'رقم الهاتف',
             error: _phoneError,
-            fillColor: AppColors.white,
             prefix: CountryCodePickerButton(
               selectedCountry: _selectedCountry,
               onSelected: (v) {
@@ -281,7 +292,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           decoration: compactAuthDecoration(
             'كلمة المرور · 8 أحرف على الأقل',
             error: _passwordError,
-            fillColor: AppColors.white,
+            icon: Icons.lock_outline_rounded,
             suffix: IconButton(
               tooltip: 'إظهار أو إخفاء كلمة المرور',
               icon: Icon(
@@ -312,7 +323,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           decoration: compactAuthDecoration(
             'تأكيد كلمة المرور',
             error: _confirmPasswordError,
-            fillColor: AppColors.white,
+            icon: Icons.lock_reset_rounded,
             suffix: IconButton(
               tooltip: 'إظهار أو إخفاء تأكيد كلمة المرور',
               icon: Icon(
@@ -357,16 +368,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         const SizedBox(height: 12),
         FilledButton(
           onPressed: loading ? null : _handleRegister,
-          child: Text(loading ? 'جارٍ إرسال رمز التحقق…' : 'إنشاء الحساب'),
-        ),
-        TextButton(
-          onPressed: loading
-              ? null
-              : () {
-                  _clearAuthError();
-                  Navigator.pushReplacementNamed(context, AppRoutes.login);
-                },
-          child: const Text('لديك حساب؟ تسجيل الدخول'),
+          child: loading
+              ? const AuthButtonProgress(label: 'جارٍ إرسال رمز التحقق…')
+              : const Text('إنشاء الحساب'),
         ),
       ],
     );

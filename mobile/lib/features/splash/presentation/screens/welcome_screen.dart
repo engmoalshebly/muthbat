@@ -1,6 +1,7 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
+import '../../../auth/presentation/widgets/compact_auth_layout.dart';
 import '../../../auth/presentation/widgets/entry_visual_theme.dart';
 import '../widgets/welcome_illustration.dart';
 import 'package:flutter/material.dart';
@@ -70,140 +71,143 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     }
   }
 
-  Widget _role(IconData icon, String title, String subtitle, String role) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Card(
-          margin: EdgeInsets.zero,
-          color: AppColors.white,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppDecorations.radiusLarge),
-            side: const BorderSide(color: AppColors.choiceBorder),
-          ),
-          child: ListTile(
-            enabled: !_busy,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 10,
-            ),
-            leading: CircleAvatar(
-              backgroundColor: role == 'merchant'
-                  ? AppColors.badgeRefBg
-                  : role == 'customer'
-                  ? AppColors.secondaryContainer
-                  : AppColors.roleLocalSurface,
-              child: Icon(
-                icon,
-                color: role == 'merchant'
-                    ? entryBlue
-                    : role == 'customer'
-                    ? AppColors.roleCustomerInk
-                    : AppColors.roleLocalInk,
+  Widget _role(IconData icon, String title, String subtitle, String role) {
+    final (surface, ink) = switch (role) {
+      'merchant' => (AppColors.badgeRefBg, entryBlue),
+      'customer' => (AppColors.secondaryContainer, AppColors.roleCustomerInk),
+      _ => (AppColors.roleLocalSurface, AppColors.roleLocalInk),
+    };
+    return Material(
+      color: AppColors.transparent,
+      child: InkWell(
+        onTap: _busy ? null : () => _choose(role),
+        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: surface,
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusMedium,
+                  ),
+                ),
+                child: Icon(icon, color: ink),
               ),
-            ),
-            title: Text(
-              title,
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
-            subtitle: Text(subtitle),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _choose(role),
-          ),
-        ),
-      );
-
-  @override
-  Widget build(BuildContext context) => EntryVisualTheme(
-    child: Scaffold(
-      backgroundColor: AppColors.transparent,
-      body: EntryBackdrop(
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'مُثبَت',
-                      style: TextStyle(
-                        fontSize: AppTypeSize.amount,
-                        fontWeight: FontWeight.bold,
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: AppTypeSize.action,
+                        fontWeight: FontWeight.w700,
                         color: entryInk,
                       ),
                     ),
-                    const Spacer(),
-                    if (!_choosing)
-                      TextButton(
-                        onPressed: () => setState(() => _choosing = true),
-                        child: const Text('تخطي المقدمة'),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: AppTypeSize.caption,
+                        color: AppColors.textMuted,
+                        height: 1.45,
                       ),
+                    ),
                   ],
                 ),
-                Expanded(
-                  child: _choosing
-                      ? SingleChildScrollView(
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 440),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  const SizedBox(height: 28),
-                                  const Text(
-                                    'كيف تحب تستخدم مُثبَت؟',
-                                    style: TextStyle(
-                                      fontSize: AppTypeSize.amount,
-                                      fontWeight: FontWeight.bold,
-                                      color: entryInk,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  const Text(
-                                    'اختر ما يناسبك الآن. يمكنك إنشاء حساب لاحقًا من دفتر الجهاز.',
-                                  ),
-                                  const SizedBox(height: 24),
-                                  _role(
-                                    Icons.storefront_outlined,
-                                    'صاحب متجر',
-                                    'إنشاء حساب متجر وتنظيم حسابات العملاء',
-                                    'merchant',
-                                  ),
-                                  _role(
-                                    Icons.person_outline,
-                                    'زبون',
-                                    'إنشاء حساب زبون ومتابعة حساباتك المرتبطة',
-                                    'customer',
-                                  ),
-                                  _role(
-                                    Icons.edit_note_outlined,
-                                    'مستخدم عادي',
-                                    'دفتر على جهازك · بدون تسجيل أو حساب',
-                                    'local',
-                                  ),
-                                  if (_busy)
-                                    const Center(
-                                      child: CircularProgressIndicator(),
-                                    ),
-                                  TextButton(
-                                    onPressed: _busy
-                                        ? null
-                                        : () => Navigator.pushNamed(
-                                            context,
-                                            AppRoutes.login,
-                                          ),
-                                    child: const Text(
-                                      'لديك حساب بالفعل؟ تسجيل الدخول',
-                                    ),
-                                  ),
-                                ],
-                              ),
+              ),
+              const Icon(Icons.chevron_right, color: AppColors.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _chooser() => CompactAuthLayout(
+    title: 'كيف تحب تستخدم مُثبَت؟',
+    subtitle: 'اختر ما يناسبك الآن. يمكنك إنشاء حساب لاحقًا من دفتر الجهاز.',
+    onBack: _busy ? () {} : () => setState(() => _choosing = false),
+    footer: [
+      AuthSwitchLink(
+        question: 'لديك حساب بالفعل؟',
+        action: 'تسجيل الدخول',
+        onPressed: _busy
+            ? null
+            : () => Navigator.pushNamed(context, AppRoutes.login),
+      ),
+    ],
+    children: [
+      _role(
+        Icons.storefront_outlined,
+        'صاحب متجر',
+        'إنشاء حساب متجر وتنظيم حسابات العملاء',
+        'merchant',
+      ),
+      const Divider(height: 1, color: AppColors.borderLight),
+      _role(
+        Icons.person_outline,
+        'زبون',
+        'إنشاء حساب زبون ومتابعة حساباتك المرتبطة',
+        'customer',
+      ),
+      const Divider(height: 1, color: AppColors.borderLight),
+      _role(
+        Icons.edit_note_outlined,
+        'مستخدم عادي',
+        'دفتر على جهازك · بدون تسجيل أو حساب',
+        'local',
+      ),
+      if (_busy)
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) => _choosing
+      ? _chooser()
+      : EntryVisualTheme(
+          child: Scaffold(
+            backgroundColor: AppColors.transparent,
+            body: EntryBackdrop(
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 12,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Text(
+                            'مُثبَت',
+                            style: TextStyle(
+                              fontSize: AppTypeSize.amount,
+                              fontWeight: FontWeight.bold,
+                              color: entryInk,
                             ),
                           ),
-                        )
-                      : PageView.builder(
+                          const Spacer(),
+                          if (!_choosing)
+                            TextButton(
+                              onPressed: () => setState(() => _choosing = true),
+                              child: const Text('تخطي المقدمة'),
+                            ),
+                        ],
+                      ),
+                      Expanded(
+                        child: PageView.builder(
                           controller: _pages,
                           itemCount: _slides.length,
                           onPageChanged: (v) => setState(() => _step = v),
@@ -246,46 +250,50 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                             );
                           },
                         ),
-                ),
-                if (!_choosing) ...[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(
-                      3,
-                      (i) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        margin: const EdgeInsets.all(AppSpace.xs),
-                        width: i == _step ? 24 : 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(
-                            AppDecorations.radiusSmall,
-                          ),
-                          color: i == _step ? entryBlue : AppColors.borderLight,
-                        ),
                       ),
-                    ),
+                      if (!_choosing) ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: List.generate(
+                            3,
+                            (i) => AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              margin: const EdgeInsets.all(AppSpace.xs),
+                              width: i == _step ? 24 : 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(
+                                  AppDecorations.radiusSmall,
+                                ),
+                                color: i == _step
+                                    ? entryBlue
+                                    : AppColors.borderLight,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed: () {
+                            if (_step == 2) {
+                              setState(() => _choosing = true);
+                            } else {
+                              _pages.nextPage(
+                                duration: const Duration(milliseconds: 280),
+                                curve: Curves.easeOut,
+                              );
+                            }
+                          },
+                          child: Text(
+                            _step == 2 ? 'اختر طريقة الاستخدام' : 'التالي',
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () {
-                      if (_step == 2) {
-                        setState(() => _choosing = true);
-                      } else {
-                        _pages.nextPage(
-                          duration: const Duration(milliseconds: 280),
-                          curve: Curves.easeOut,
-                        );
-                      }
-                    },
-                    child: Text(_step == 2 ? 'اختر طريقة الاستخدام' : 'التالي'),
-                  ),
-                ],
-              ],
+                ),
+              ),
             ),
           ),
-        ),
-      ),
-    ),
-  );
+        );
 }

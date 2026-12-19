@@ -165,9 +165,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final auth = ref.watch(authControllerProvider);
     final loading = auth.status == AuthStatus.loading;
     return CompactAuthLayout(
-      title: 'تسجيل الدخول',
-      subtitle: 'أدخل رقم هاتفك وكلمة المرور للوصول إلى حسابك.',
-      showCard: false,
+      title: 'أهلًا بعودتك',
+      subtitle: 'سجّل الدخول برقم هاتفك وكلمة المرور لمتابعة حساباتك.',
+      footer: [
+        AuthSwitchLink(
+          question: 'ليس لديك حساب؟',
+          action: 'إنشاء حساب',
+          onPressed: loading
+              ? null
+              : () {
+                  _clearAuthError();
+                  Navigator.pushNamed(
+                    context,
+                    AppRoutes.register,
+                    arguments: _customerMode ? 'customer' : 'merchant',
+                  );
+                },
+        ),
+      ],
       children: [
         AuthRoleTabs(
           customerSelected: _customerMode,
@@ -175,7 +190,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ? null
               : (customer) => setState(() => _customerMode = customer),
         ),
-        const SizedBox(height: 26),
+        const SizedBox(height: 20),
         TextField(
           controller: _phoneController,
           enabled: !loading,
@@ -190,7 +205,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           decoration: compactAuthDecoration(
             'رقم الهاتف',
             error: _phoneError,
-            fillColor: AppColors.white,
             prefix: CountryCodePickerButton(
               selectedCountry: _selectedCountry,
               onSelected: (v) {
@@ -220,7 +234,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           decoration: compactAuthDecoration(
             'كلمة المرور',
             error: _passwordError,
-            fillColor: AppColors.white,
+            icon: Icons.lock_outline_rounded,
             suffix: IconButton(
               tooltip: 'إظهار أو إخفاء كلمة المرور',
               icon: Icon(
@@ -259,20 +273,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         const SizedBox(height: 18),
         FilledButton(
           onPressed: loading ? null : _handleLogin,
-          child: Text(loading ? 'جارٍ الدخول…' : 'تسجيل الدخول'),
-        ),
-        TextButton(
-          onPressed: loading
-              ? null
-              : () {
-                  _clearAuthError();
-                  Navigator.pushNamed(
-                    context,
-                    AppRoutes.register,
-                    arguments: _customerMode ? 'customer' : 'merchant',
-                  );
-                },
-          child: const Text('ليس لديك حساب؟ إنشاء حساب'),
+          child: loading
+              ? const AuthButtonProgress(label: 'جارٍ الدخول…')
+              : const Text('تسجيل الدخول'),
         ),
       ],
     );

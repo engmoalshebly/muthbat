@@ -84,7 +84,7 @@ class PinCodeFieldsState extends State<PinCodeFields> {
   Widget build(BuildContext context) => Directionality(
     textDirection: TextDirection.ltr,
     child: SizedBox(
-      height: 54,
+      height: 56,
       child: Stack(
         children: [
           Positioned.fill(
@@ -133,24 +133,40 @@ class PinCodeFieldsState extends State<PinCodeFields> {
                           (text.length < widget.length
                               ? text.length
                               : widget.length - 1);
+                  final filled = i < text.length;
                   return Expanded(
                     child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 120),
+                      duration: const Duration(milliseconds: 140),
                       margin: EdgeInsets.only(
-                        right: i == widget.length - 1 ? 0 : 7,
+                        right: i == widget.length - 1 ? 0 : 8,
                       ),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: AppColors.surfaceLight,
+                        color: active
+                            ? AppColors.white
+                            : filled
+                            ? AppColors.primaryContainer
+                            : AppColors.fieldSurface,
                         borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusControl,
+                          AppDecorations.radiusMedium,
                         ),
                         border: Border.all(
-                          color: active
+                          color: active || filled
                               ? AppColors.primary
                               : AppColors.borderLight,
-                          width: active ? 2 : 1,
+                          width: active ? 2 : (filled ? 1.2 : 1),
                         ),
+                        boxShadow: active
+                            ? [
+                                BoxShadow(
+                                  color: AppColors.primary.withValues(
+                                    alpha: .14,
+                                  ),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ]
+                            : null,
                       ),
                       child: Text(
                         i < text.length

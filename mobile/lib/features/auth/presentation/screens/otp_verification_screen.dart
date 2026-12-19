@@ -9,10 +9,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
-import '../../../../shared/widgets/brand_logo.dart';
 import '../../../../shared/widgets/custom_button.dart';
 import '../controllers/auth_controller.dart';
 import '../widgets/auth_message_banner.dart';
+import '../widgets/compact_auth_layout.dart';
 import '../widgets/pin_code_fields.dart';
 import '../validators/auth_validators.dart';
 
@@ -304,290 +304,152 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     final isLoading = authState.status == AuthStatus.loading;
     final phone = authState.phoneNumber ?? '+967 7X XXX XXXX';
 
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      appBar: AppBar(
-        backgroundColor: AppColors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            color: AppColors.primary,
-          ),
-          onPressed: _navigateBackSafely,
-        ),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 1. الشعار والترويسة
-              const Center(child: BrandLogo.primary(width: 180)),
-
-              const SizedBox(height: 20),
-
-              // 2. بطاقة إشعار الواتساب الفاخرة (WhatsApp Verified Banner)
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.messagingSurface,
-                  borderRadius: BorderRadius.circular(
-                    AppDecorations.radiusMedium,
-                  ),
-                  border: Border.all(
-                    color: AppColors.messagingGreen.withValues(alpha: 0.4),
-                    width: 1.2,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.messagingGreen.withValues(alpha: 0.08),
-                      blurRadius: 12,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: const BoxDecoration(
-                        color: AppColors.messagingGreen,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.chat_bubble_rounded,
-                        color: AppColors.white,
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'تم إرسال رمز التحقق عبر واتساب',
-                            style: TextStyle(
-                              fontSize: AppTypeSize.detail,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.messagingInk,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'تحقق من رسائل تطبيق واتساب على رقمك',
-                            style: TextStyle(
-                              fontSize: AppTypeSize.caption,
-                              color: AppColors.messagingInk.withValues(
-                                alpha: 0.8,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.1, end: 0),
-
-              const SizedBox(height: 18),
-
-              // 3. عرض رقم الهاتف مع زر التعديل
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusSheet,
-                    ),
-                    border: Border.all(color: AppColors.borderLight),
-                  ),
+    return CompactAuthLayout(
+      title: 'أدخل رمز التحقق',
+      subtitle: 'أرسلنا رمزًا من 6 أرقام عبر واتساب. اكتبه هنا لتأكيد رقمك.',
+      icon: Icons.mark_chat_read_outlined,
+      onBack: _navigateBackSafely,
+      footer: [
+        Center(
+          child: _cooldownSeconds > 0
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      const Icon(
+                        Icons.hourglass_empty_rounded,
+                        size: 16,
+                        color: AppColors.textSecondary,
+                      ),
+                      const SizedBox(width: 6),
                       Text(
-                        phone,
-                        textDirection: TextDirection.ltr,
-                        style: AppTypography.financialAmount(
-                          fontSize: AppTypeSize.action,
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      InkWell(
-                        onTap: _navigateBackSafely,
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusControl,
-                        ),
-                        child: const Padding(
-                          padding: EdgeInsets.all(2.0),
-                          child: Icon(
-                            Icons.edit_note_rounded,
-                            size: 20,
-                            color: AppColors.secondary,
-                          ),
-                        ),
+                        'يمكنك طلب رمز جديد بعد $_cooldownSeconds ثانية',
+                        style: AppTypography.bodySmall(
+                          color: AppColors.textSecondary,
+                        ).copyWith(fontWeight: FontWeight.w500),
                       ),
                     ],
                   ),
-                ),
-              ),
-
-              const SizedBox(height: 20),
-
-              // 4. بطاقة مربعات إدخال رمز التحقق
-              Container(
-                padding: const EdgeInsets.all(22),
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(
-                    AppDecorations.radiusLarge,
+                )
+              : TextButton.icon(
+                  onPressed: _handleResendOtp,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text(
+                    'إعادة إرسال الرمز عبر واتساب',
+                    style: TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  border: Border.all(color: AppColors.borderLight, width: 1.2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.primary.withValues(alpha: 0.05),
-                      blurRadius: 18,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
+        ),
+      ],
+      children: [
+        // The number the code went to, with a way back to correct it.
+        Container(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 6, 8),
+          decoration: BoxDecoration(
+            color: AppColors.fieldSurface,
+            borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+            border: Border.all(color: AppColors.borderLight),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.chat_bubble_outline_rounded,
+                size: 18,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'أدخل الرمز السداسي',
-                      style: AppTypography.titleSmall(
-                        color: AppColors.textPrimary,
-                      ).copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // حقول إدخال الـ 6 أرقام
-                    PinCodeFields(
-                      key: _pinKey,
-                      length: 6,
-                      onChanged: (val) {
-                        setState(() => _enteredCode = val);
-                        if (ref.read(authControllerProvider).errorMessage !=
-                            null) {
-                          ref
-                              .read(authControllerProvider.notifier)
-                              .clearError();
-                        }
-                      },
-                      onCompleted: (val) {
-                        setState(() => _enteredCode = val);
-                        _handleVerify(val);
-                      },
-                    ),
-
-                    // صلاحية الرمز التنازلية
-                    const SizedBox(height: 14),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.timer_outlined,
-                          size: 15,
-                          color: _ttlSeconds > 60
-                              ? AppColors.textSecondary
-                              : AppColors.error,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'صلاحية الرمز: ${_formatTtl(_ttlSeconds)}',
-                          style: TextStyle(
-                            fontSize: AppTypeSize.caption,
-                            fontWeight: FontWeight.w500,
-                            color: _ttlSeconds > 60
-                                ? AppColors.textSecondary
-                                : AppColors.error,
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    if (authState.errorMessage != null) ...[
-                      const SizedBox(height: 12),
-                      AuthMessageBanner(
-                        message: authState.errorMessage!,
-                        errorCode: authState.errorCode,
-                        actions: _bannerActions(authState),
-                        onDismiss: () => ref
-                            .read(authControllerProvider.notifier)
-                            .clearError(),
+                    const Text(
+                      'أُرسل إلى واتساب على',
+                      style: TextStyle(
+                        fontSize: AppTypeSize.caption,
+                        color: AppColors.textMuted,
                       ),
-                    ],
-
-                    const SizedBox(height: 22),
-
-                    // زر التأكيد والمتابعة
-                    CustomButton(
-                      text:
-                          authState.pendingAction == AuthPendingAction.recovery
-                          ? 'تأكيد الرمز والمتابعة'
-                          : 'تأكيد الرمز وتفعيل الحساب',
-                      icon: Icons.check_circle_outline_rounded,
-                      isLoading: isLoading,
-                      onPressed: _isSubmitting ? null : () => _handleVerify(),
+                    ),
+                    Text(
+                      phone,
+                      textDirection: TextDirection.ltr,
+                      style: AppTypography.financialAmount(
+                        fontSize: AppTypeSize.action,
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ],
                 ),
-              ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.15, end: 0),
-
-              const SizedBox(height: 20),
-
-              // 5. زر إعادة الإرسال مع مؤقت الـ 60 ثانية Cooldown
-              Center(
-                child: _cooldownSeconds > 0
-                    ? Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.hourglass_empty_rounded,
-                            size: 16,
-                            color: AppColors.textSecondary,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'يمكنك طلب رمز جديد بعد $_cooldownSeconds ثانية',
-                            style: AppTypography.bodySmall(
-                              color: AppColors.textSecondary,
-                            ).copyWith(fontWeight: FontWeight.w500),
-                          ),
-                        ],
-                      )
-                    : TextButton.icon(
-                        onPressed: _handleResendOtp,
-                        icon: const Icon(
-                          Icons.refresh_rounded,
-                          size: 18,
-                          color: AppColors.messagingTeal,
-                        ),
-                        label: const Text(
-                          'إعادة إرسال رمز التحقق عبر واتساب',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: AppTypeSize.detail,
-                            color: AppColors.messagingTeal,
-                          ),
-                        ),
-                      ),
               ),
-
-              const SizedBox(height: 16),
+              TextButton(
+                onPressed: _navigateBackSafely,
+                child: const Text('تعديل الرقم'),
+              ),
             ],
           ),
         ),
-      ),
+        const SizedBox(height: 18),
+        PinCodeFields(
+          key: _pinKey,
+          length: 6,
+          onChanged: (val) {
+            setState(() => _enteredCode = val);
+            if (ref.read(authControllerProvider).errorMessage != null) {
+              ref.read(authControllerProvider.notifier).clearError();
+            }
+          },
+          onCompleted: (val) {
+            setState(() => _enteredCode = val);
+            _handleVerify(val);
+          },
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.timer_outlined,
+              size: 15,
+              color: _ttlSeconds > 60
+                  ? AppColors.textSecondary
+                  : AppColors.error,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'صلاحية الرمز: ${_formatTtl(_ttlSeconds)}',
+              style: TextStyle(
+                fontSize: AppTypeSize.caption,
+                fontWeight: FontWeight.w500,
+                color: _ttlSeconds > 60
+                    ? AppColors.textSecondary
+                    : AppColors.error,
+              ),
+            ),
+          ],
+        ),
+        if (authState.errorMessage != null) ...[
+          const SizedBox(height: 12),
+          AuthMessageBanner(
+            message: authState.errorMessage!,
+            errorCode: authState.errorCode,
+            actions: _bannerActions(authState),
+            onDismiss: () =>
+                ref.read(authControllerProvider.notifier).clearError(),
+          ),
+        ],
+        const SizedBox(height: 18),
+        FilledButton(
+          onPressed: _isSubmitting || isLoading ? null : () => _handleVerify(),
+          child: isLoading
+              ? const AuthButtonProgress(label: 'جارٍ التحقق…')
+              : Text(
+                  authState.pendingAction == AuthPendingAction.recovery
+                      ? 'تأكيد الرمز والمتابعة'
+                      : 'تأكيد الرمز وتفعيل الحساب',
+                ),
+        ),
+      ],
     );
   }
 }
