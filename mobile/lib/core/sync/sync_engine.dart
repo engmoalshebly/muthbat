@@ -98,7 +98,7 @@ SyncErrorClassification classifySyncError(Object error) {
       );
     }
     // 23503 foreign_key_violation: اعتمادية (عميل/قيد) لم تُزامن بعد — مؤقت
-    if (code == '23503') {
+    if (code == '23503' || _isTemporaryServerCode(code)) {
       return SyncErrorClassification(
         SyncErrorClass.transient,
         message,
@@ -119,7 +119,7 @@ SyncErrorClassification classifySyncError(Object error) {
     final status = error.status;
     final message = error.toString();
     {
-      if (status == 429 || status >= 500) {
+      if (status == 408 || status == 429 || status >= 500) {
         return SyncErrorClassification(
           SyncErrorClass.transient,
           message,
@@ -166,6 +166,26 @@ SyncErrorClassification classifySyncError(Object error) {
   return SyncErrorClassification(SyncErrorClass.unknown, text);
 }
 
+/// Errors that say the server is briefly unavailable, not that it refused the
+/// command, so the command is retried with backoff instead of being sent to
+/// review after a few attempts.
+///
+/// - HTTP statuses: a gateway or proxy answered without a PostgREST error
+///   body (timeouts, rate limits, 5xx, Cloudflare 520-524).
+/// - PGRST000-003: PostgREST could not reach the database or timed out.
+/// - Postgres classes 08 (connection) and 53 (insufficient resources),
+///   serialization failure, deadlock, statement timeout and shutdown.
+bool _isTemporaryServerCode(String code) {
+  const exact = {
+    '408', '429', '500', '502', '503', '504', //
+    '520', '521', '522', '523', '524',
+    'PGRST000', 'PGRST001', 'PGRST002', 'PGRST003',
+    '40001', '40P01', '57014', '57P01', '57P02', '57P03',
+  };
+  return exact.contains(code) ||
+      (code.length == 5 && (code.startsWith('08') || code.startsWith('53')));
+}
+
 /// رسائل الحراسة المالية/التخويلية في الباكند = فشل دائم لا تفيد معه إعادة الإرسال.
 bool _isPermanentGuardMessage(String message) {
   const patterns = [
@@ -192,16 +212,40 @@ class SyncEngine with WidgetsBindingObserver {
   SyncEngine._()
     : _injectedClient = null,
       _isOnline = null,
-      _now = DateTime.now;
+      _now = DateTime.now,
+      _commandTimeoutOverride = null;
 
   @visibleForTesting
   SyncEngine.forTesting({
     required SupabaseClient client,
     required Future<bool> Function() isOnline,
     DateTime Function()? now,
+    Duration? commandTimeout,
   }) : _injectedClient = client,
        _isOnline = isOnline,
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _commandTimeoutOverride = commandTimeout;
+
+  /// How long one queued command may take before it counts as a temporary
+  /// failure. Without a limit, a request stuck on a weak network holds up
+  /// every other command. Giving up is safe: each command carries its request
+  /// id, so the server returns the same result if it already applied it.
+  static const Duration kCommandTimeout = Duration(seconds: 45);
+
+  /// Commands that send a file or build a document get longer.
+  static const Duration kLongCommandTimeout = Duration(minutes: 3);
+
+  final Duration? _commandTimeoutOverride;
+
+  Duration _timeoutFor(String commandType) =>
+      _commandTimeoutOverride ??
+      (const {
+            'upload_attachment',
+            'upload_business_logo',
+            'generate_statement',
+          }.contains(commandType)
+          ? kLongCommandTimeout
+          : kCommandTimeout);
 
   final SupabaseClient? _injectedClient;
   final Future<bool> Function()? _isOnline;
@@ -515,6 +559,16 @@ class SyncEngine with WidgetsBindingObserver {
       // يعني أن الاعتمادية لم تُزامن بعد — يُؤجَّل الإرسال لهذه الجولة
       if (await _hasUnresolvedLocalIds(payload)) continue;
 
+      // One customer's entries are sent in the order they were recorded; a
+      // later entry waits while an earlier one is still retrying.
+      if (isFinancialSyncCommand(commandType) &&
+          await db.hasEarlierUnsentEntryForCustomer(
+            clientRequestId,
+            (mutation['id'] as num).toInt(),
+          )) {
+        continue;
+      }
+
       // The merchant may have cancelled this command since it was read.
       if (!await db.markMutationSyncing(clientRequestId)) continue;
 
@@ -544,7 +598,7 @@ class SyncEngine with WidgetsBindingObserver {
           client,
           commandType,
           payload,
-        );
+        ).timeout(_timeoutFor(commandType));
         requireCloudSession(_client, syncAccountId);
         assertSyncAccount(
           expected: syncAccountId,

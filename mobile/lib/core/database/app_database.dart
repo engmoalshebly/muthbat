@@ -132,6 +132,32 @@ class AppDatabase {
     return rows.isNotEmpty;
   }
 
+  /// True while an older financial command for the same customer has not
+  /// reached the server yet (waiting, retrying after a failure, or in
+  /// flight). One customer's entries must reach the server in the order they
+  /// were recorded: otherwise a debt can be checked against the credit limit
+  /// before the earlier payment that made room for it, and be rejected for
+  /// good. A rejected (dead_letter) command does not hold later ones back.
+  Future<bool> hasEarlierUnsentEntryForCustomer(
+    String clientRequestId,
+    int queueId,
+  ) async {
+    final db = await database;
+    final commands = financialSyncCommands.toList();
+    final placeholders = List.filled(commands.length, '?').join(',');
+    final rows = await db.rawQuery(
+      '''SELECT q.id FROM offline_mutations_queue q
+      JOIN local_ledger_entries e ON e.client_request_id=q.client_request_id
+      WHERE q.id<? AND q.status IN ('pending','failed','syncing')
+        AND q.command_type IN ($placeholders)
+        AND e.business_customer_id=(SELECT business_customer_id
+          FROM local_ledger_entries WHERE client_request_id=?)
+      LIMIT 1''',
+      [queueId, ...commands, clientRequestId],
+    );
+    return rows.isNotEmpty;
+  }
+
   AppDatabase._();
   static final AppDatabase instance = AppDatabase._();
 
@@ -2566,15 +2592,11 @@ class AppDatabase {
         where: 'client_request_id = ?',
         whereArgs: [clientRequestId],
       );
+      // A temporary failure is retried automatically; the message is not
+      // rejected, so it must not be recorded as dead_letter.
       await txn.update(
         'local_dispute_messages',
         {'sync_status': 'failed'},
-        where: 'client_request_id = ?',
-        whereArgs: [clientRequestId],
-      );
-      await txn.update(
-        'local_dispute_messages',
-        {'sync_status': 'dead_letter'},
         where: 'client_request_id = ?',
         whereArgs: [clientRequestId],
       );
