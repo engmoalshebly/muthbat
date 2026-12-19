@@ -3,7 +3,7 @@
 // Until one is chosen, each message type opens an email with its subject.
 import BaseLayout from '../layouts/BaseLayout.astro';
 import PageHero from '../components/PageHero.astro';
-import { ChevronLeft, Clock, Mail, MessageCircle, ShieldAlert, Smartphone } from '@lucide/astro';
+import { Clock, Mail, MessageCircle, ShieldAlert, Smartphone } from '@lucide/astro';
 import { site } from '../data/site';
 
 const topics = ['استفسار', 'مشكلة تقنية', 'اقتراح', 'شراكة'];
@@ -33,24 +33,24 @@ const inAppPath = ['الحساب', 'الدعم وطلبات الحساب', 'تو
   </PageHero>
 
   <section class="section" aria-label="طرق التواصل">
-    <div class="container-page grid gap-5 lg:grid-cols-2">
+    <div class="container-page grid gap-5 lg:grid-cols-[1.3fr_1fr]">
       <!-- Email -->
-      <article class="reveal card flex flex-col p-8">
-        <span class="flex size-12 items-center justify-center rounded-card bg-brand text-white">
+      <article class="reveal card card-dark flex flex-col p-8 sm:p-10">
+        <span class="flex size-12 items-center justify-center rounded-card bg-white/10 text-white">
           <Mail size={24} aria-hidden="true" />
         </span>
-        <h2 class="mt-5 text-2xl">البريد الإلكتروني</h2>
-        <a href={mailto()} class="mt-2 text-lg font-bold text-brand hover:underline" dir="ltr">
+        <h2 class="mt-6 text-2xl">البريد الإلكتروني</h2>
+        <a href={mailto()} class="mt-2 text-2xl font-extrabold text-white underline-offset-8 hover:underline sm:text-3xl" dir="ltr">
           {site.supportEmail}
         </a>
-        <p class="mt-6 text-sm font-bold text-muted">اختر نوع رسالتك ليفتح بريدك بالعنوان المناسب:</p>
+        <p class="mt-8 text-sm font-bold text-white/70">اختر نوع رسالتك ليفتح بريدك بالعنوان المناسب:</p>
         <ul class="mt-3 flex flex-wrap gap-2">
           {
             topics.map((t) => (
               <li>
                 <a
-                  href={mailto(`${t} — ${site.name}`)}
-                  class="inline-flex rounded-full border border-line px-4 py-2 text-sm font-medium transition-colors hover:border-brand hover:text-brand"
+                  href={mailto(`${t}: ${site.name}`)}
+                  class="inline-flex rounded-full border border-white/20 px-4 py-2 text-sm font-medium text-white transition-colors hover:border-white hover:bg-white hover:text-brand-dark"
                 >
                   {t}
                 </a>
@@ -62,17 +62,19 @@ const inAppPath = ['الحساب', 'الدعم وطلبات الحساب', 'تو
 
       <!-- In the app -->
       <article class="reveal card flex flex-col p-8">
-        <span class="flex size-12 items-center justify-center rounded-card bg-brand text-white">
+        <span class="icon-chip size-12">
           <Smartphone size={24} aria-hidden="true" />
         </span>
         <h2 class="mt-5 text-2xl">من داخل التطبيق</h2>
         <p class="mt-2 text-muted">ويصلك الرد داخل التطبيق.</p>
-        <ol class="mt-6 flex flex-wrap items-center gap-2 text-sm font-bold">
+        <ol class="mt-6 border-t border-line">
           {
             inAppPath.map((step, i) => (
-              <li class="flex items-center gap-2">
-                <span class="rounded-control bg-surface px-3 py-2">{step}</span>
-                {i < inAppPath.length - 1 && <ChevronLeft size={16} aria-hidden="true" class="text-muted" />}
+              <li class="flex items-center gap-4 border-b border-line py-3.5 font-bold">
+                <span class="num flex size-7 shrink-0 items-center justify-center rounded-full bg-brand text-sm text-white">
+                  {i + 1}
+                </span>
+                {step}
               </li>
             ))
           }

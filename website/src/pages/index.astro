@@ -101,16 +101,12 @@ const featuredFaqs = faqs.filter((f) => f.featured);
 <BaseLayout title="مُثبَت — دفتر الديون الرقمي للمحلات والزبائن">
   <!-- 1. Hero -->
   <section class="relative overflow-hidden">
-    <div
-      aria-hidden="true"
-      class="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_60%_at_20%_30%,var(--color-brand-soft),transparent_70%)]"
-    >
-    </div>
+    <div aria-hidden="true" class="ledger-paper ledger-fade pointer-events-none absolute inset-0"></div>
     <div class="container-page relative grid items-center gap-14 py-16 sm:py-24 lg:grid-cols-[1.1fr_1fr]">
       <div>
         <span class="eyebrow" data-intro style="--i: 0">دفتر الديون الرقمي للمحلات والزبائن</span>
-        <h1 class="mt-5 text-5xl font-extrabold leading-tight sm:text-7xl">
-          <SplitWords text="كل حق…" accent="مُثبَت" />
+        <h1 class="mt-4 text-5xl font-extrabold sm:text-7xl">
+          <SplitWords text="كل حق… مُثبَت" />
         </h1>
         <p class="mt-6 max-w-xl text-lg text-muted sm:text-xl" data-intro style="--i: 4">
           سجّل الديون والدفعات في لحظتها، واعرف ما لك وما عليك بوضوح. زبونك يرى حسابه من هاتفه، وكل حركة
@@ -142,17 +138,15 @@ const featuredFaqs = faqs.filter((f) => f.featured);
 
   <!-- 2. Trust strip -->
   <section aria-label="لماذا مُثبَت" class="border-y border-line bg-white">
-    <ul class="container-page grid grid-cols-2 gap-6 py-8 md:grid-cols-4">
+    <ul class="container-page grid grid-cols-2 gap-y-6 py-8 md:grid-cols-4 md:divide-x md:divide-line">
       {
         trust.map(({ icon: Icon, text, count }) => (
-          <li class="reveal flex items-center gap-3 font-medium">
-            <span class="icon-chip size-10">
-              <Icon size={20} aria-hidden="true" />
-            </span>
+          <li class="reveal flex items-center gap-3 px-2 font-medium md:px-6 md:first:ps-0">
+            <Icon size={22} class="shrink-0 text-brand" aria-hidden="true" />
             <span>
               {count !== undefined && (
                 <>
-                  <span data-count={count}>{count}</span>{' '}
+                  <span class="num font-extrabold" data-count={count}>{count}</span>{' '}
                 </>
               )}
               {text}
@@ -165,24 +159,30 @@ const featuredFaqs = faqs.filter((f) => f.featured);
 
   <!-- 3. Problem -->
   <section class="section bg-surface" aria-labelledby="problem-title">
-    <div class="container-page">
-      <div class="reveal max-w-2xl">
+    <div class="container-page grid items-center gap-12 lg:grid-cols-[1fr_1.15fr]">
+      <div class="reveal">
         <h2 id="problem-title" class="section-title">الدفتر الورقي لم يعد يكفي</h2>
         <p class="section-lead">
           الدفتر يضيع أو يتلف، والأرقام تختلف بين ذاكرتك وذاكرة الزبون، والمطالبة بالدين محرجة حين لا يوجد دليل
           واضح.
         </p>
       </div>
-      <div class="mt-12 grid gap-5 md:grid-cols-3">
-        {
-          problems.map(({ icon: Icon, title, text }) => (
-            <article class="reveal card">
-              <Icon size={28} class="text-danger" aria-hidden="true" />
-              <h3 class="mt-4 text-xl">{title}</h3>
-              <p class="mt-2 text-muted">{text}</p>
-            </article>
-          ))
-        }
+      <!-- A page from the paper notebook, on top of another one -->
+      <div class="reveal relative mx-auto w-full max-w-xl">
+        <div aria-hidden="true" class="absolute inset-0 rotate-2 rounded-sm bg-white/70 shadow-sm"></div>
+        <ul class="paper-sheet relative -rotate-1 rounded-sm bg-white py-3 pe-8 ps-16 shadow-[0_24px_50px_-30px_rgb(5_72_61/0.45)] sm:ps-20">
+          {
+            problems.map(({ icon: Icon, title, text }) => (
+              <li class="flex items-start gap-4 border-b border-line py-5 last:border-b-0">
+                <Icon size={26} class="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
+                <div>
+                  <h3 class="text-xl">{title}</h3>
+                  <p class="mt-1 text-muted">{text}</p>
+                </div>
+              </li>
+            ))
+          }
+        </ul>
       </div>
     </div>
   </section>
@@ -194,25 +194,49 @@ const featuredFaqs = faqs.filter((f) => f.featured);
         <h2 id="ways-title" class="section-title">ابدأ بالطريقة التي تناسبك</h2>
         <p class="section-lead mx-auto">تطبيق واحد لثلاثة استخدامات، وتتنقل بينها دون تسجيل خروج.</p>
       </div>
-      <div class="mt-12 grid gap-5 md:grid-cols-3">
+      <div class="mt-12 grid gap-5 lg:grid-cols-[1.3fr_1fr] lg:grid-rows-2">
         {
-          audiences.map(({ icon: Icon, title, text, href }) => (
-            <a
-              href={href}
-              class="reveal card group flex flex-col"
-              data-tilt
-            >
-              <span class="flex size-12 items-center justify-center rounded-card bg-brand text-white">
-                <Icon size={24} aria-hidden="true" />
-              </span>
-              <h3 class="mt-5 text-xl">{title}</h3>
-              <p class="mt-2 flex-1 text-muted">{text}</p>
-              <span class="mt-5 inline-flex items-center gap-1.5 font-bold text-brand">
-                اعرف المزيد
-                <ArrowLeft size={18} aria-hidden="true" class="transition-transform group-hover:-translate-x-1" />
-              </span>
-            </a>
-          ))
+          audiences.map(({ icon: Icon, title, text, href }, i) =>
+            i === 0 ? (
+              <a href={href} class="reveal card card-dark group flex flex-col p-8 sm:p-10 lg:row-span-2" data-tilt>
+                <span class="flex size-12 items-center justify-center rounded-card bg-white/10 text-white">
+                  <Icon size={24} aria-hidden="true" />
+                </span>
+                <h3 class="mt-6 text-3xl font-extrabold">{title}</h3>
+                <p class="mt-3 max-w-md text-lg text-white/80">{text}</p>
+                <dl class="num mt-8 rounded-card bg-white/[0.06] p-5 text-sm" aria-hidden="true">
+                  <div class="flex justify-between border-b border-white/10 pb-3">
+                    <dt>دين على أحمد سالم</dt>
+                    <dd class="font-bold text-[#f6b8be]">5,000</dd>
+                  </div>
+                  <div class="flex justify-between border-b border-white/10 py-3">
+                    <dt>دفعة من أحمد سالم</dt>
+                    <dd class="font-bold text-[#9fe3c6]">2,000−</dd>
+                  </div>
+                  <div class="flex justify-between pt-3 text-base">
+                    <dt class="font-bold">المتبقي</dt>
+                    <dd class="total font-extrabold">3,000 ر.ي</dd>
+                  </div>
+                </dl>
+                <span class="mt-auto inline-flex items-center gap-1.5 pt-8 font-bold">
+                  اعرف المزيد
+                  <ArrowLeft size={18} aria-hidden="true" class="transition-transform group-hover:-translate-x-1" />
+                </span>
+              </a>
+            ) : (
+              <a href={href} class="reveal card group flex flex-col" data-tilt>
+                <span class="flex size-12 items-center justify-center rounded-card bg-brand-soft text-brand">
+                  <Icon size={24} aria-hidden="true" />
+                </span>
+                <h3 class="mt-5 text-xl">{title}</h3>
+                <p class="mt-2 flex-1 text-muted">{text}</p>
+                <span class="mt-5 inline-flex items-center gap-1.5 font-bold text-brand">
+                  اعرف المزيد
+                  <ArrowLeft size={18} aria-hidden="true" class="transition-transform group-hover:-translate-x-1" />
+                </span>
+              </a>
+            ),
+          )
         }
       </div>
     </div>
@@ -230,19 +254,19 @@ const featuredFaqs = faqs.filter((f) => f.featured);
           <ArrowLeft size={18} aria-hidden="true" />
         </a>
       </div>
-      <div class="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <ul class="mt-12 grid border-t border-line sm:grid-cols-2 sm:gap-x-14">
         {
           features.map(({ icon: Icon, title, text }) => (
-            <article class="reveal card" data-tilt>
-              <span class="icon-chip">
-                <Icon size={22} aria-hidden="true" />
-              </span>
-              <h3 class="mt-4 text-lg">{title}</h3>
-              <p class="mt-2 text-muted">{text}</p>
-            </article>
+            <li class="reveal flex items-start gap-4 border-b border-line py-6">
+              <Icon size={24} class="mt-1 shrink-0 text-brand" aria-hidden="true" />
+              <div>
+                <h3 class="text-lg">{title}</h3>
+                <p class="mt-1 text-muted">{text}</p>
+              </div>
+            </li>
           ))
         }
-      </div>
+      </ul>
     </div>
   </section>
 
@@ -253,7 +277,7 @@ const featuredFaqs = faqs.filter((f) => f.featured);
         <h2 id="how-title" class="section-title">ثلاث خطوات فقط</h2>
       </div>
       <ol class="relative mt-14 grid gap-8 md:grid-cols-3">
-        <li aria-hidden="true" class="reveal line-draw absolute inset-x-[16.66%] top-7 hidden h-0.5 bg-linear-to-l from-brand via-gold to-brand md:block"></li>
+        <li aria-hidden="true" class="reveal line-draw absolute inset-x-[16.66%] top-7 hidden h-px bg-brand/50 md:block"></li>
         {
           steps.map((step, i) => (
             <li class="reveal relative text-center">
@@ -273,8 +297,7 @@ const featuredFaqs = faqs.filter((f) => f.featured);
   <section class="section bg-surface" aria-labelledby="transparency-title">
     <div class="container-page grid items-center gap-12 lg:grid-cols-2">
       <div class="reveal">
-        <span class="eyebrow">الشفافية مع الزبون</span>
-        <h2 id="transparency-title" class="section-title mt-4">زبونك يرى ما تراه</h2>
+        <h2 id="transparency-title" class="section-title">زبونك يرى ما تراه</h2>
         <p class="section-lead">
           كل حركة تسجلها تظهر في حساب الزبون مع إشعار. إن رأى خطأ يفتح اعتراضًا من تفاصيل الحركة، وتراجعه أنت
           وترد عليه. الاعتراض لا يغير الرصيد حتى تعالجه، والتصحيح يتم بقيد موثق يبقي الأصل ظاهرًا.
@@ -298,7 +321,7 @@ const featuredFaqs = faqs.filter((f) => f.featured);
         <div class="card shadow-sm">
           <p class="text-xs font-bold text-muted">التاجر يسجل</p>
           <p class="mt-3 text-sm">دين على أحمد سالم</p>
-          <p class="mt-1 text-2xl font-extrabold text-danger">5,000 ر.ي</p>
+          <p class="num mt-1 text-2xl font-extrabold text-danger">5,000 ر.ي</p>
           <p class="mt-2 text-xs text-muted">كيس أرز 25 كجم وزيت 4 لتر</p>
           <span class="mt-4 inline-flex rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-brand">
             تمت المزامنة
@@ -336,7 +359,10 @@ const featuredFaqs = faqs.filter((f) => f.featured);
             <ArrowLeft size={18} aria-hidden="true" />
           </a>
         </div>
-        <div class="rounded-card bg-white p-5 text-ink" aria-hidden="true">
+        <div class="relative rounded-card bg-white p-5 pt-6 text-ink" aria-hidden="true">
+          <span class="seal absolute -top-6 -left-4 -rotate-12">
+            <Check size={30} stroke-width={3} />
+          </span>
           <div class="flex items-center justify-between">
             <p class="font-bold">نتيجة التحقق</p>
             <span class="inline-flex items-center gap-1 rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-success">
@@ -350,7 +376,7 @@ const featuredFaqs = faqs.filter((f) => f.featured);
             </div>
             <div class="flex justify-between border-b border-line pb-2">
               <dt class="text-muted">الرصيد الختامي</dt>
-              <dd class="font-bold">12,500 ر.ي</dd>
+              <dd class="total font-extrabold">12,500 ر.ي</dd>
             </div>
             <div class="flex justify-between">
               <dt class="text-muted">البصمة الرقمية</dt>

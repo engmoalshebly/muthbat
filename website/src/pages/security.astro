@@ -1,7 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import PageHero from '../components/PageHero.astro';
-import IconCard from '../components/IconCard.astro';
+import FeatureSpecimen from '../components/FeatureSpecimen.astro';
 import {
   ArrowLeft,
   Ban,
@@ -25,6 +25,7 @@ const groups = [
   {
     id: 'ledger',
     title: 'سجل مالي لا يُعدَّل',
+    intro: 'ما يُسجَّل يبقى. الخطأ لا يُمحى، بل يُصحَّح بقيد جديد يبقي الأصل ظاهرًا بتاريخه.',
     items: [
       { icon: Ban, title: 'لا حذف ولا تعديل', text: 'كل حركة تبقى في السجل كما سُجلت.' },
       { icon: History, title: 'تصحيح موثق', text: 'الخطأ يُصحح بقيد مقابل، والأصل يبقى ظاهرًا مع تاريخه.' },
@@ -35,6 +36,7 @@ const groups = [
   {
     id: 'protection',
     title: 'حماية بياناتك',
+    intro: 'بياناتك مشفرة على هاتفك، والتطبيق مقفل برمز أو ببصمتك.',
     items: [
       { icon: Lock, title: 'تشفير الجهاز', text: 'قاعدة البيانات على هاتفك مشفرة، ولكل حساب قاعدة منفصلة.' },
       { icon: Fingerprint, title: 'قفل التطبيق', text: 'رمز من 6 أرقام أو البصمة أو Face ID، مع قفل تلقائي بعد مغادرة التطبيق.' },
@@ -45,6 +47,7 @@ const groups = [
   {
     id: 'permissions',
     title: 'صلاحيات واضحة',
+    intro: 'كل طرف يرى ما يخصه فقط، ولا شيء غيره.',
     items: [
       { icon: Store, title: 'التاجر', text: 'يرى عملاء محله فقط.' },
       { icon: UserRound, title: 'الزبون', text: 'يرى حساباته فقط، ولا يرى زبائن آخرين.' },
@@ -54,6 +57,7 @@ const groups = [
   {
     id: 'rights',
     title: 'حقوقك',
+    intro: 'بياناتك ملكك: اطلب نسخة منها أو احذف حسابك متى شئت.',
     items: [
       { icon: Download, title: 'تصدير بياناتك', text: 'اطلب نسخة من بياناتك من داخل التطبيق.' },
       { icon: UserX, title: 'حذف حسابك', text: 'من داخل التطبيق أو من صفحة الويب دون فتح التطبيق.' },
@@ -74,28 +78,53 @@ const groups = [
   />
 
   {
-    groups.map(({ id, title, items }, i) => (
-      <section id={id} class:list={['section', i % 2 === 1 && 'bg-surface']} aria-labelledby={`${id}-title`}>
-        <div class="container-page">
-          <h2 id={`${id}-title`} class="reveal section-title">
-            {title}
-          </h2>
-          <div class:list={['mt-10 grid gap-5 sm:grid-cols-2', items.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3']}>
-            {items.map((item) => (
-              <IconCard icon={item.icon} title={item.title} text={item.text} />
-            ))}
-          </div>
-          {id === 'rights' && (
-            <div class="mt-10 flex flex-wrap gap-3">
-              <a href="/privacy/" class="btn-primary">
-                اقرأ سياسة الخصوصية
-                <ArrowLeft size={18} aria-hidden="true" />
-              </a>
-              <a href="/account-deletion/" class="btn-secondary">
-                حذف الحساب
-              </a>
+    groups.map(({ id, title, intro, items }, i) => (
+      <section
+        id={id}
+        class:list={['py-20 sm:py-24', i > 0 && 'border-t border-line']}
+        aria-labelledby={`${id}-title`}
+      >
+        <div class="container-page grid gap-x-16 gap-y-10 lg:grid-cols-2 lg:grid-rows-[auto_1fr]">
+          <header class="reveal lg:col-start-1">
+            <h2 id={`${id}-title`} class="section-title">
+              {title}
+            </h2>
+            <p class="section-lead">{intro}</p>
+          </header>
+          {id === 'rights' ? (
+            <div class="reveal lg:col-start-2 lg:row-span-2 lg:row-start-1">
+              <div class="rounded-panel bg-surface p-8 sm:p-10 lg:sticky lg:top-28">
+                <p class="text-lg font-bold">اقرأ التفاصيل أو قدّم طلبك مباشرة</p>
+                <p class="mt-2 text-muted">صفحة حذف الحساب تعمل دون فتح التطبيق.</p>
+                <div class="mt-6 flex flex-wrap gap-3">
+                  <a href="/privacy/" class="btn-primary">
+                    اقرأ سياسة الخصوصية
+                    <ArrowLeft size={18} aria-hidden="true" />
+                  </a>
+                  <a href="/account-deletion/" class="btn-secondary">
+                    حذف الحساب
+                  </a>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div class="reveal lg:col-start-2 lg:row-span-2 lg:row-start-1">
+              <div class="lg:sticky lg:top-28">
+                <FeatureSpecimen kind={id as any} />
+              </div>
             </div>
           )}
+          <ul class="border-t border-line lg:col-start-1">
+            {items.map(({ icon: Icon, title: itemTitle, text }) => (
+              <li class="reveal flex items-start gap-4 border-b border-line py-5">
+                <Icon size={22} class="mt-1 shrink-0 text-brand" aria-hidden="true" />
+                <div>
+                  <h3 class="text-lg">{itemTitle}</h3>
+                  <p class="mt-1 text-muted">{text}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
     ))
@@ -104,7 +133,7 @@ const groups = [
   <section class="pb-20 sm:pb-28" aria-label="تنبيه">
     <div class="container-page">
       <div class="reveal flex flex-col gap-4 rounded-panel bg-brand-dark p-8 text-white sm:flex-row sm:items-center sm:p-10">
-        <span class="flex size-14 shrink-0 items-center justify-center rounded-card bg-white/10 text-gold">
+        <span class="flex size-14 shrink-0 items-center justify-center rounded-card bg-white/10 text-white">
           <ShieldCheck size={30} aria-hidden="true" />
         </span>
         <p class="text-lg font-medium sm:text-xl">

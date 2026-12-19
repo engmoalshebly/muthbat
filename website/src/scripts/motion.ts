@@ -23,7 +23,7 @@ function setupReveals() {
           return Math.abs(ra.top - rb.top) > 24 ? ra.top - rb.top : rb.right - ra.right;
         });
       arriving.forEach((el, i) => {
-        el.style.setProperty('--d', `${Math.min(i, 6) * 90}ms`);
+        el.style.setProperty('--d', `${Math.min(i, 4) * 70}ms`);
         el.classList.add('is-in');
         io.unobserve(el);
         countUp(el);
@@ -79,8 +79,8 @@ function setupCards() {
       card.style.setProperty('--mx', `${x}px`);
       card.style.setProperty('--my', `${y}px`);
       if (!reduce && card.hasAttribute('data-tilt')) {
-        card.style.setProperty('--rx', `${(0.5 - y / r.height) * 6}deg`);
-        card.style.setProperty('--ry', `${(x / r.width - 0.5) * 8}deg`);
+        card.style.setProperty('--rx', `${(0.5 - y / r.height) * 3}deg`);
+        card.style.setProperty('--ry', `${(x / r.width - 0.5) * 4}deg`);
       }
     },
     { passive: true },

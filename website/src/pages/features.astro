@@ -1,7 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import PageHero from '../components/PageHero.astro';
-import IconCard from '../components/IconCard.astro';
+import FeatureSpecimen from '../components/FeatureSpecimen.astro';
 import {
   ArrowLeftRight,
   Bell,
@@ -42,6 +42,7 @@ const groups = [
     id: 'recording',
     icon: PenLine,
     title: 'التسجيل والمتابعة',
+    intro: 'كل حركة تُسجَّل بنوعها وتاريخها ووصفها، ويبقى رصيد العميل ظاهرًا بعد كل حركة.',
     items: [
       { icon: ArrowLeftRight, title: 'أنواع الحركات', text: 'سجّل دينًا أو دفعة أو خصمًا أو تسوية، مع التاريخ والوصف.' },
       { icon: Tags, title: 'التصنيفات', text: 'صنّف كل عملية لتعرف أين تذهب ديونك وتحصيلاتك.' },
@@ -56,6 +57,7 @@ const groups = [
     id: 'offline',
     icon: WifiOff,
     title: 'العمل دون إنترنت',
+    intro: 'انقطاع الشبكة لا يوقف البيع بالآجل. سجّل كالمعتاد، والتطبيق يرسل الحركات حين يعود الاتصال.',
     items: [
       { icon: WifiOff, title: 'تسجيل دون اتصال', text: 'التطبيق يعمل كاملًا دون إنترنت.' },
       { icon: RefreshCw, title: 'مزامنة تلقائية', text: 'الحركات تُرسل للخادم تلقائيًا عند عودة الاتصال.' },
@@ -67,6 +69,7 @@ const groups = [
     id: 'currencies',
     icon: Coins,
     title: 'العملات',
+    intro: 'لكل عملة رصيدها وكشفها، فلا يختلط الريال بالدولار في رقم واحد.',
     items: [
       {
         icon: Coins,
@@ -81,6 +84,7 @@ const groups = [
     id: 'reports',
     icon: FileText,
     title: 'الكشوف والتقارير',
+    intro: 'كشوف وتقارير جاهزة للطباعة والمشاركة، والكشف يحمل رمز تحقق يفحصه أي شخص.',
     items: [
       { icon: FileCheck, title: 'كشف حساب موثق', text: 'رصيد افتتاحي وختامي ورمز تحقق رقمي يُفحص على الويب.' },
       { icon: ChartColumn, title: 'التقرير المالي', text: 'إجماليات الديون والدفعات والخصومات لأي فترة تختارها.' },
@@ -94,6 +98,7 @@ const groups = [
     id: 'customers',
     icon: MessagesSquare,
     title: 'التواصل مع الزبون',
+    intro: 'الزبون يرى كل حركة ويعترض عليها من هاتفه، وأنت ترد وتعالج من التطبيق.',
     items: [
       { icon: Bell, title: 'الإشعارات', text: 'الزبون يصله إشعار بكل حركة جديدة.' },
       { icon: MessageSquareWarning, title: 'الاعتراضات', text: 'الزبون يعترض، والتاجر يرد ويعالج بقيد تصحيحي موثق.' },
@@ -109,6 +114,7 @@ const groups = [
     id: 'business',
     icon: Building2,
     title: 'للمحلات الأكبر',
+    intro: 'أدوات محاسبية لمن يحتاج دفترًا عامًا وإقفال فترات، إلى جانب دفتر العملاء.',
     items: [
       { icon: Store, title: 'ملف المحل', text: 'الاسم والشعار والبيانات تظهر في الكشوف وملفات PDF.' },
       { icon: BookOpenCheck, title: 'المحاسبة المتقدمة', text: 'قيود يومية متوازنة، ومطابقة الدفتر العام مع أرصدة العملاء.' },
@@ -148,22 +154,35 @@ const groups = [
   </PageHero>
 
   {
-    groups.map(({ id, icon: Icon, title, items }, i) => (
-      <section id={id} class:list={['section', i % 2 === 1 && 'bg-surface']} aria-labelledby={`${id}-title`}>
-        <div class="container-page">
-          <div class="reveal flex items-center gap-4">
-            <span class="flex size-12 items-center justify-center rounded-card bg-brand text-white">
-              <Icon size={24} aria-hidden="true" />
-            </span>
+    groups.map(({ id, title, intro, items }, i) => (
+      <section
+        id={id}
+        class:list={['py-20 sm:py-24', i > 0 && 'border-t border-line']}
+        aria-labelledby={`${id}-title`}
+      >
+        <div class="container-page grid gap-x-16 gap-y-10 lg:grid-cols-2 lg:grid-rows-[auto_1fr]">
+          <header class="reveal lg:col-start-1">
             <h2 id={`${id}-title`} class="section-title">
               {title}
             </h2>
+            <p class="section-lead">{intro}</p>
+          </header>
+          <div class="reveal lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <div class="lg:sticky lg:top-28">
+              <FeatureSpecimen kind={id as any} />
+            </div>
           </div>
-          <div class="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {items.map((item) => (
-              <IconCard icon={item.icon} title={item.title} text={item.text} />
+          <ul class="border-t border-line lg:col-start-1">
+            {items.map(({ icon: Icon, title: itemTitle, text }) => (
+              <li class="reveal flex items-start gap-4 border-b border-line py-5">
+                <Icon size={22} class="mt-1 shrink-0 text-brand" aria-hidden="true" />
+                <div>
+                  <h3 class="text-lg">{itemTitle}</h3>
+                  <p class="mt-1 text-muted">{text}</p>
+                </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </section>
     ))

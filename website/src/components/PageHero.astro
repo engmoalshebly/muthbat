@@ -11,13 +11,19 @@ const { eyebrow, title, lead } = Astro.props;
 ---
 
 <section class="relative overflow-hidden bg-surface">
-  <div
-    aria-hidden="true"
-    class="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_70%_at_15%_20%,var(--color-brand-soft),transparent_70%)]"
-  >
-  </div>
+  <div aria-hidden="true" class="ledger-paper ledger-fade pointer-events-none absolute inset-0"></div>
   <div class="container-page relative py-16 sm:py-24">
-    {eyebrow && <span class="eyebrow" data-intro style="--i: 0">{eyebrow}</span>}
+    {
+      eyebrow && (
+        <nav aria-label="مكان الصفحة" data-intro style="--i: 0">
+          <ol class="flex items-center gap-2 text-sm text-muted">
+            <li><a href="/" class="transition-colors hover:text-brand">الرئيسية</a></li>
+            <li aria-hidden="true">/</li>
+            <li aria-current="page" class="font-bold text-brand">{eyebrow}</li>
+          </ol>
+        </nav>
+      )
+    }
     <h1 class="mt-4 max-w-3xl text-4xl font-extrabold sm:text-5xl"><SplitWords text={title} /></h1>
     <p class="mt-5 max-w-2xl text-lg text-muted sm:text-xl" data-intro style="--i: 4">{lead}</p>
     <div data-intro style="--i: 5"><slot /></div>
