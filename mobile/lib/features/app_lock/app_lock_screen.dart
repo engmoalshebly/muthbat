@@ -8,6 +8,9 @@ import '../../core/config/supabase_config.dart';
 import '../auth/data/account_password_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../auth/presentation/widgets/pin_code_fields.dart';
+import '../../core/security/device_wipe.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 /// Full-screen PIN/biometric gate. Rendered by [AppLockOverlay] on top of
 /// whatever the app was showing — never pushed as a route, so there is no
@@ -18,6 +21,7 @@ class AppLockScreen extends StatefulWidget {
     required this.onUnlocked,
     this.hasAccountSession,
     this.verifyPassword,
+    this.wipeDevice,
   });
 
   final VoidCallback onUnlocked;
@@ -26,6 +30,7 @@ class AppLockScreen extends StatefulWidget {
   /// server-side password check.
   final bool Function()? hasAccountSession;
   final Future<AccountPasswordResult> Function(String password)? verifyPassword;
+  final Future<void> Function()? wipeDevice;
 
   @override
   State<AppLockScreen> createState() => _AppLockScreenState();
@@ -37,6 +42,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
   bool _checking = false;
   bool _showBiometricButton = false;
   bool _autoPromptDone = false;
+  bool _wiped = false;
 
   @override
   void initState() {
@@ -109,23 +115,49 @@ class _AppLockScreenState extends State<AppLockScreen> {
   /// device notebook, which opens without an account, unprotected.
   Future<void> _forgotPin() async {
     if (!_accountSession()) {
-      await showDialog<void>(
+      // No account can vouch for the person, so the only way past the lock
+      // is erasing what it protects. iOS has no "clear app data" of its own.
+      final wipe = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('نسيت رمز القفل؟'),
           content: const Text(
             'لا يوجد حساب مسجّل الدخول على هذا الجهاز، فلا يمكن التحقق منك. '
-            'لإزالة القفل امسح بيانات التطبيق من إعدادات الهاتف، وسيُحذف بذلك '
-            'دفتر الجهاز وكل ما لم يُرفع إلى الخادم.',
+            'الطريقة الوحيدة لإزالة القفل هي مسح كل بيانات التطبيق من هذا '
+            'الجهاز: دفاتر الجهاز، والنسخ المحلية للحسابات، وكل ما لم يُرفع '
+            'إلى الخادم. ما وصل إلى حسابك يبقى، ويمكنك بعدها استعادة دفترك من '
+            'نسخة احتياطية محفوظة خارج التطبيق.',
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('حسنًا'),
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('رجوع'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text(
+                'مسح بيانات التطبيق',
+                style: TextStyle(color: AppColors.error),
+              ),
             ),
           ],
         ),
       );
+      if (wipe != true || !mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const _ConfirmWipeDialog(),
+      );
+      if (confirmed != true || !mounted) return;
+      setState(() => _checking = true);
+      await (widget.wipeDevice ?? wipeThisDevice)();
+      if (mounted) {
+        setState(() {
+          _checking = false;
+          _wiped = true;
+        });
+      }
       return;
     }
     final verified = await showDialog<bool>(
@@ -140,8 +172,61 @@ class _AppLockScreenState extends State<AppLockScreen> {
     if (mounted) widget.onUnlocked();
   }
 
+  Widget _wipedNotice() => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      const Icon(
+        Icons.check_circle_outline_rounded,
+        color: AppColors.white,
+        size: 44,
+      ),
+      const SizedBox(height: 16),
+      const Text(
+        'مُسحت بيانات التطبيق من هذا الجهاز',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: AppColors.white,
+          fontSize: AppTypeSize.section,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'أُزيل القفل. أغلق التطبيق تمامًا ثم افتحه من جديد لتبدأ.',
+        textAlign: TextAlign.center,
+        style: TextStyle(color: AppColors.white),
+      ),
+      if (defaultTargetPlatform == TargetPlatform.android) ...[
+        const SizedBox(height: 20),
+        FilledButton(
+          onPressed: () => SystemNavigator.pop(),
+          child: const Text('إغلاق التطبيق'),
+        ),
+      ],
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
+    if (_wiped) {
+      return PopScope(
+        canPop: false,
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Material(
+            color: AppColors.primaryDark,
+            child: SafeArea(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpace.xxl),
+                  child: _wipedNotice(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return PopScope(
       canPop: false,
       child: Directionality(
@@ -312,4 +397,56 @@ class _ForgotPinDialogState extends State<_ForgotPinDialog> {
       ),
     ],
   );
+}
+
+/// Second confirmation: the word must be typed, so erasing the device is
+/// never one mistaken tap.
+class _ConfirmWipeDialog extends StatefulWidget {
+  const _ConfirmWipeDialog();
+
+  @override
+  State<_ConfirmWipeDialog> createState() => _ConfirmWipeDialogState();
+}
+
+class _ConfirmWipeDialogState extends State<_ConfirmWipeDialog> {
+  final _word = TextEditingController();
+
+  @override
+  void dispose() {
+    _word.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = _word.text.trim() == 'مسح';
+    return AlertDialog(
+      title: const Text('تأكيد المسح'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('لا يمكن التراجع عن هذا. اكتب كلمة «مسح» للتأكيد.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _word,
+            autofocus: true,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(hintText: 'مسح'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('رجوع'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+          onPressed: ready ? () => Navigator.pop(context, true) : null,
+          child: const Text('مسح كل البيانات'),
+        ),
+      ],
+    );
+  }
 }

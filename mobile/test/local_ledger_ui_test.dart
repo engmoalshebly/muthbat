@@ -50,7 +50,8 @@ void main() {
     expect(find.text('بقالة الاختبار'), findsOneWidget);
     await tester.tap(find.byTooltip('الحساب'));
     await tester.pumpAndSettle();
-    expect(find.text('العملة الأساسية'), findsOneWidget);
+    expect(find.text('اسم الدفتر وعملته'), findsOneWidget);
+    expect(find.textContaining('الأرصدة •'), findsWidgets);
     expect(find.text('الحركات المسجلة'), findsOneWidget);
     expect(find.text('تفعيل حساب التاجر'), findsNothing);
     await tester.tap(find.byTooltip('رجوع'));

@@ -121,7 +121,10 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
   }
 
   Future<void> _setTimeout(int? seconds) async {
-    if (seconds == null) return;
+    if (seconds == null || seconds == _timeoutSeconds) return;
+    // A longer delay leaves the app open longer: only the PIN holder may
+    // allow it. Locking sooner needs no check.
+    if (seconds > _timeoutSeconds && !await _verifyCurrentPin()) return;
     await AppLockService.instance.setAutoLockTimeout(
       Duration(seconds: seconds),
     );
@@ -152,6 +155,14 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
                 const Text(
                   'رمز القفل يحمي فتح التطبيق على هذا الجهاز، ولا يستبدل كلمة سر الحساب أو تشفير النسخة الاحتياطية.',
                   textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'إن نسيت الرمز يُعاد ضبطه بكلمة مرور حسابك. أما بلا حساب فلا '
+                  'يُزال إلا بمسح بيانات التطبيق، ومعها دفتر الجهاز؛ لذا احفظ '
+                  'نسخة احتياطية من دفترك خارج الهاتف.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.warning),
                 ),
                 const SizedBox(height: 24),
                 FilledButton.icon(

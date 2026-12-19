@@ -1,3 +1,4 @@
+import '../../../../core/formatting/arabic_elapsed.dart';
 import 'package:muthbat/shared/widgets/account_components.dart';
 import '../../../../shared/widgets/home_components.dart';
 import 'package:muthbat/shared/widgets/empty_state.dart';
@@ -103,11 +104,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     final dt = DateTime.tryParse(iso)?.toLocal();
     if (dt == null) return '';
     final diff = DateTime.now().difference(dt);
-    if (diff.inMinutes < 1) return 'الآن';
-    if (diff.inHours < 1) return 'منذ ${diff.inMinutes} دقيقة';
-    if (diff.inDays < 1) return 'منذ ${diff.inHours} ساعة';
-    if (diff.inDays == 1) return 'أمس';
-    if (diff.inDays < 30) return 'منذ ${diff.inDays} أيام';
+    if (diff.inDays < 30) return arabicSince(diff);
     return DateFormat('yyyy/MM/dd').format(dt);
   }
 
@@ -1198,7 +1195,8 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           _accountAction(
             icon: Icons.confirmation_number_outlined,
             title: 'طلبات الدعم وتصدير البيانات',
-            subtitle: 'إرسال تذكرة دعم ومتابعة الرد، وتنزيل نسخة من بياناتك فورًا',
+            subtitle:
+                'إرسال تذكرة دعم ومتابعة الرد، وتنزيل نسخة من بياناتك فورًا',
             onTap: () => AccountServicesScreen.open(context),
           ),
           _accountAction(

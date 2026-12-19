@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+// Comes with flutter_local_notifications, whose scheduling API takes it.
+// ignore: depend_on_referenced_packages
+import 'package:timezone/timezone.dart' as tz;
 import 'package:uuid/uuid.dart';
 import '../../firebase_options.dart';
 import '../database/app_database.dart';
@@ -46,15 +49,33 @@ class PushNotificationService with WidgetsBindingObserver {
   /// that no backup contains, and removes it once a backup covers them. The
   /// reminder is scheduled on the device, so it works without any account or
   /// connection. Never throws: a reminder must not break saving or backup.
-  Future<void> syncBackupReminder({required bool needed}) async {
+  /// The first reminder comes when the notebook screen turns its warning
+  /// red: a week after [lastBackupAt] (see [backupReminderDue]), then weekly.
+  Future<void> syncBackupReminder({
+    required bool needed,
+    DateTime? lastBackupAt,
+  }) async {
     if (!supported || !_localReady) return;
     try {
       if (!needed) {
         await _local.cancel(id: backupReminderId);
         return;
       }
-      final pending = await _local.pendingNotificationRequests();
-      if (pending.any((request) => request.id == backupReminderId)) return;
+      final pending = (await _local.pendingNotificationRequests())
+          .where((request) => request.id == backupReminderId)
+          .toList();
+      String? armedDue;
+      if (pending.isNotEmpty) {
+        try {
+          armedDue = (jsonDecode(pending.first.payload ?? '') as Map)['due']
+              ?.toString();
+        } catch (_) {}
+      }
+      // Never backed up: keep an armed reminder rather than pushing it back.
+      if (lastBackupAt == null && pending.isNotEmpty) return;
+      final due = backupReminderDue(lastBackupAt, DateTime.now());
+      if (armedDue == due.toIso8601String()) return;
+      await _local.cancel(id: backupReminderId);
       final android = _local
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -63,9 +84,10 @@ class PushNotificationService with WidgetsBindingObserver {
       // A local-only user was never asked; without this Android 13+ would
       // silently drop the reminder. The system asks at most once.
       await android?.requestNotificationsPermission();
-      await _local.periodicallyShow(
+      await _local.zonedSchedule(
         id: backupReminderId,
-        repeatInterval: RepeatInterval.weekly,
+        scheduledDate: tz.TZDateTime.from(due, tz.UTC),
+        matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
         title: 'احفظ نسخة احتياطية من دفترك',
         body:
             'لديك عمليات محفوظة على هذا الهاتف فقط. احفظ نسخة احتياطية حتى لا تفقدها إن تعطل الهاتف أو ضاع.',
@@ -79,11 +101,29 @@ class PushNotificationService with WidgetsBindingObserver {
           ),
         ),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        payload: jsonEncode({'type': 'backup_reminder'}),
+        payload: jsonEncode({
+          'type': 'backup_reminder',
+          'due': due.toIso8601String(),
+        }),
       );
     } catch (error) {
       debugPrint('[Backup] reminder not updated: $error');
     }
+  }
+
+  /// When the next backup reminder is due, in UTC: a week after the last
+  /// backup, the moment the screen's warning turns red. Once that is past,
+  /// the next same time of day after [now], so opening the app does not keep
+  /// pushing it back. Never backed up: a week from [now].
+  @visibleForTesting
+  static DateTime backupReminderDue(DateTime? lastBackupAt, DateTime now) {
+    final current = now.toUtc();
+    if (lastBackupAt == null) return current.add(const Duration(days: 7));
+    var due = lastBackupAt.toUtc().add(const Duration(days: 7));
+    while (!due.isAfter(current)) {
+      due = due.add(const Duration(days: 1));
+    }
+    return due;
   }
 
   bool _signingOut = false;

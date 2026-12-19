@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../local_ledger/local_ledger_store.dart';
 import '../../../../core/services/cloud_error_text.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/services/user_avatar_service.dart';
@@ -1259,6 +1260,15 @@ class AuthController extends StateNotifier<AuthState> {
     } catch (e) {
       debugPrint(
         '[AuthController] local wipe after deletion: ${e.runtimeType}',
+      );
+    }
+    try {
+      // The account's moved notebooks went with it; an unfinished transfer
+      // returns to the device instead of staying frozen for good.
+      await LocalLedgerStore.instance.releaseDeletedAccount(userId);
+    } catch (e) {
+      debugPrint(
+        '[AuthController] device notebooks after deletion: ${e.runtimeType}',
       );
     }
     // Device leftovers of the closed account: its workspace choice and other

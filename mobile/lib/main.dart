@@ -1,4 +1,3 @@
-import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +13,7 @@ import 'core/telemetry/crash_reporting.dart';
 import 'core/services/push_notification_service.dart';
 import 'core/sync/sync_engine.dart';
 import 'core/sync/background_sync.dart';
+import 'core/security/app_lock_service.dart';
 import 'core/security/secure_auth_storage.dart';
 import 'features/local_ledger/local_ledger_store.dart';
 import 'firebase_options.dart';
@@ -31,6 +31,14 @@ Future<void> _bootstrap() async {
   // Amounts use Western digits; keep Arabic dates in the same digits.
   DateFormat.useNativeDigitsByDefaultFor('ar', false);
 
+  // First, before anything writes preferences: a lock PIN left in the iOS
+  // Keychain by an earlier installation must not lock this fresh one.
+  try {
+    await AppLockService.instance.forgetLockFromPreviousInstall();
+  } catch (e) {
+    debugPrint('[Main] App lock install check failed: $e');
+  }
+
   // تهيئة Firebase دون تعطيل الدفتر المحلي في حال عدم توفره
   try {
     if (defaultTargetPlatform == TargetPlatform.android || kIsWeb) {
@@ -45,11 +53,9 @@ Future<void> _bootstrap() async {
   try {
     await LocalLedgerStore.instance.database;
   } catch (e, stackTrace) {
-    debugPrint('[Main] Local storage bootstrap failed: $e\n$stackTrace');
-    runApp(
-      _BootstrapErrorApp(message: 'تعذر فتح التخزين المحلي. لم تُحذف بياناتك.'),
-    );
-    return;
+    // Not fatal: accounts do not depend on the device notebook, and the
+    // notebook screen offers retry and recovery for an unreadable file.
+    debugPrint('[Main] Local notebook failed to open: $e\n$stackTrace');
   }
 
   try {
@@ -92,68 +98,4 @@ Future<void> _bootstrap() async {
   );
 
   runApp(const ProviderScope(child: MuthbatApp()));
-}
-
-class _BootstrapErrorApp extends StatelessWidget {
-  const _BootstrapErrorApp({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      home: Scaffold(
-        backgroundColor: AppColors.primaryDark,
-        body: SafeArea(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.error_outline_rounded,
-                    color: AppColors.white,
-                    size: 54,
-                  ),
-                  const SizedBox(height: 18),
-                  const Text(
-                    'تعذر تشغيل التطبيق',
-                    textDirection: TextDirection.rtl,
-                    style: TextStyle(
-                      color: AppColors.white,
-                      fontSize: AppTypeSize.pageTitle,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'تعذر فتح التخزين المحلي. أعد فتح التطبيق، وإن استمرت المشكلة تواصل مع الدعم.',
-                    textDirection: TextDirection.rtl,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppColors.white70,
-                      fontSize: AppTypeSize.body,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppColors.white54,
-                      fontSize: AppTypeSize.caption,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

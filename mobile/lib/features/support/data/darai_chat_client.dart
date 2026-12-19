@@ -82,7 +82,10 @@ class DaraiChatClient {
 
   final void Function(Map<String, dynamic>) onEvent;
   final DaraiChatConfig config;
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  // resetOnError off: this store is shared with the database keys.
+  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: false),
+  );
   final Map<String, Map<String, dynamic>> _pending = {};
   String get _visitorStorageKey => 'darai.visitor.${config.cId}';
   final HttpClient _http = HttpClient()

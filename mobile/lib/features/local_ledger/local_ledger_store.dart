@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 import 'package:uuid/uuid.dart';
 
 import '../../core/database/db_encryption.dart';
@@ -25,7 +26,9 @@ class LocalLedgerStore {
     DatabaseFactory? factory,
     String? databasePath,
     DbEncryptionKeyStore? keyStore,
-  }) : _factory = factory ?? debugDatabaseFactory ?? databaseFactory,
+    LocalNotebookViewer? viewer,
+  }) : _viewer = viewer ?? _signedInViewer,
+       _factory = factory ?? debugDatabaseFactory ?? databaseFactory,
        _path = databasePath,
        // A custom factory (explicit or via the debug hook) only ever comes
        // from tests (local_ledger_store_test / local_ledger_ui_test /
@@ -36,11 +39,35 @@ class LocalLedgerStore {
 
   static final instance = LocalLedgerStore();
 
+  /// Who is looking at the device notebooks: the signed-in account, null
+  /// for nobody, or [unknownViewer] when the account service did not start.
+  static String? _signedInViewer() {
+    if (!SupabaseConfig.cloudReady) return unknownViewer;
+    try {
+      return Supabase.instance.client.auth.currentUser?.id;
+    } catch (_) {
+      return unknownViewer;
+    }
+  }
+
+  static const unknownViewer = '*';
+
+  /// A notebook started into or moved to an account belongs to that
+  /// account: another person signing in on the same phone must not see it.
+  /// A local notebook belongs to the device and is protected by the lock.
+  static bool visibleTo(Map doc, String? viewer) {
+    final owner = doc['owner_id'];
+    return owner == null || viewer == unknownViewer || owner == viewer;
+  }
+
+  bool _visible(Map doc) => visibleTo(doc, _viewer());
+
   /// Test-only hook — see [AppDatabase.debugDatabaseFactory] for the same
   /// pattern and rationale. Must never be set outside tests.
   static DatabaseFactory? debugDatabaseFactory;
 
   final DatabaseFactory _factory;
+  final LocalNotebookViewer _viewer;
   final String? _path;
   final bool _useEncryption;
   final DbEncryptionKeyStore _keyStore;
@@ -67,7 +94,73 @@ class LocalLedgerStore {
   String get _databaseFileName =>
       'muthbat_${_environmentNamespace}_local_notebooks.db';
 
-  Future<Database> get database => _opening ??= _open();
+  /// A failed open is not cached: a key store that was briefly unavailable
+  /// (early after boot, mid-update) must not leave the notebook closed until
+  /// the app restarts.
+  Future<Database> get database =>
+      _opening ??= _open().catchError((Object error, StackTrace stack) {
+        _opening = null;
+        return Future<Database>.error(error, stack);
+      });
+
+  Future<String> _databaseLocation() async =>
+      _path ?? path.join(await _factory.getDatabasesPath(), _databaseFileName);
+
+  static Future<bool> _isPlaintextSqlite(File file) async {
+    final raf = await file.open();
+    try {
+      final header = await raf.read(16);
+      return utf8.decode(header, allowMalformed: true) ==
+          'SQLite format 3\u0000';
+    } finally {
+      await raf.close();
+    }
+  }
+
+  /// Closes the notebook file (before it is erased from the device).
+  Future<void> close() async {
+    final opening = _opening;
+    _opening = null;
+    if (opening == null) return;
+    try {
+      await (await opening).close();
+    } catch (_) {
+      // It never opened.
+    }
+  }
+
+  /// Moves an unreadable notebook file aside (it is kept, never deleted) so
+  /// a fresh notebook can open and a backup can be restored into it. Only
+  /// allowed while the file really cannot be opened.
+  Future<String> setAsideUnreadableFile() async {
+    var opens = false;
+    try {
+      await database;
+      opens = true;
+    } catch (_) {
+      // Unreadable as it stands: set it aside below.
+    }
+    if (opens) {
+      throw StateError('الدفتر يفتح بشكل سليم، لا حاجة إلى ذلك.');
+    }
+    final location = await _databaseLocation();
+    final stamp = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final aside = '$location.unreadable-$stamp';
+    for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+      final file = File('$location$suffix');
+      if (await file.exists()) await file.rename('$aside$suffix');
+    }
+    if (_useEncryption) {
+      // The set-aside file keeps whatever key it had, under its new name.
+      await _keyStore.copyPassphrase(
+        sourceFileName: _databaseFileName,
+        targetFileName: path.basename(aside),
+      );
+      await _keyStore.removePassphrase(_databaseFileName);
+    }
+    _opening = null;
+    return aside;
+  }
 
   Future<Database> _open() async {
     final directory = await _factory.getDatabasesPath();
@@ -90,7 +183,20 @@ class LocalLedgerStore {
       );
     }
 
-    final passphrase = await _keyStore.passphraseFor(_databaseFileName);
+    // An encrypted file whose key cannot be read must never get a new key:
+    // that would make the file unreadable for good, while the key store may
+    // recover on the next launch.
+    final file = File(location);
+    final String passphrase;
+    if (await file.exists() &&
+        await file.length() > 0 &&
+        !await _isPlaintextSqlite(file)) {
+      final existing = await _keyStore.existingPassphrase(_databaseFileName);
+      if (existing == null) throw const LocalNotebookUnreadable();
+      passphrase = existing;
+    } else {
+      passphrase = await _keyStore.passphraseFor(_databaseFileName);
+    }
     await migratePlaintextSqliteToEncrypted(
       path: location,
       passphrase: passphrase,
@@ -138,7 +244,10 @@ class LocalLedgerStore {
   ) async {
     if (_path != null || await File(location).exists()) return;
     final previous = path.join(directory, _dbFileName);
-    if (!await File(previous).exists()) return;
+    if (!await File(previous).exists()) {
+      await _adoptSameEnvironmentFile(directory, location);
+      return;
+    }
 
     final prefs = await SharedPreferences.getInstance();
     const claimKey = 'muthbat_legacy_notebook_claim_v1';
@@ -169,23 +278,74 @@ class LocalLedgerStore {
     await File(previous).copy(location);
   }
 
+  /// The file name carries the server address. When that address changes
+  /// for the same build (a custom domain, a new port), the notebook must not
+  /// look empty: the most recent notebook file of this build is copied under
+  /// the new name, with its key. The old file is left as it was.
+  Future<void> _adoptSameEnvironmentFile(
+    String directory,
+    String location,
+  ) async {
+    final pattern = RegExp(
+      '^muthbat_${RegExp.escape(EnvConfig.env.name)}_.+_local_notebooks\\.db\$',
+    );
+    File? newest;
+    DateTime? newestAt;
+    try {
+      await for (final entity in Directory(directory).list()) {
+        if (entity is! File) continue;
+        final name = path.basename(entity.path);
+        if (name == _databaseFileName || !pattern.hasMatch(name)) continue;
+        final at = await entity.lastModified();
+        if (newestAt == null || at.isAfter(newestAt)) {
+          newest = entity;
+          newestAt = at;
+        }
+      }
+    } catch (_) {
+      return;
+    }
+    if (newest == null) return;
+    final source = path.basename(newest.path);
+    if (_useEncryption &&
+        !await _isPlaintextSqlite(newest) &&
+        !await _keyStore.copyPassphrase(
+          sourceFileName: source,
+          targetFileName: _databaseFileName,
+        )) {
+      return; // Without its key the copy could not be read: start fresh.
+    }
+    await newest.copy(location);
+    final wal = File('${newest.path}-wal');
+    if (await wal.exists()) await wal.copy('$location-wal');
+  }
+
   Future<JsonMap?> current() async {
     final db = await database;
     final rows = await db.rawQuery(
       'SELECT n.document FROM notebooks n JOIN settings s ON s.active_id=n.id WHERE s.id=1',
     );
-    return rows.isEmpty
-        ? null
-        : jsonDecode(rows.first['document'] as String) as JsonMap;
+    if (rows.isEmpty) return null;
+    final doc = jsonDecode(rows.first['document'] as String) as JsonMap;
+    if (_visible(doc)) return doc;
+    // The open notebook belongs to another account: open one this person
+    // may see instead, never the other one.
+    final visible = await notebooks();
+    if (visible.isEmpty) return null;
+    visible.sort((a, b) {
+      final local =
+          (a['transfer_state'] == 'local' ? 0 : 1) -
+          (b['transfer_state'] == 'local' ? 0 : 1);
+      return local != 0 ? local : _lastActivity(b).compareTo(_lastActivity(a));
+    });
+    await db.insert('settings', {
+      'id': 1,
+      'active_id': visible.first['id'],
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return visible.first;
   }
 
-  Future<List<JsonMap>> notebooks() async {
-    final db = await database;
-    final rows = await db.query('notebooks');
-    return rows
-        .map((row) => jsonDecode(row['document'] as String) as JsonMap)
-        .toList();
-  }
+  Future<List<JsonMap>> notebooks() async => _allDocuments(await database);
 
   Future<void> selectNotebook(String id) async {
     final db = await database;
@@ -195,7 +355,10 @@ class LocalLedgerStore {
         where: 'id = ?',
         whereArgs: [id],
       );
-      if (rows.isEmpty) throw StateError('الدفتر غير موجود');
+      if (rows.isEmpty ||
+          !_visible(jsonDecode(rows.first['document'] as String) as Map)) {
+        throw StateError('الدفتر غير موجود');
+      }
       await txn.insert('settings', {
         'id': 1,
         'active_id': id,
@@ -221,8 +384,11 @@ class LocalLedgerStore {
     validate(doc);
     final db = await database;
     await db.transaction((txn) async {
-      final active = await txn.query('settings');
-      if (active.isNotEmpty && active.first['active_id'] != null) {
+      final active = await txn.rawQuery(
+        'SELECT n.document FROM notebooks n JOIN settings s ON s.active_id=n.id WHERE s.id=1',
+      );
+      if (active.isNotEmpty &&
+          _visible(jsonDecode(active.first['document'] as String) as Map)) {
         throw StateError('يوجد دفتر بالفعل. افتحه أو صدّر نسخة منه أولاً.');
       }
       await txn.insert('notebooks', {
@@ -261,6 +427,130 @@ class LocalLedgerStore {
       );
       return result;
     });
+  }
+
+  /// Renames a notebook this person may see. A notebook being moved to an
+  /// account keeps its name: the server already has it.
+  Future<void> rename(String notebookId, String name) async {
+    final value = name.trim();
+    if (value.length < 2 || value.length > 120) {
+      throw const FormatException('اسم الدفتر من حرفين إلى 120 حرفًا');
+    }
+    await _edit((doc) {
+      if (!_visible(doc)) throw StateError('الدفتر غير موجود');
+      if (doc['transfer_state'] != 'local') {
+        throw StateError('لا يمكن تعديل دفتر نُقل أو بدأ نقله.');
+      }
+      doc['name'] = value;
+    }, notebookId: notebookId);
+  }
+
+  /// Changes the notebook's currency. Only before the first entry: older
+  /// entries carry no currency of their own and would silently change meaning.
+  Future<void> changeCurrency(String notebookId, String currency) => _edit((
+    doc,
+  ) {
+    if (!_visible(doc)) throw StateError('الدفتر غير موجود');
+    if (doc['transfer_state'] != 'local') {
+      throw StateError('لا يمكن تعديل دفتر نُقل أو بدأ نقله.');
+    }
+    if (!supportedCurrencies.contains(currency)) {
+      throw const FormatException('العملة غير مدعومة');
+    }
+    if ((doc['entries'] as List).isNotEmpty) {
+      throw StateError(
+        'لا تتغير عملة الدفتر بعد تسجيل أول حركة. القيود الجديدة تختار عملتها عند التسجيل.',
+      );
+    }
+    doc['currency'] = currency;
+  }, notebookId: notebookId);
+
+  /// Deletes a notebook from this device for good. A notebook in the middle
+  /// of a transfer is refused: cancel or finish the transfer first. When the
+  /// open notebook is deleted another one this person may see is opened.
+  Future<void> deleteNotebook(String notebookId) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'notebooks',
+        columns: ['document'],
+        where: 'id=?',
+        whereArgs: [notebookId],
+      );
+      if (rows.isEmpty) throw StateError('الدفتر غير موجود');
+      final doc = jsonDecode(rows.single['document'] as String) as JsonMap;
+      if (!_visible(doc)) throw StateError('الدفتر غير موجود');
+      if (doc['transfer_state'] == 'transferring') {
+        throw StateError(
+          'نقل هذا الدفتر لم يكتمل. استكمل النقل أو ألغِه قبل حذفه.',
+        );
+      }
+      await txn.delete('notebooks', where: 'id=?', whereArgs: [notebookId]);
+      await _openAnotherIfActive(txn, notebookId);
+    });
+  }
+
+  /// After the account [userId] was deleted on the server: its moved
+  /// notebooks went with it, so their read-only copies leave the device; a
+  /// notebook whose transfer had not finished returns to the device, since
+  /// the account it was going to no longer exists.
+  Future<void> releaseDeletedAccount(String userId) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('notebooks');
+      for (final row in rows) {
+        final doc = jsonDecode(row['document'] as String) as JsonMap;
+        if (doc['owner_id'] != userId) continue;
+        if (doc['transfer_state'] == 'complete') {
+          await txn.delete('notebooks', where: 'id=?', whereArgs: [doc['id']]);
+          await _openAnotherIfActive(txn, doc['id'] as String);
+          continue;
+        }
+        doc
+          ..['transfer_state'] = 'local'
+          ..['transfer_checkpoint'] = 'not_started'
+          ..['owner_id'] = null
+          ..['server_business_id'] = null;
+        validate(doc);
+        await txn.update(
+          'notebooks',
+          {'document': jsonEncode(doc)},
+          where: 'id=?',
+          whereArgs: [doc['id']],
+        );
+      }
+    });
+  }
+
+  Future<void> _openAnotherIfActive(Transaction txn, String removedId) async {
+    final settings = await txn.query('settings', limit: 1);
+    if (settings.isEmpty || settings.single['active_id'] != removedId) return;
+    final rest = (await txn.query('notebooks'))
+        .map((row) => jsonDecode(row['document'] as String) as JsonMap)
+        .where(_visible)
+        .toList();
+    rest.sort((a, b) {
+      final local =
+          (a['transfer_state'] == 'local' ? 0 : 1) -
+          (b['transfer_state'] == 'local' ? 0 : 1);
+      return local != 0 ? local : _lastActivity(b).compareTo(_lastActivity(a));
+    });
+    await txn.insert('settings', {
+      'id': 1,
+      'active_id': rest.isEmpty ? null : rest.first['id'],
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Entries that still count: neither reversed nor a reversal.
+  static int activeEntryCount(JsonMap doc) {
+    final entries = doc['entries'] as List;
+    final reversed = {
+      for (final e in entries)
+        if (e['reverses'] != null) e['reverses'],
+    };
+    return entries
+        .where((e) => e['reverses'] == null && !reversed.contains(e['id']))
+        .length;
   }
 
   /// Create a customer without adding a financial entry.
@@ -551,6 +841,93 @@ class LocalLedgerStore {
     doc['server_business_id'] = businessId;
   }, notebookId: notebookId);
 
+  /// Returns a reserved notebook to local use, keeping its identity. Only
+  /// for an import the server confirmed it never received (the caller checks
+  /// that first); otherwise a later transfer could duplicate its history.
+  Future<void> cancelTransfer(String userId, {required String notebookId}) =>
+      _edit((doc) {
+        if (doc['transfer_state'] != 'transferring') {
+          throw StateError('لا يوجد نقل قيد التنفيذ لهذا الدفتر.');
+        }
+        if (doc['owner_id'] != userId) {
+          throw StateError(
+            'سجّل الدخول بالحساب المرتبط بهذا الدفتر لإلغاء النقل.',
+          );
+        }
+        doc['transfer_state'] = 'local';
+        doc['transfer_checkpoint'] = 'not_started';
+        doc['owner_id'] = null;
+        doc['server_business_id'] = null;
+      }, notebookId: notebookId);
+
+  /// Copies a notebook whose transfer cannot be finished or cancelled (for
+  /// example its account was deleted) into a new local notebook and opens
+  /// it. Every id is new, so moving the copy later never collides with what
+  /// the original may have sent. Repeating it returns the same copy.
+  Future<String> continueInCopy(String notebookId) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'notebooks',
+        columns: ['document'],
+        where: 'id=?',
+        whereArgs: [notebookId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('لا يوجد دفتر محلي');
+      final source = jsonDecode(rows.single['document'] as String) as JsonMap;
+      if (source['transfer_state'] != 'transferring') {
+        throw StateError('هذا الدفتر ليس قيد النقل.');
+      }
+      String fresh(String old) => _uuid.v5(notebookId, 'local-copy:$old');
+      final copyId = fresh(notebookId);
+      final existing = await txn.query(
+        'notebooks',
+        columns: ['id'],
+        where: 'id=?',
+        whereArgs: [copyId],
+        limit: 1,
+      );
+      if (existing.isEmpty) {
+        final name = source['name'].toString();
+        final copy = <String, dynamic>{
+          ...source,
+          'id': copyId,
+          'name': '${name.length > 104 ? name.substring(0, 104) : name} • نسخة',
+          'owner_id': null,
+          'transfer_state': 'local',
+          'transfer_checkpoint': 'not_started',
+          'transfer_backup_path': null,
+          'server_business_id': null,
+          'customers': [
+            for (final c in source['customers'] as List)
+              {...(c as Map), 'id': fresh(c['id'] as String)},
+          ],
+          'entries': [
+            for (final e in source['entries'] as List)
+              {
+                ...(e as Map),
+                'id': fresh(e['id'] as String),
+                'customer_id': fresh(e['customer_id'] as String),
+                if (e['reverses'] != null)
+                  'reverses': fresh(e['reverses'] as String),
+              },
+          ],
+        };
+        validate(copy);
+        await txn.insert('notebooks', {
+          'id': copyId,
+          'document': jsonEncode(copy),
+        });
+      }
+      await txn.insert('settings', {
+        'id': 1,
+        'active_id': copyId,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return copyId;
+    });
+  }
+
   /// [password]: when given, the returned file is wrapped in an
   /// [EncryptedBackupCodec] envelope. Omitted for backward compatibility with
   /// existing plain-JSON backups and the current restore/decodeBackup tests.
@@ -587,7 +964,10 @@ class LocalLedgerStore {
     });
     final text = password == null || password.isEmpty
         ? envelope
-        : await EncryptedBackupCodec.encrypt(envelope, password);
+        : await EncryptedBackupCodec.encrypt(
+            envelope,
+            passwordDigits(password),
+          );
     // A backup the app could not read back is worse than none: refuse to
     // hand it out, so it is never recorded as protecting the data.
     try {
@@ -649,10 +1029,14 @@ class LocalLedgerStore {
     'id INTEGER PRIMARY KEY CHECK(id=1), last_backup_at TEXT, fingerprint TEXT)',
   );
 
-  static Future<List<JsonMap>> _allDocuments(DatabaseExecutor db) async {
+  /// The notebooks the current viewer may see, in a stable order. Backups
+  /// and the backup reminder cover only these, so another account's
+  /// notebook never leaves the device in this person's backup file.
+  Future<List<JsonMap>> _allDocuments(DatabaseExecutor db) async {
     final rows = await db.query('notebooks', orderBy: 'id');
     return rows
         .map((row) => jsonDecode(row['document'] as String) as JsonMap)
+        .where(_visible)
         .toList();
   }
 
@@ -694,7 +1078,30 @@ class LocalLedgerStore {
       'sha256': sha256.convert(utf8.encode(payload)).toString(),
     });
     if (password == null || password.isEmpty) return envelope;
-    return EncryptedBackupCodec.encrypt(envelope, password);
+    return EncryptedBackupCodec.encrypt(envelope, passwordDigits(password));
+  }
+
+  /// A backup password is kept with Western digits, so the same password
+  /// typed on an Arabic keyboard (١٢٣) or a Latin one (123) opens the file.
+  static String passwordDigits(String password) {
+    var text = password;
+    for (var i = 0; i < 10; i++) {
+      text = text
+          .replaceAll('٠١٢٣٤٥٦٧٨٩'[i], '$i')
+          .replaceAll('۰۱۲۳۴۵۶۷۸۹'[i], '$i');
+    }
+    return text;
+  }
+
+  /// The password as typed first (files made before digits were unified),
+  /// then with Western digits, then with Arabic ones.
+  static List<String> _passwordCandidates(String password) {
+    final western = passwordDigits(password);
+    var arabic = western;
+    for (var i = 0; i < 10; i++) {
+      arabic = arabic.replaceAll('$i', '٠١٢٣٤٥٦٧٨٩'[i]);
+    }
+    return {password, western, arabic}.toList();
   }
 
   /// Validate everything before touching storage; never replace another
@@ -711,7 +1118,16 @@ class LocalLedgerStore {
   }
 
   /// Returns how many notebooks the file contained.
-  Future<int> restore(String text, {String? password}) async {
+  Future<int> restore(String text, {String? password}) async =>
+      (await restoreDetailed(text, password: password)).restored;
+
+  /// Restores every notebook in [text] that can be restored. One that
+  /// conflicts with this device (a changed copy, a different transfer) is
+  /// skipped and reported instead of cancelling the others.
+  Future<LocalRestoreResult> restoreDetailed(
+    String text, {
+    String? password,
+  }) async {
     if (utf8.encode(text).length > maxBackupBytes) {
       throw const FormatException('النسخة أكبر من الحجم المدعوم');
     }
@@ -720,25 +1136,95 @@ class LocalLedgerStore {
       if (password == null || password.isEmpty) {
         throw StateError('هذه نسخة محمية بكلمة مرور — أدخلها للاستعادة.');
       }
-      text = await EncryptedBackupCodec.decrypt(
-        decoded as Map<String, dynamic>,
-        password,
-      );
+      final candidates = _passwordCandidates(password);
+      for (var i = 0; ; i++) {
+        try {
+          text = await EncryptedBackupCodec.decrypt(
+            decoded as Map<String, dynamic>,
+            candidates[i],
+          );
+          break;
+        } on StateError {
+          if (i == candidates.length - 1) rethrow;
+        }
+      }
     }
     final docs = decodeBackupBundle(text);
     final db = await database;
     return db.transaction((txn) async {
-      String? firstId;
+      final kept = <JsonMap>[];
+      var added = 0;
+      final skipped = <String>[];
       for (final doc in docs) {
-        final id = await _restoreOne(txn, doc);
-        firstId ??= id;
+        try {
+          final before = await txn.query(
+            'notebooks',
+            columns: ['id'],
+            where: 'id=?',
+            whereArgs: [doc['id']],
+          );
+          final id = await _restoreOne(txn, doc);
+          final row = await txn.query(
+            'notebooks',
+            columns: ['document'],
+            where: 'id=?',
+            whereArgs: [id],
+            limit: 1,
+          );
+          kept.add(jsonDecode(row.single['document'] as String) as JsonMap);
+          if (before.isEmpty || id != doc['id']) added++;
+        } on StateError catch (e) {
+          skipped.add(e.message.toString());
+        }
+      }
+      if (kept.isEmpty) throw StateError(skipped.first);
+      final settings = await txn.query('settings', limit: 1);
+      final current = settings.isEmpty
+          ? null
+          : settings.single['active_id'] as String?;
+      final currentExists =
+          current != null &&
+          (await txn.query(
+            'notebooks',
+            columns: ['id'],
+            where: 'id=?',
+            whereArgs: [current],
+          )).isNotEmpty;
+      // One notebook: open what was restored. A whole-device file: keep the
+      // notebook the person is working in, or open the most recently used
+      // restored one, a writable notebook before a read-only copy.
+      String active;
+      if (docs.length == 1 || !currentExists) {
+        kept.sort((a, b) {
+          final local =
+              (a['transfer_state'] == 'local' ? 0 : 1) -
+              (b['transfer_state'] == 'local' ? 0 : 1);
+          if (local != 0) return local;
+          return _lastActivity(b).compareTo(_lastActivity(a));
+        });
+        active = kept.first['id'] as String;
+      } else {
+        active = current;
       }
       await txn.insert('settings', {
         'id': 1,
-        'active_id': firstId,
+        'active_id': active,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      return docs.length;
+      return LocalRestoreResult(
+        restored: kept.length,
+        added: added,
+        skippedReasons: skipped,
+      );
     });
+  }
+
+  static String _lastActivity(JsonMap doc) {
+    var latest = doc['created_at']?.toString() ?? '';
+    for (final e in doc['entries'] as List) {
+      final at = (e as Map)['occurred_at']?.toString() ?? '';
+      if (at.compareTo(latest) > 0) latest = at;
+    }
+    return latest;
   }
 
   /// Restores one notebook inside [txn] and returns the id it is kept under.
@@ -826,6 +1312,7 @@ class LocalLedgerStore {
         final doc = jsonDecode(payload);
         if (doc is! JsonMap) throw const FormatException('النسخة غير صالحة');
         validate(doc);
+        _requireUniqueCustomerNames(doc);
         if (!ids.add(doc['id'])) {
           throw const FormatException('النسخة تحتوي دفترًا مكررًا');
         }
@@ -854,7 +1341,22 @@ class LocalLedgerStore {
     final doc = jsonDecode(payload);
     if (doc is! JsonMap) throw const FormatException('النسخة غير صالحة');
     validate(doc);
+    _requireUniqueCustomerNames(doc);
     return doc;
+  }
+
+  /// The app never lets two customers share a name (entries are matched to
+  /// customers by it), so a file that has them was not made by the app.
+  static void _requireUniqueCustomerNames(JsonMap doc) {
+    final names = <String>{};
+    for (final customer in doc['customers'] as List) {
+      if (!names.add(normalizeName(customer['name'] as String))) {
+        throw FormatException(
+          'النسخة فيها عميلان بالاسم نفسه «${customer['name']}» في دفتر '
+          '«${doc['name']}». لم يُستعد هذا الملف.',
+        );
+      }
+    }
   }
 
   static const labels = {
@@ -1134,3 +1636,27 @@ class LocalBackupStatus {
       hasUnbackedChanges &&
       (lastBackupAt == null || now.difference(lastBackupAt!) >= reminderAfter);
 }
+
+/// The notebook file exists but its encryption key cannot be read right now.
+class LocalNotebookUnreadable implements Exception {
+  const LocalNotebookUnreadable();
+
+  @override
+  String toString() => 'LocalNotebookUnreadable';
+}
+
+/// What a restore did: notebooks now on the device from the file, how many
+/// of them are new here, and why any were left out.
+class LocalRestoreResult {
+  const LocalRestoreResult({
+    required this.restored,
+    required this.added,
+    this.skippedReasons = const [],
+  });
+
+  final int restored;
+  final int added;
+  final List<String> skippedReasons;
+}
+
+typedef LocalNotebookViewer = String? Function();

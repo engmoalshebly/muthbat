@@ -90,11 +90,54 @@ void main() {
       await tester.tap(find.text('نسيت الرمز؟'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('امسح بيانات التطبيق'), findsOneWidget);
-      await tester.tap(find.text('حسنًا'));
+      expect(find.textContaining('مسح كل بيانات التطبيق'), findsOneWidget);
+      await tester.tap(find.text('رجوع'));
       await tester.pumpAndSettle();
       expect(unlocked, isFalse);
     });
+
+    testWidgets(
+      'without an account the way out erases the device after typed consent',
+      (tester) async {
+        var unlocked = false;
+        var wiped = 0;
+        await tester.pumpWidget(
+          _app(
+            AppLockScreen(
+              onUnlocked: () => unlocked = true,
+              hasAccountSession: () => false,
+              verifyPassword: (_) async => AccountPasswordResult.success,
+              wipeDevice: () async => wiped++,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('نسيت الرمز؟'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('مسح بيانات التطبيق'));
+        await tester.pumpAndSettle();
+
+        // The button stays disabled until the word is typed.
+        await tester.tap(find.text('مسح كل البيانات'));
+        await tester.pumpAndSettle();
+        expect(wiped, 0);
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          ),
+          'مسح',
+        );
+        await tester.pump();
+        await tester.tap(find.text('مسح كل البيانات'));
+        await tester.pumpAndSettle();
+
+        expect(wiped, 1);
+        expect(find.text('مُسحت بيانات التطبيق من هذا الجهاز'), findsOneWidget);
+        // The lock is not lifted over the old screens: the app restarts.
+        expect(unlocked, isFalse);
+      },
+    );
 
     testWidgets('a wrong account password keeps the lock', (tester) async {
       var unlocked = false;

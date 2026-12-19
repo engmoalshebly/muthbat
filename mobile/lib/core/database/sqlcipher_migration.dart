@@ -10,7 +10,9 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 /// Safe to call on every app start: it is a no-op when [path] does not exist
 /// or is already SQLCipher-encrypted. Never deletes the original file outright
 /// — it is kept alongside as `<path>.pre-encryption.bak` so a failed migration
-/// never loses financial data.
+/// never loses financial data — until a later start has opened and read the
+/// encrypted file with its key. Then the unencrypted copy is removed, so
+/// financial data is not left readable on the device.
 Future<void> migratePlaintextSqliteToEncrypted({
   required String path,
   required String passphrase,
@@ -20,6 +22,7 @@ Future<void> migratePlaintextSqliteToEncrypted({
   final file = File(path);
   if (!await file.exists()) return;
   if (await looksSqlCipherEncrypted(file)) {
+    await _removeVerifiedPlaintextCopy(path, passphrase);
     if (minimumSchemaVersion == null || minimumSchemaTables.isEmpty) return;
     final encryptedDb = await openDatabase(
       path,
@@ -91,6 +94,36 @@ Future<void> migratePlaintextSqliteToEncrypted({
   final backupPath = '$path.pre-encryption.bak';
   await file.rename(backupPath);
   await tmpFile.rename(path);
+}
+
+/// Deletes `<path>.pre-encryption.bak` once the encrypted file at [path]
+/// opens with [passphrase] and its tables can be read. Any failure keeps it.
+Future<void> _removeVerifiedPlaintextCopy(
+  String path,
+  String passphrase,
+) async {
+  final copy = File('$path.pre-encryption.bak');
+  if (!await copy.exists()) return;
+  try {
+    final db = await openDatabase(
+      path,
+      password: passphrase,
+      singleInstance: false,
+      readOnly: true,
+    );
+    try {
+      final tables = await _tableRowCounts(db);
+      if (tables.isEmpty) return;
+    } finally {
+      await db.close();
+    }
+    for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+      final file = File('${copy.path}$suffix');
+      if (await file.exists()) await file.delete();
+    }
+  } catch (_) {
+    // The encrypted file could not be read: the copy is still needed.
+  }
 }
 
 /// SQLCipher-encrypted files have no readable "SQLite format 3\0" header —

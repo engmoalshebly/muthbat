@@ -1,3 +1,4 @@
+import '../../core/formatting/arabic_elapsed.dart';
 import 'package:muthbat/shared/widgets/account_components.dart';
 import 'package:muthbat/core/finance/money.dart';
 import 'package:muthbat/core/finance/currency_info.dart';
@@ -118,12 +119,35 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
       'muthbat-backup-${DateTime.now().millisecondsSinceEpoch}.json',
       'application/json',
     );
-    // Only a confirmed hand-over counts: a dismissed sheet saved nothing.
+    // "Success" only means an app was chosen; the file may still have been
+    // discarded there. It counts as a backup once the person says it arrived.
     if (status == ShareResultStatus.success) {
+      if (!mounted) return;
+      final arrived = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('هل وصلت النسخة؟'),
+          content: const Text(
+            'هل أكملت إرسال الملف أو حفظه في التطبيق الذي اخترته؟ لا تُحسب '
+            'النسخة محفوظة إلا إذا وصلت فعلًا.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('لم أكمل'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('نعم، وصلت'),
+            ),
+          ],
+        ),
+      );
+      if (arrived != true) return;
       await store.markBackedUp(copy.fingerprint);
       if (mounted) {
         TopNotice.of(context).showSnackBar(
-          const SnackBar(content: Text('تمت مشاركة النسخة الاحتياطية.')),
+          const SnackBar(content: Text('سُجّلت النسخة الاحتياطية.')),
         );
       }
     } else if (status == ShareResultStatus.unavailable && mounted) {
@@ -483,7 +507,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     );
                     return;
                   }
-                  if (controller.text != confirmController.text) {
+                  if (LocalLedgerStore.passwordDigits(controller.text) !=
+                      LocalLedgerStore.passwordDigits(confirmController.text)) {
                     setDialogState(() => error = 'كلمتا المرور غير متطابقتين');
                     return;
                   }
@@ -499,6 +524,152 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     return result;
   }
 
+  /// What the customers owe and what was paid in advance, in one currency.
+  static String balanceLine(JsonMap d, String code) {
+    var owed = 0;
+    var advance = 0;
+    for (final customer in d['customers'] as List) {
+      final value = LocalLedgerStore.balance(
+        d,
+        customer['id'] as String,
+        currency: code,
+      );
+      if (value > 0) owed += value;
+      if (value < 0) advance -= value;
+    }
+    final parts = [
+      'لك عند العملاء ${LocalLedgerStore.display(owed, code)}',
+      if (advance > 0)
+        'مدفوع مقدمًا ${LocalLedgerStore.display(advance, code)}',
+    ];
+    return parts.join(' • ');
+  }
+
+  static String entryCountLine(JsonMap d) {
+    final all = (d['entries'] as List).length;
+    final active = LocalLedgerStore.activeEntryCount(d);
+    return all == active
+        ? '$active حركة'
+        : '$active حركة سارية • ${all - active} ملغاة أو تصحيح';
+  }
+
+  Future<void> editNotebook(JsonMap d) async {
+    final id = d['id'] as String;
+    final name = TextEditingController(text: d['name'].toString());
+    var currency = d['currency'].toString();
+    final canChangeCurrency = (d['entries'] as List).isEmpty;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('تعديل الدفتر'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: name,
+                maxLength: 120,
+                decoration: const InputDecoration(labelText: 'اسم الدفتر'),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: currency,
+                decoration: const InputDecoration(labelText: 'عملة الدفتر'),
+                items: [
+                  for (final code in LocalLedgerStore.supportedCurrencies)
+                    DropdownMenuItem(
+                      value: code,
+                      child: Text(CurrencyCatalog.forCode(code).name),
+                    ),
+                ],
+                onChanged: canChangeCurrency
+                    ? (value) => update(() => currency = value ?? currency)
+                    : null,
+              ),
+              if (!canChangeCurrency) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'لا تتغير عملة الدفتر بعد أول حركة. اختر عملة كل قيد جديد عند تسجيله.',
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    // Not disposed here: the closing dialog still reads it while it fades.
+    final newName = name.text;
+    if (saved != true || !mounted) return;
+    await run(() async {
+      if (newName.trim() != d['name']) await store.rename(id, newName);
+      if (currency != d['currency']) await store.changeCurrency(id, currency);
+    });
+  }
+
+  Future<void> deleteNotebook(JsonMap d) async {
+    final name = d['name'].toString();
+    final local = d['transfer_state'] == 'local';
+    final typed = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('حذف الدفتر من الجهاز'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                local
+                    ? 'سيُحذف «$name» بكل عملائه وحركاته من هذا الجهاز، ولا يمكن '
+                          'التراجع. احفظ نسخة احتياطية أولًا إن أردت الرجوع إليه.'
+                    : 'هذه نسخة محلية من دفتر نُقل إلى حساب التاجر. بياناته '
+                          'في الحساب لا تتأثر.',
+              ),
+              const SizedBox(height: 12),
+              Text('اكتب اسم الدفتر للتأكيد: $name'),
+              TextField(controller: typed, onChanged: (_) => update(() {})),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+              onPressed: typed.text.trim() == name.trim()
+                  ? () => Navigator.pop(context, true)
+                  : null,
+              child: const Text('حذف'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await store.deleteNotebook(d['id'] as String);
+    if (!mounted) return;
+    setState(() {
+      selected = null;
+      tab = 0;
+    });
+    TopNotice.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('حُذف «$name» من هذا الجهاز.')));
+  }
+
   Widget accountPanel(JsonMap d) {
     final complete = d['transfer_state'] == 'complete';
     return ListView(
@@ -508,6 +679,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
           title: d['name'].toString(),
           role: complete
               ? 'نسخة محلية محفوظة بعد النقل'
+              : d['transfer_state'] == 'transferring'
+              ? 'نقل لم يكتمل • للقراءة فقط'
               : 'دفتر حساب محلي • يعمل دون إنترنت',
           avatar: const Icon(
             Icons.menu_book_rounded,
@@ -519,13 +692,24 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         Card(
           child: Column(
             children: [
-              ListTile(
-                leading: const Icon(Icons.payments_outlined),
-                title: const Text('العملة الأساسية'),
-                subtitle: Text(
-                  CurrencyCatalog.forCode(d['currency'].toString()).name,
+              if (d['transfer_state'] == 'local')
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('اسم الدفتر وعملته'),
+                  subtitle: Text(
+                    '${d['name']} • ${CurrencyCatalog.forCode(d['currency'].toString()).name}',
+                  ),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: busy ? null : () => editNotebook(d),
                 ),
-              ),
+              for (final code in LocalLedgerStore.currenciesIn(d))
+                ListTile(
+                  leading: const Icon(Icons.payments_outlined),
+                  title: Text(
+                    'الأرصدة • ${CurrencyCatalog.forCode(code).name}',
+                  ),
+                  subtitle: Text(balanceLine(d, code)),
+                ),
               ListTile(
                 leading: const Icon(Icons.people_outline),
                 title: const Text('العملاء'),
@@ -534,11 +718,13 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               ListTile(
                 leading: const Icon(Icons.receipt_long_outlined),
                 title: const Text('الحركات المسجلة'),
-                subtitle: Text('${(d['entries'] as List).length} حركة'),
+                subtitle: Text(entryCountLine(d)),
               ),
             ],
           ),
         ),
+        const SizedBox(height: 16),
+        transferSection(d),
         const SizedBox(height: 20),
         if (backupStatus != null && backupStatus!.hasData) ...[
           BackupStatusCard(
@@ -552,12 +738,234 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
           icon: const Icon(Icons.settings_outlined, size: 19),
           label: const Text('الإعدادات'),
         ),
+        if (d['transfer_state'] != 'transferring')
+          TextButton.icon(
+            onPressed: busy ? null : () => run(() => deleteNotebook(d)),
+            icon: const Icon(Icons.delete_outline_rounded, size: 19),
+            label: const Text('حذف هذا الدفتر من الجهاز'),
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+          ),
         const SizedBox(height: 12),
         const Text(
           'تُحفظ بيانات هذا الدفتر على جهازك. احفظ نسخة احتياطية من الإعدادات لاستعادتها عند الحاجة.',
         ),
       ],
     );
+  }
+
+  /// Moving the notebook to a merchant account: start it, resume it, or
+  /// get out of a transfer that cannot be finished.
+  Widget transferSection(JsonMap d) {
+    final state = d['transfer_state'];
+    final cloud = SupabaseConfig.cloudReady;
+    if (state == 'complete') {
+      if (!cloud) return const SizedBox.shrink();
+      return FilledButton.icon(
+        onPressed: busy ? null : () => run(openAccount),
+        icon: const Icon(Icons.storefront_outlined),
+        label: const Text('متابعة إلى حساب التاجر'),
+      );
+    }
+    if (state == 'transferring') {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpace.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'النقل لم يكتمل',
+                style: AppTypography.titleMedium(color: AppColors.warning),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'الدفتر للقراءة فقط حتى يكتمل النقل أو يُلغى. استكمله بالحساب '
+                'الذي بدأه، ولا تُنشئ دفترًا بديلًا.',
+              ),
+              const SizedBox(height: 12),
+              if (cloud) ...[
+                FilledButton.icon(
+                  onPressed: busy ? null : () => run(activateCloud),
+                  icon: const Icon(Icons.cloud_upload_outlined),
+                  label: const Text('استكمال نقل الدفتر'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: busy ? null : () => run(cancelTransfer),
+                  child: const Text('إلغاء النقل والعودة إلى الدفتر'),
+                ),
+              ],
+              TextButton(
+                onPressed: busy ? null : () => run(continueInCopy),
+                child: const Text('متابعة العمل في نسخة جديدة'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (!cloud) return const SizedBox.shrink();
+    // Refused before anything is frozen: the import takes one currency.
+    final multi = LocalLedgerStore.isMultiCurrency(d);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          onPressed: busy || multi ? null : () => run(activateCloud),
+          icon: const Icon(Icons.cloud_upload_outlined),
+          label: const Text('نقل الدفتر إلى حساب تاجر'),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          multi
+              ? 'هذا الدفتر فيه أكثر من عملة، ونقل الدفاتر متعددة العملات غير '
+                    'متاح بعد. بياناتك محفوظة على جهازك ويمكنك مواصلة العمل.'
+              : 'يُنشأ متجر جديد في حسابك بعملاء الدفتر وقيوده، بعد نسخة '
+                    'احتياطية مشفرة تلقائية.',
+          style: AppTypography.bodySmall(color: AppColors.textSecondary),
+        ),
+      ],
+    );
+  }
+
+  /// Returns a reserved notebook to local use, only after the server
+  /// confirms it never received it.
+  Future<void> cancelTransfer() async {
+    final notebookId = doc!['id'] as String;
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null ||
+        user.id != doc!['owner_id'] ||
+        !canUseCloudSession(
+          client.auth.currentSession,
+          AppDatabase.instance.accountId,
+        )) {
+      throw StateError(
+        'سجّل الدخول بالحساب الذي بدأ النقل لإلغائه، أو تابع العمل في نسخة جديدة.',
+      );
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إلغاء نقل الدفتر؟'),
+        content: const Text(
+          'سنتأكد أولًا أن الدفتر لم يصل إلى حسابك. إن لم يصل يعود الدفتر '
+          'للعمل على هذا الجهاز كما كان.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('رجوع'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('إلغاء النقل'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await client
+          .rpc(
+            'verify_local_notebook_import',
+            params: {'p_notebook_id': notebookId},
+          )
+          .timeout(const Duration(seconds: 30));
+      throw StateError(
+        'وصل الدفتر إلى حسابك بالفعل، فلا يمكن إلغاء النقل. اضغط «استكمال نقل الدفتر» لإنهائه.',
+      );
+    } on PostgrestException catch (e) {
+      // P0002: the server has no import of this notebook.
+      if (e.code != 'P0002') rethrow;
+    }
+    await store.cancelTransfer(user.id, notebookId: notebookId);
+    if (mounted) {
+      TopNotice.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('أُلغي النقل، ويمكنك مواصلة العمل في الدفتر.'),
+        ),
+      );
+    }
+  }
+
+  /// The way out when the transfer can be neither finished nor cancelled,
+  /// for example because its account was deleted.
+  Future<void> continueInCopy() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('متابعة العمل في نسخة جديدة؟'),
+        content: const Text(
+          'يُنسخ الدفتر بعملائه وقيوده إلى دفتر جديد تعمل عليه، ويبقى الأصل '
+          'للقراءة. إن كان النقل قد وصل إلى حسابك فلا تنقل النسخة إلى الحساب '
+          'نفسه، حتى لا تتكرر القيود.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('رجوع'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('إنشاء النسخة'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await store.continueInCopy(doc!['id'] as String);
+    if (!mounted) return;
+    setState(() {
+      selected = null;
+      tab = 0;
+    });
+    TopNotice.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('فُتحت النسخة الجديدة، ويمكنك العمل عليها.'),
+      ),
+    );
+  }
+
+  /// When the notebook file cannot be opened: keep it aside and start an
+  /// empty notebook, so a backup can be restored.
+  Future<void> setAsideUnreadable() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('الدفتر لا يفتح'),
+        content: const Text(
+          'إن تكرر الخطأ بعد إعادة تشغيل الهاتف، يمكن حفظ ملف الدفتر الحالي '
+          'جانبًا (لا يُحذف) وبدء دفتر فارغ، ثم استعادة آخر نسخة احتياطية '
+          'من الإعدادات. ما سُجّل بعد آخر نسخة لن يظهر.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('رجوع'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('حفظه جانبًا والبدء من جديد'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await store.setAsideUnreadableFile();
+    } catch (e) {
+      if (mounted) {
+        TopNotice.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is StateError ? e.message.toString() : 'تعذر حفظ الملف جانبًا.',
+            ),
+          ),
+        );
+      }
+    }
+    await reload();
   }
 
   @override
@@ -575,6 +983,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         unawaited(
           PushNotificationService.instance.syncBackupReminder(
             needed: status.hasUnbackedChanges,
+            lastBackupAt: status.lastBackupAt,
           ),
         );
       } catch (_) {
@@ -617,7 +1026,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
           SnackBar(
             content: Text(
               e is FormatException
-                  ? e.message
+                  ? (_isArabic(e.message) ? e.message : _notABackup)
                   : e is StateError
                   ? e.message.toString()
                   : serviceMessage ??
@@ -663,7 +1072,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'يمكنك تعديل التفاصيل لاحقًا. عملة القيود ثابتة منذ أول عملية.',
+                'يمكنك تعديل الاسم لاحقًا من لوحة الدفتر، والعملة حتى تسجيل أول حركة.',
               ),
             ],
           ),
@@ -774,38 +1183,53 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   }
 
   Future<void> restore() async {
-    final result = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: ['json'],
-    );
+    // Any file type: a backup received by WhatsApp or downloaded often
+    // loses its .json name or type, and the content is verified below.
+    final result = await FilePicker.pickFile(type: FileType.any);
     if (result == null) return;
     if (await result.length() > 20 * 1024 * 1024) {
       throw const FormatException('الملف أكبر من الحجم المدعوم');
     }
-    final text = utf8.decode(await result.readAsBytes());
+    final String text;
+    try {
+      text = utf8.decode(await result.readAsBytes());
+    } on FormatException {
+      throw const FormatException(_notABackup);
+    }
     String? password;
     if (LocalLedgerStore.looksLikeEncryptedBackup(text)) {
       password = await _promptRestorePassword();
       if (password == null) return; // cancelled
     }
-    final restored = await store.restore(text, password: password);
+    final LocalRestoreResult outcome;
+    try {
+      outcome = await store.restoreDetailed(text, password: password);
+    } on FormatException catch (e) {
+      // Our own checks explain in Arabic; a parser error is not shown as is.
+      throw FormatException(_isArabic(e.message) ? e.message : _notABackup);
+    }
     if (!mounted) return;
     setState(() {
       selected = null;
       tab = 0;
     });
     await reload();
-    if (mounted) {
-      TopNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            restored > 1
-                ? 'تمت استعادة $restored دفاتر من النسخة.'
-                : 'تم استعادة النسخة وفتحها كدفتر منفصل.',
-          ),
-        ),
-      );
-    }
+    if (!mounted) return;
+    final skipped = outcome.skippedReasons.length;
+    final message = [
+      if (outcome.added == 0)
+        outcome.restored > 1
+            ? 'دفاتر هذه النسخة موجودة على الجهاز بالفعل، ولم يتغير شيء.'
+            : 'هذه النسخة موجودة على الجهاز بالفعل، ولم يتغير شيء.'
+      else if (outcome.restored > 1)
+        'تمت استعادة ${outcome.restored} دفاتر من النسخة.'
+      else
+        'تمت استعادة النسخة وفتحها.',
+      if (skipped > 0)
+        'تُرك $skipped دفتر لأنه يتعارض مع ما على الجهاز: '
+            '${outcome.skippedReasons.first}',
+    ].join(' ');
+    TopNotice.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<String?> _promptRestorePassword() async {
@@ -1209,6 +1633,10 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     TextButton(
                       onPressed: reload,
                       child: const Text('إعادة المحاولة'),
+                    ),
+                    TextButton(
+                      onPressed: setAsideUnreadable,
+                      child: const Text('الدفتر لا يفتح أبدًا؟'),
                     ),
                   ],
                 ),
@@ -1851,12 +2279,8 @@ class BackupStatusCard extends StatelessWidget {
     this.now,
   });
 
-  static String age(Duration elapsed) {
-    if (elapsed.inDays >= 2) return 'منذ ${elapsed.inDays} أيام';
-    if (elapsed.inDays == 1) return 'أمس';
-    if (elapsed.inHours >= 1) return 'منذ ${elapsed.inHours} ساعة';
-    return 'قبل قليل';
-  }
+  static String age(Duration elapsed) =>
+      elapsed.inHours < 1 ? 'قبل قليل' : arabicSince(elapsed);
 
   @override
   Widget build(BuildContext context) {
@@ -1919,3 +2343,8 @@ class BackupStatusCard extends StatelessWidget {
     );
   }
 }
+
+const _notABackup =
+    'الملف ليس نسخة احتياطية صالحة من مُثبَت، أو أنه تالف. اختر ملف النسخة الأصلي.';
+
+bool _isArabic(String text) => RegExp(r'[\u0600-\u06FF]').hasMatch(text);

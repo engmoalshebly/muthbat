@@ -9,7 +9,15 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// permanently unreadable, matching SQLCipher's design.
 class DbEncryptionKeyStore {
   DbEncryptionKeyStore({FlutterSecureStorage? storage})
-    : _storage = storage ?? const FlutterSecureStorage();
+    : _storage =
+          storage ??
+          // resetOnError must stay off: by default a Keystore error makes
+          // the plugin erase every stored value, i.e. every database key,
+          // and the encrypted files become unreadable for good. Everything
+          // else matches the defaults, so existing keys are still found.
+          const FlutterSecureStorage(
+            aOptions: AndroidOptions(resetOnError: false),
+          );
 
   final FlutterSecureStorage _storage;
   static const _keyPrefix = 'muthbat_db_passphrase_v1_';
@@ -23,6 +31,13 @@ class DbEncryptionKeyStore {
     final generated = _generatePassphrase();
     await _storage.write(key: key, value: generated);
     return generated;
+  }
+
+  /// The stored passphrase for [databaseFileName], or null when none can be
+  /// read. Never creates one.
+  Future<String?> existingPassphrase(String databaseFileName) async {
+    final value = await _storage.read(key: '$_keyPrefix$databaseFileName');
+    return value == null || value.isEmpty ? null : value;
   }
 
   /// Carries the existing SQLCipher key when moving a database to a new
