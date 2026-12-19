@@ -1326,8 +1326,19 @@ class MerchantRepository {
     if (codes.isEmpty || codes.any((c) => !RegExp(r'^[A-Z]{3}$').hasMatch(c))) {
       throw const FormatException('حدد عملة صالحة للكشف.');
     }
-    final statements = <StatementModel>[];
+    // Skip currencies this customer never used, so the file has no empty
+    // sections; keep the first one when the customer has no entries at all.
+    final usedCodes = <String>[];
     for (final code in codes) {
+      final rows = await AppDatabase.instance.getLedgerEntries(
+        businessCustomerId,
+        currencyCode: code,
+      );
+      if (rows.isNotEmpty) usedCodes.add(code);
+    }
+    final statementCodes = usedCodes.isEmpty ? [codes.first] : usedCodes;
+    final statements = <StatementModel>[];
+    for (final code in statementCodes) {
       statements.add(
         await _generateLocalStatement(
           businessCustomerId: businessCustomerId,

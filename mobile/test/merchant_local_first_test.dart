@@ -190,7 +190,7 @@ void main() {
     },
   );
   test(
-    'statements and multi currency PDFs are ready without a cloud client',
+    'statements and multi currency PDFs are ready without a cloud client and skip unused currencies',
     () async {
       final statement = (await repository.generateAllCurrenciesStatement(
         businessCustomerId: 'customer',
@@ -198,17 +198,17 @@ void main() {
         periodTo: '2026-11-01T00:00:00Z',
         currencyCodes: ['YER', 'SAR'],
       ))!;
-      expect(statement.combinedStatements, hasLength(2));
-      expect(statement.combinedStatements.first.closingBalance, 100);
-      expect(statement.combinedStatements.first.localEntries, hasLength(1));
-      expect(statement.combinedStatements.last.closingBalance, 0);
-      expect(statement.combinedStatements.last.localEntries, isEmpty);
+      // SAR has no entries for this customer, so it gets no empty section.
+      expect(statement.currencyCode, 'YER');
+      expect(statement.combinedStatements, isEmpty);
+      expect(statement.closingBalance, 100);
+      expect(statement.localEntries, hasLength(1));
       final bytes = await localStatementPdf(statement, 'زبوني');
       expect(utf8.decode(bytes.take(4).toList()), '%PDF');
       final queued = (await store.getPendingMutations()).where(
         (q) => q['command_type'] == 'generate_statement',
       );
-      expect(queued, hasLength(2));
+      expect(queued, hasLength(1));
     },
   );
   test(

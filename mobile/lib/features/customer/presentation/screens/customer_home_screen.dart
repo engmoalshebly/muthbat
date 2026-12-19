@@ -992,7 +992,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 ),
               ),
               const Icon(
-                Icons.chevron_left_rounded,
+                Icons.chevron_right_rounded,
                 color: AppColors.textMuted,
                 size: 20,
               ),
@@ -1663,7 +1663,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                   const SizedBox(
                     width: 18,
                     child: Icon(
-                      Icons.chevron_left_rounded,
+                      Icons.chevron_right_rounded,
                       size: 18,
                       color: AppColors.textMuted,
                     ),

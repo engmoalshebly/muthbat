@@ -247,6 +247,8 @@ class StatementPreviewScreen extends StatelessWidget {
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         backgroundColor: AppColors.primaryDark,
+        foregroundColor: AppColors.white,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
         elevation: 0,
         title: Text(
           isLocalPending ? 'كشف حساب محلي' : 'كشف حساب موثق',

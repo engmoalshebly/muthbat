@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -27,6 +28,9 @@ Future<void> main() async {
 }
 
 Future<void> _bootstrap() async {
+  // Amounts use Western digits; keep Arabic dates in the same digits.
+  DateFormat.useNativeDigitsByDefaultFor('ar', false);
+
   // تهيئة Firebase دون تعطيل الدفتر المحلي في حال عدم توفره
   try {
     if (defaultTargetPlatform == TargetPlatform.android || kIsWeb) {

@@ -629,7 +629,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                       ),
                     ),
                     const Icon(
-                      Icons.chevron_left_rounded,
+                      Icons.chevron_right_rounded,
                       color: AppColors.textMuted,
                     ),
                   ],

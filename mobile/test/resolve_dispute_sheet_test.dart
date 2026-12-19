@@ -105,7 +105,8 @@ void main() {
             )
             .controller!
             .text,
-        '٨٠٫٥',
+        // Arabic digits are normalized as they are typed.
+        '80.5',
       );
       await review(tester);
       await tester.tap(find.text('تأكيد وحفظ القرار'));
@@ -122,7 +123,7 @@ void main() {
     await tester.tap(find.text('قبول الاعتراض وتصحيح المبلغ'));
     await tester.pumpAndSettle();
     await note(tester);
-    for (final value in ['0', '100', '120', '-5']) {
+    for (final value in ['0', '100', '120']) {
       await tester.enterText(
         find.byKey(const Key('dispute-corrected-amount')),
         value,
@@ -131,6 +132,20 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     }
     expect(controller.decisions, isEmpty);
+    // A minus sign cannot be typed into the amount.
+    await tester.enterText(
+      find.byKey(const Key('dispute-corrected-amount')),
+      '-5',
+    );
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('dispute-corrected-amount')),
+          )
+          .controller!
+          .text,
+      '5',
+    );
   });
   testWidgets('cancellation ignores an amount entered for a different choice', (
     tester,

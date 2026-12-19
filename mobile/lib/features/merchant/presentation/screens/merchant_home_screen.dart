@@ -332,7 +332,10 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     final authState = ref.watch(authControllerProvider);
     final userName = authState.displayName ?? 'التاجر';
 
-    return RefreshIndicator(
+    // Keep scrolled content out from under the status bar.
+    return SafeArea(
+      bottom: false,
+      child: RefreshIndicator(
       onRefresh: () => ref.read(merchantControllerProvider.notifier).syncNow(),
       color: AppColors.primary,
       child: SingleChildScrollView(
@@ -557,6 +560,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -572,7 +576,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     final index = _currentCurrencyPage.clamp(0, codes.length - 1).toInt();
     final code = codes[index];
     final balance = amounts[code];
-    final format = NumberFormat('#,##0.####', 'ar');
+    final info = CurrencyCatalog.forCode(code);
+    final format = NumberFormat('#,##0.##', 'ar');
+    String money(num value) => '\u2066${format.format(value)}\u2069 ${info.symbol}';
     return SummaryCard(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       child: GestureDetector(
@@ -606,9 +612,21 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                     style: AppTypography.titleSmall(color: AppColors.white),
                   ),
                 ),
-                Text(
-                  code,
-                  style: AppTypography.bodyMedium(color: AppColors.white),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.white.withValues(alpha: .14),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusPill,
+                    ),
+                  ),
+                  child: Text(
+                    info.name,
+                    style: AppTypography.bodySmall(color: AppColors.white),
+                  ),
                 ),
               ],
             ),
@@ -634,7 +652,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               ),
             ),
             Text(
-              '${format.format(balance?['receivables'] ?? 0)} $code',
+              money(balance?['receivables'] ?? 0),
               style: AppTypography.financialAmount(color: AppColors.white),
             ),
             const SizedBox(height: 10),
@@ -643,7 +661,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               runSpacing: 6,
               children: [
                 Text(
-                  'أرصدة للعملاء: ${format.format(balance?['payables'] ?? 0)} $code',
+                  'أرصدة للعملاء: ${money(balance?['payables'] ?? 0)}',
                   style: AppTypography.bodySmall(color: AppColors.white),
                 ),
                 Text(
@@ -757,7 +775,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 ),
                 const SizedBox(width: 6),
                 Icon(
-                  Icons.arrow_back_ios_new_rounded,
+                  Icons.arrow_forward_ios_rounded,
                   size: 12,
                   color: accentColor.withValues(alpha: 0.7),
                 ),
@@ -1068,7 +1086,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      '${isCredit ? '-' : '+'}$amount $symbol',
+                      '\u2066${isCredit ? '-' : '+'}$amount\u2069 $symbol',
                       style: AppTypography.financialAmount(
                         color: color,
                         fontSize: AppTypeSize.body,
@@ -1281,7 +1299,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              customer.phone ?? 'بدون رقم هاتف',
+                              customer.phone != null ? '\u2066${customer.phone}\u2069' : 'بدون رقم هاتف',
                               style: AppTypography.bodySmall(
                                 color: AppColors.textMuted,
                               ).copyWith(fontSize: AppTypeSize.caption),
@@ -1306,7 +1324,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     BusinessCustomerModel customer,
     String defaultCurrency,
   ) {
-    final currencyFormatter = NumberFormat('#,##0', 'ar');
+    final currencyFormatter = NumberFormat('#,##0.##', 'ar');
     final bals = customer.currencyBalances;
 
     if (bals.isEmpty) {
@@ -1380,7 +1398,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
         return Padding(
           padding: const EdgeInsets.only(bottom: 2),
           child: Text(
-            '${hasDebt ? "عليه" : "له"} ${currencyFormatter.format(entry.value.abs())} $symbol',
+            '${hasDebt ? "عليه" : "له"} \u2066${currencyFormatter.format(entry.value.abs())}\u2069 $symbol',
             style: TextStyle(
               fontSize: AppTypeSize.caption,
               fontWeight: FontWeight.w500,
@@ -1642,7 +1660,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        customer.phone ?? 'بدون رقم هاتف',
+                                        customer.phone != null ? '\u2066${customer.phone}\u2069' : 'بدون رقم هاتف',
                                         style:
                                             AppTypography.bodySmall(
                                               color: AppColors.textSecondary,
@@ -1755,7 +1773,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                                 ),
                                 const SizedBox(width: 2),
                                 const Icon(
-                                  Icons.chevron_left_rounded,
+                                  Icons.chevron_right_rounded,
                                   size: 18,
                                   color: AppColors.textMuted,
                                 ),
@@ -1810,13 +1828,14 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       days: _analyticsDays,
       now: now,
     );
-    final formatter = NumberFormat('#,##0.####', 'ar');
+    final formatter = NumberFormat('#,##0.##', 'ar');
+    // Same money and date style as the ledger: symbol after an isolated number.
+    final symbol = CurrencyCatalog.forCode(currency).symbol;
     String amount(int minor) =>
-        '${formatter.format(Money.fromMinorUnits(minor).toDouble())} $currency';
-    final date = DateFormat('dd/MM/yyyy', 'ar');
+        '\u2066${formatter.format(Money.fromMinorUnits(minor).toDouble())}\u2069 $symbol';
+    final date = DateFormat('yyyy/MM/dd', 'ar');
     final ratio = report.paymentRatio;
 
-    final symbol = currency;
     final customerDebts = <BusinessCustomerModel, double>{};
     for (final customer in state.dashboardCustomers.where(
       (c) => !c.isArchived,
@@ -2007,7 +2026,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                                         style: AppTypography.titleSmall(),
                                       ),
                                       Text(
-                                        '${formatter.format(item.value)} $symbol',
+                                        '\u2066${formatter.format(item.value)}\u2069 $symbol',
                                         style: AppTypography.titleSmall(
                                           color: AppColors.debtRed,
                                         ),
@@ -2459,7 +2478,7 @@ class _CustomerPickerSheetState extends State<_CustomerPickerSheet> {
                     style: const TextStyle(fontWeight: FontWeight.w500),
                   ),
                   subtitle: Text(
-                    customer.phone ?? 'بدون رقم',
+                    customer.phone != null ? '\u2066${customer.phone}\u2069' : 'بدون رقم',
                     style: const TextStyle(
                       fontSize: AppTypeSize.caption,
                       color: AppColors.textMuted,

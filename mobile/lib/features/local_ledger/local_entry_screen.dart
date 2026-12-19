@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../app/theme/app_colors.dart';
 import 'local_ledger_store.dart';
 import 'local_customer_screen.dart';
+import 'package:muthbat/core/finance/amount_input_formatter.dart';
 
 class LocalEntryScreen extends StatefulWidget {
   const LocalEntryScreen({
@@ -112,7 +113,7 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                               final c = matches[index];
                               return ListTile(
                                 title: Text(c['name']),
-                                trailing: const Icon(Icons.chevron_left),
+                                trailing: const Icon(Icons.chevron_right),
                                 onTap: () =>
                                     Navigator.pop(sheetContext, c['id']),
                               );
@@ -492,6 +493,7 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                     controller: amount,
                     enabled: !saving,
                     textDirection: TextDirection.ltr,
+                    inputFormatters: const [AmountInputFormatter()],
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),

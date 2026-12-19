@@ -138,7 +138,7 @@ class SyncStatusBanner extends StatelessWidget {
                     ),
                   ),
                   if (onTap != null)
-                    Icon(AppIcons.chevronStart, size: 16, color: fgColor),
+                    Icon(AppIcons.chevronEnd, size: 16, color: fgColor),
                 ],
               ),
             ),

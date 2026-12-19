@@ -103,7 +103,7 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
         leading: Icon(icon, color: AppColors.primary),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
         subtitle: Text(subtitle),
-        trailing: const Icon(Icons.chevron_left_rounded),
+        trailing: const Icon(Icons.chevron_right_rounded),
         onTap: busy ? null : action,
       ),
     ),

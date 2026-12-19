@@ -26,6 +26,17 @@ class AuthRouteGuard extends ConsumerStatefulWidget {
   static bool isProvisionalPromotion(String from, String to) =>
       from.startsWith('biz-') && !to.startsWith('biz-');
 
+  /// Whether the guard knows [route]; any other route shows "unavailable".
+  static bool isKnownRoute(String? route) =>
+      _AuthRouteGuardState.publicRoutes.contains(route) ||
+      _AuthRouteGuardState.accountRoutes.contains(route) ||
+      _AuthRouteGuardState.businessRoutes.contains(route) ||
+      {
+        AppRoutes.recovery,
+        AppRoutes.otp,
+        AppRoutes.resetPassword,
+      }.contains(route);
+
   @override
   ConsumerState<AuthRouteGuard> createState() => _AuthRouteGuardState();
 }
@@ -56,6 +67,9 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
     AppRoutes.currencySettings,
     AppRoutes.businessProfileEdit,
     AppRoutes.rejectedOperations,
+    // These screens check the member's role themselves.
+    AppRoutes.automationSettings,
+    AppRoutes.advancedAccounting,
   };
   static const ownerRoutes = {
     AppRoutes.currencySettings,
@@ -139,13 +153,7 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
   Widget build(BuildContext context) {
     final route = widget.settings.name;
     if (publicRoutes.contains(route)) return widget.builder(context);
-    if (!accountRoutes.contains(route) &&
-        !businessRoutes.contains(route) &&
-        !{
-          AppRoutes.recovery,
-          AppRoutes.otp,
-          AppRoutes.resetPassword,
-        }.contains(route)) {
+    if (!AuthRouteGuard.isKnownRoute(route)) {
       return _blocked('المسار المطلوب غير متاح.');
     }
     if (!SupabaseConfig.cloudReady) {

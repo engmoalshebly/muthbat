@@ -428,7 +428,7 @@ class WorkspaceChoiceList extends StatelessWidget {
               trailing: Icon(
                 choice.matches(currentKind, notebookId)
                     ? Icons.check_circle_rounded
-                    : Icons.chevron_left_rounded,
+                    : Icons.chevron_right_rounded,
                 color: choice.matches(currentKind, notebookId)
                     ? AppColors.primary
                     : AppColors.textMuted,

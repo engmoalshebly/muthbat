@@ -755,7 +755,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                 const SizedBox(width: 6),
                                 Flexible(
                                   child: Text(
-                                    _customer.phone ?? 'بدون رقم مسجل',
+                                    _customer.phone != null ? '\u2066${_customer.phone}\u2069' : 'بدون رقم مسجل',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: AppTypography.bodySmall(
@@ -790,7 +790,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                       : Icons.link_off_rounded,
                                   size: 14,
                                   color: _customer.linkStatus == 'linked'
-                                      ? AppColors.paymentGreen
+                                      ? AppColors.secondaryLight
                                       : AppColors.accentGold,
                                 ),
                                 const SizedBox(width: 4),
@@ -802,7 +802,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                     fontSize: AppTypeSize.caption,
                                     fontWeight: FontWeight.w500,
                                     color: _customer.linkStatus == 'linked'
-                                        ? AppColors.paymentGreen
+                                        ? AppColors.secondaryLight
                                         : AppColors.accentGold,
                                   ),
                                 ),
@@ -1229,7 +1229,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(
-                                    '$entrySign${formatter.format(entry.amount)}',
+                                    '\u2066$entrySign${formatter.format(entry.amount)}\u2069',
                                     style: TextStyle(
                                       fontSize: AppTypeSize.body,
                                       fontWeight: FontWeight.w700,
@@ -1521,14 +1521,14 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           Row(
             children: [
               breakdownCard(
-                label: 'لك (دفعة مقدمة)',
+                label: 'له (دفعة مقدمة)',
                 amount: first.value < 0 ? first.value.abs() : 0,
                 icon: Icons.south_west_rounded,
                 color: AppColors.secondaryLight,
               ),
               const SizedBox(width: 8),
               breakdownCard(
-                label: 'عليك (دين)',
+                label: 'عليه (دين)',
                 amount: first.value > 0 ? first.value : 0,
                 icon: Icons.north_east_rounded,
                 color: AppColors.accentGold,
@@ -1979,7 +1979,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '$amountSign${formatter.format(entry.amount)} $currencySymbol',
+                      '\u2066$amountSign${formatter.format(entry.amount)}\u2069 $currencySymbol',
                       style: TextStyle(
                         color: _accentColor,
                         fontSize: AppTypeSize.heading,
@@ -1997,7 +1997,8 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                 value: _formatDate(entry.occurredAt),
               ),
               _detailRow(label: 'التصنيف', value: _categoryLabel()),
-              _detailRow(label: 'طريقة السداد', value: _paymentMethodLabel()),
+              if (entry.entryType == 'payment')
+                _detailRow(label: 'طريقة السداد', value: _paymentMethodLabel()),
               if (entry.referenceNumber?.trim().isNotEmpty == true)
                 _detailRow(
                   label: 'رقم المرجع',

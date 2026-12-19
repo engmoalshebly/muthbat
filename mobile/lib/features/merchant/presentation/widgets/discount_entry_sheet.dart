@@ -11,6 +11,7 @@ import '../../../../core/finance/currency_info.dart';
 import '../../../../shared/widgets/custom_button.dart';
 import '../../data/models/business_customer_model.dart';
 import '../controllers/merchant_controller.dart';
+import 'package:muthbat/core/finance/amount_input_formatter.dart';
 
 /// نافذة تسجيل خصم لصالح العميل (Discount Entry Sheet)
 class DiscountEntrySheet extends ConsumerStatefulWidget {
@@ -251,6 +252,7 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
               // حقل المبلغ
               TextFormField(
                 controller: _amountController,
+                inputFormatters: const [AmountInputFormatter()],
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -263,7 +265,7 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
                 decoration: InputDecoration(
                   labelText: 'مبلغ الخصم *',
                   hintText: '0.00',
-                  suffixText: _selectedCurrency,
+                  suffixText: _currencyInfo(_selectedCurrency).symbol,
                   suffixStyle: AppTypography.titleMedium(
                     color: AppColors.accentGoldDark,
                   ),

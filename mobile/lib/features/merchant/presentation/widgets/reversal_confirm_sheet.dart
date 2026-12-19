@@ -225,7 +225,7 @@ class _ReversalConfirmSheetState extends ConsumerState<ReversalConfirmSheet> {
                             ),
                           ),
                           child: Text(
-                            '${isDebt ? '+' : '-'}${formatter.format(widget.entry.amount)} ${ref.read(merchantControllerProvider).currency}',
+                            '\u2066${isDebt ? '+' : '-'}${formatter.format(widget.entry.amount)}\u2069 ${ref.read(merchantControllerProvider).currency}',
                             style: TextStyle(
                               fontSize: AppTypeSize.action,
                               fontWeight: FontWeight.w700,

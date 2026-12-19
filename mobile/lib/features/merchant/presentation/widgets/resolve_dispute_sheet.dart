@@ -10,6 +10,7 @@ import '../../../../core/finance/money.dart';
 import '../../../../shared/widgets/custom_button.dart';
 import '../../data/models/dispute_model.dart';
 import '../controllers/merchant_controller.dart';
+import 'package:muthbat/core/finance/amount_input_formatter.dart';
 
 /// نافذة معالجة وحل الاعتراض (Resolve Dispute Sheet)
 class ResolveDisputeSheet extends ConsumerStatefulWidget {
@@ -269,6 +270,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
                   controller: _correctedAmountController,
                   readOnly: _isSubmitting,
                   onChanged: (_) => setState(() {}),
+                  inputFormatters: const [AmountInputFormatter()],
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),

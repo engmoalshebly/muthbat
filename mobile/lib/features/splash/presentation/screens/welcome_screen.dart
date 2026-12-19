@@ -106,7 +106,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               style: const TextStyle(fontWeight: FontWeight.w500),
             ),
             subtitle: Text(subtitle),
-            trailing: const Icon(Icons.chevron_left),
+            trailing: const Icon(Icons.chevron_right),
             onTap: () => _choose(role),
           ),
         ),

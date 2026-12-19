@@ -17,6 +17,7 @@ import 'dart:async';
 import 'dart:convert';
 import '../../../../app/router/app_routes.dart';
 import '../../../../core/sync/sync_engine.dart';
+import 'package:flutter/services.dart';
 
 class DisputeDetailScreen extends ConsumerStatefulWidget {
   final DisputeModel dispute;
@@ -212,6 +213,8 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         backgroundColor: AppColors.primaryDark,
+        foregroundColor: AppColors.white,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
         elevation: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -78,8 +78,8 @@ class AppIcons {
   static const IconData help = Icons.help_outline_rounded;
 
   // ==================== 5. الأسهم والتوجيه (متوافقة مع RTL) ====================
-  static const IconData chevronStart = Icons.chevron_right_rounded; // RTL Back
-  static const IconData chevronEnd = Icons.chevron_left_rounded; // RTL Forward
+  static const IconData chevronStart = Icons.chevron_left_rounded; // RTL back (mirrored: points right)
+  static const IconData chevronEnd = Icons.chevron_right_rounded; // RTL forward (mirrored: points left)
   static const IconData chevronDown = Icons.keyboard_arrow_down_rounded;
   static const IconData chevronUp = Icons.keyboard_arrow_up_rounded;
   static const IconData arrowStart = Icons.arrow_forward_rounded;

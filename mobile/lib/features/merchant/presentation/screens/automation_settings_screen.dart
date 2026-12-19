@@ -263,12 +263,13 @@ class _AutomationSettingsScreenState
   String _ruleSubtitle(Map<String, dynamic> rule) {
     final type = rule['trigger_type']?.toString() ?? '';
     final days = (rule['offset_days'] as num?)?.toInt() ?? 0;
+    final period = arabicDays(days.abs());
     return switch (type) {
-      'before_due' => 'قبل الاستحقاق بـ ${days.abs()} يوم',
+      'before_due' => 'قبل الاستحقاق بـ$period',
       'on_due' => 'في نفس يوم الاستحقاق',
-      'after_due' => 'بعد الاستحقاق بـ ${days.abs()} يوم',
-      'dispute_sla' => 'بعد مرور ${days.abs()} يوم على الاعتراض',
-      _ => '$days يوم',
+      'after_due' => 'بعد الاستحقاق بـ$period',
+      'dispute_sla' => 'بعد مرور $period على الاعتراض',
+      _ => period,
     };
   }
 
@@ -618,3 +619,11 @@ class _AutomationSettingsScreenState
     );
   }
 }
+
+/// Arabic counts agree with the noun: يوم واحد، يومين، 3 أيام، 11 يومًا.
+String arabicDays(int n) => switch (n) {
+  1 => 'يوم واحد',
+  2 => 'يومين',
+  >= 3 && <= 10 => '$n أيام',
+  _ => '$n يومًا',
+};

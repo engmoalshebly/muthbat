@@ -12,6 +12,7 @@ import '../controllers/merchant_controller.dart';
 import '../../data/models/business_customer_model.dart';
 import '../../data/models/ledger_entry_item_model.dart';
 import 'attachment_picker_widget.dart';
+import 'package:muthbat/core/finance/amount_input_formatter.dart';
 
 /// شاشة تسجيل العمليات المالية الاحترافية (تعدد العملات + تصنيف الأغراض وطرق السداد)
 class CreateLedgerEntrySheet extends ConsumerStatefulWidget {
@@ -596,8 +597,8 @@ class _CreateLedgerEntrySheetState
         bal == 0
             ? 'الرصيد: خالص (0.00)'
             : (bal > 0
-                  ? 'عليه: ${NumberFormat('#,##0').format(bal)} ${ref.read(merchantControllerProvider).currency}'
-                  : 'له: ${NumberFormat('#,##0').format(bal.abs())} ${ref.read(merchantControllerProvider).currency}'),
+                  ? 'عليه: ${NumberFormat('#,##0.##').format(bal)} ${ref.read(merchantControllerProvider).currency}'
+                  : 'له: ${NumberFormat('#,##0.##').format(bal.abs())} ${ref.read(merchantControllerProvider).currency}'),
         style: TextStyle(
           fontSize: AppTypeSize.detail,
           fontWeight: FontWeight.w500,
@@ -700,7 +701,10 @@ class _CreateLedgerEntrySheetState
                 _currencyInfo(code).name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: AppTypeSize.detail),
+                style: const TextStyle(
+                  fontSize: AppTypeSize.detail,
+                  fontWeight: FontWeight.w400,
+                ),
               ),
             ),
           )
@@ -740,7 +744,9 @@ class _CreateLedgerEntrySheetState
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
-                  'تفصيل الأصناف (فاتورة مفصلة · اختياري)',
+                  'تفصيل الأصناف · اختياري',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: AppTypeSize.body,
                     fontWeight: FontWeight.w500,
@@ -839,6 +845,7 @@ class _CreateLedgerEntrySheetState
                           controller: _itemRows[i].qtyController,
                           enabled: !_isSubmitting,
                           textDirection: TextDirection.ltr,
+                          inputFormatters: const [AmountInputFormatter()],
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,
                           ),
@@ -855,6 +862,7 @@ class _CreateLedgerEntrySheetState
                           controller: _itemRows[i].priceController,
                           enabled: !_isSubmitting,
                           textDirection: TextDirection.ltr,
+                          inputFormatters: const [AmountInputFormatter()],
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,
                           ),
@@ -898,6 +906,9 @@ class _CreateLedgerEntrySheetState
       enabled: !_isSubmitting,
       readOnly: lockedByItems,
       textDirection: TextDirection.ltr,
+      // Keep the number at the start edge, apart from the currency suffix.
+      textAlign: TextAlign.right,
+      inputFormatters: const [AmountInputFormatter()],
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       style: const TextStyle(
         fontSize: AppTypeSize.pageTitle,
@@ -1020,7 +1031,10 @@ class _CreateLedgerEntrySheetState
               entry.value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: AppTypeSize.detail),
+              style: const TextStyle(
+                fontSize: AppTypeSize.detail,
+                fontWeight: FontWeight.w400,
+              ),
             ),
           ),
         )

@@ -623,7 +623,7 @@ class _CustomerAccountLedgerScreenState
                       dense: true,
                       minLeadingWidth: 28,
                       horizontalTitleGap: 8,
-                      trailing: const Icon(Icons.chevron_left, size: 18),
+                      trailing: const Icon(Icons.chevron_right, size: 18),
                       leading: CircleAvatar(
                         radius: 15,
                         backgroundColor: AppColors.transactionColor(

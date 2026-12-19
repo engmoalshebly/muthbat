@@ -619,7 +619,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                             ? Theme.of(context).colorScheme.primary
                             : null,
                       ),
-                      trailing: const Icon(Icons.chevron_left),
+                      trailing: const Icon(Icons.chevron_right),
                       title: Text(row['title'] as String),
                       subtitle: Text(
                         '${row['body']}\n${DateTime.tryParse(row['created_at'] as String)?.toLocal().toString().substring(0, 16) ?? ''}',

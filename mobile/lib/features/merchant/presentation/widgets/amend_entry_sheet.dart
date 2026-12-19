@@ -13,6 +13,7 @@ import 'package:muthbat/core/services/cloud_error_text.dart';
 import 'package:muthbat/core/sync/sync_engine.dart';
 import 'package:muthbat/features/merchant/data/models/ledger_entry_item_model.dart';
 import 'package:muthbat/features/merchant/data/models/ledger_entry_model.dart';
+import 'package:muthbat/core/finance/amount_input_formatter.dart';
 
 class LedgerAmendment {
   const LedgerAmendment({
@@ -579,6 +580,7 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
                               child: TextField(
                                 controller: _items[i].qtyController,
                                 enabled: !_saving,
+                                inputFormatters: const [AmountInputFormatter()],
                                 keyboardType:
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
@@ -597,6 +599,7 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
                               child: TextField(
                                 controller: _items[i].priceController,
                                 enabled: !_saving,
+                                inputFormatters: const [AmountInputFormatter()],
                                 keyboardType:
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
@@ -622,6 +625,7 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
                 controller: _amount,
                 enabled: !_saving,
                 readOnly: hasItems,
+                inputFormatters: const [AmountInputFormatter()],
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),

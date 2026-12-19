@@ -13,6 +13,7 @@ import 'package:muthbat/core/services/cloud_error_text.dart';
 import 'package:muthbat/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:muthbat/features/merchant/presentation/controllers/merchant_controller.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'package:muthbat/core/finance/amount_input_formatter.dart';
 
 /// شاشة المحاسبة المتقدمة: ميزان المراجعة، القيود اليومية، القيد اليدوي، وإقفال الفترات.
 class AdvancedAccountingScreen extends ConsumerStatefulWidget {
@@ -814,6 +815,7 @@ class _AdvancedAccountingScreenState
                       child: TextField(
                         controller: _lines[i].amountCtrl,
                         textDirection: TextDirection.ltr,
+                        inputFormatters: const [AmountInputFormatter()],
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),

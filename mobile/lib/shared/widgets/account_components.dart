@@ -42,7 +42,10 @@ class AccountIdentity extends StatelessWidget {
               ),
               if (phone?.trim().isNotEmpty == true)
                 Text(
-                  phone!,
+                  // Auth stores E.164 numbers without the leading plus.
+                  RegExp(r'^\d{8,15}$').hasMatch(phone!.trim())
+                      ? '+${phone!.trim()}'
+                      : phone!,
                   textDirection: TextDirection.ltr,
                   style: AppTypography.bodySmall(color: AppColors.white),
                 ),
@@ -105,7 +108,7 @@ class AccountOption extends StatelessWidget {
             style: AppTypography.caption(color: AppColors.textMuted),
           ),
           trailing: const Icon(
-            Icons.chevron_left_rounded,
+            Icons.chevron_right_rounded,
             size: 18,
             color: AppColors.textMuted,
           ),

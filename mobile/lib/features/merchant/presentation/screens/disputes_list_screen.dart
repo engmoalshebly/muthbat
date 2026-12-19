@@ -11,6 +11,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../data/models/dispute_model.dart';
 import '../controllers/merchant_controller.dart';
+import 'package:flutter/services.dart';
 
 class DisputesListScreen extends ConsumerStatefulWidget {
   const DisputesListScreen({super.key});
@@ -65,6 +66,8 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen>
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         backgroundColor: AppColors.primaryDark,
+        foregroundColor: AppColors.white,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
         elevation: 0,
         title: Text(
           'الاعتراضات والنزاعات',
