@@ -13,9 +13,14 @@ class BalanceHeroPage {
     required this.label,
     required this.amount,
     this.stats = const [],
+    this.surface = AppColors.summarySurface,
   });
 
   final String currencyCode;
+
+  /// The card's colour, so a customer's card can show at a glance whether
+  /// they owe ([AppColors.balanceOwedSurface]), hold credit, or are settled.
+  final Color surface;
 
   /// What the big number means, e.g. "إجمالي المستحق لك".
   final String label;
@@ -157,7 +162,9 @@ class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
                   height: 6,
                   decoration: BoxDecoration(
                     color: i == _page
-                        ? AppColors.primary
+                        ? widget
+                              .pages[_page.clamp(0, widget.pages.length - 1)]
+                              .surface
                         : AppColors.borderLight,
                     borderRadius: BorderRadius.circular(
                       AppDecorations.radiusPill,
@@ -177,6 +184,7 @@ class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
       title: widget.title,
       icon: widget.icon,
       badge: info.name,
+      surface: page.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.end,
@@ -254,18 +262,21 @@ class _HeroCard extends StatelessWidget {
     required this.icon,
     required this.child,
     this.badge,
+    this.surface = AppColors.summarySurface,
   });
 
   final String title;
   final IconData icon;
   final String? badge;
   final Widget child;
+  final Color surface;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: const Duration(milliseconds: 300),
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: AppColors.summarySurface,
+      color: surface,
       borderRadius: BorderRadius.circular(AppDecorations.radiusLarge),
     ),
     child: Stack(

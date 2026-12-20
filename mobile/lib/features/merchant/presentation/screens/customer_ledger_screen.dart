@@ -960,6 +960,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
       currencyCode: code,
       label: label,
       amount: balance.abs(),
+      // Sub-cent leftovers count as settled, as in the label above.
+      surface: AppColors.balanceSurface(balance.abs() < 0.005 ? 0 : balance),
       stats: [
         ('الديون', formatMoneyAmount(debts, code)),
         ('السداد والخصم', formatMoneyAmount(settled, code)),
