@@ -3,6 +3,7 @@ import { requireUser } from "../_shared/auth.ts";
 import { safeFileName } from "../_shared/crypto.ts";
 import { errorResponse, json, readJson, requirePost } from "../_shared/http.ts";
 import { serviceClient } from "../_shared/supabase.ts";
+import { isPlanLimitError, planLimitResponse } from "../_shared/plan-limit.ts";
 
 type UploadRequest = { entityType: "ledger_entry" | "dispute_message"; entityId: string; filename: string; mimeType: string; sizeBytes: number; sha256Hex?: string };
 const allowedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
@@ -31,6 +32,18 @@ async function isLinkedCustomerOwner(admin: AdminClient, businessId: string, cus
 // attaching requires a write role on the business, or being the linked customer
 // party of a dispute. Mirrors the planned private.can_attach_to_ledger_entry RPC
 // (migration 0016); switch to that RPC once the migration lands.
+/** The store an attachment belongs to, or null when the entity is unknown. */
+async function entityBusinessId(admin: AdminClient, entityType: string, entityId: string): Promise<string | null> {
+  if (entityType === "ledger_entry") {
+    const { data } = await admin.from("ledger_entries").select("business_id").eq("id", entityId).maybeSingle();
+    return data?.business_id ?? null;
+  }
+  const { data } = await admin.from("dispute_messages").select("disputes(business_id)").eq("id", entityId).maybeSingle();
+  const related = data?.disputes;
+  const dispute = (Array.isArray(related) ? related[0] : related) as { business_id: string } | null;
+  return dispute?.business_id ?? null;
+}
+
 async function canAttachToEntity(admin: AdminClient, userId: string, entityType: string, entityId: string): Promise<boolean> {
   if (entityType === "ledger_entry") {
     const { data: entry, error } = await admin.from("ledger_entries").select("business_id").eq("id", entityId).maybeSingle();
@@ -62,6 +75,18 @@ Deno.serve(async (request) => {
     const admin = serviceClient();
     if (!await canAttachToEntity(admin, auth.user.id, input.entityType, input.entityId)) {
       return errorResponse(request, 403, "forbidden", "You cannot attach a document to this entity.");
+    }
+    // Documents count against the store's plan storage.
+    const businessId = await entityBusinessId(admin, input.entityType, input.entityId);
+    if (businessId) {
+      const { error: capacityError } = await admin.rpc("service_assert_storage_capacity", {
+        p_business_id: businessId,
+        p_new_bytes: input.sizeBytes,
+      });
+      if (capacityError) {
+        if (isPlanLimitError(capacityError)) return planLimitResponse(request, capacityError);
+        throw capacityError;
+      }
     }
     const sessionId = crypto.randomUUID();
     const objectPath = `${input.entityType}/${input.entityId}/${crypto.randomUUID()}-${safeFileName(input.filename)}`;

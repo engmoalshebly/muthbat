@@ -42,7 +42,9 @@ class _RedeemCodeSheetState extends State<RedeemCodeSheet> {
     if (_busy) return;
     final raw = _code.text.replaceAll(RegExp('[^A-Za-z0-9]'), '');
     if (raw.length != 15) {
-      setState(() => _error = 'الكود 12 حرفًا ورقمًا بعد MTB، مثل MTB-ABCD-EFGH-JKMN.');
+      setState(
+        () => _error = 'الكود 12 حرفًا ورقمًا بعد MTB، مثل MTB-ABCD-EFGH-JKMN.',
+      );
       return;
     }
     setState(() {
@@ -117,16 +119,23 @@ class PayByWalletSheet extends StatefulWidget {
     required this.repository,
     required this.plans,
     required this.methods,
+    this.initialPlan,
+    this.initialPeriod,
   });
   final SubscriptionRepository repository;
   final List<PlanOption> plans;
   final List<PaymentMethod> methods;
+
+  /// Preselected from the plan the owner tapped.
+  final String? initialPlan, initialPeriod;
 
   static Future<bool?> open(
     BuildContext context, {
     required SubscriptionRepository repository,
     required List<PlanOption> plans,
     required List<PaymentMethod> methods,
+    String? initialPlan,
+    String? initialPeriod,
   }) => showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
@@ -135,6 +144,8 @@ class PayByWalletSheet extends StatefulWidget {
       repository: repository,
       plans: plans,
       methods: methods,
+      initialPlan: initialPlan,
+      initialPeriod: initialPeriod,
     ),
   );
 
@@ -148,8 +159,15 @@ class _PayByWalletSheetState extends State<PayByWalletSheet> {
   final _amount = TextEditingController();
   final _reference = TextEditingController();
   final _note = TextEditingController();
-  late PlanOption _plan = widget.plans.first;
-  String _period = 'month';
+  late PlanOption _plan = widget.plans.firstWhere(
+    (p) => p.code == widget.initialPlan,
+    orElse: () => widget.plans.first,
+  );
+  late String _period =
+      widget.initialPeriod != null &&
+          _plan.usdFor(widget.initialPeriod!) != null
+      ? widget.initialPeriod!
+      : 'month';
   late PaymentMethod _method = widget.methods.first;
   String _currency = 'YER';
   bool _busy = false;
@@ -246,7 +264,9 @@ class _PayByWalletSheetState extends State<PayByWalletSheet> {
               children: [
                 for (final p in _periods)
                   ChoiceChip(
-                    label: Text('${periodLabel(p)} • ${_usd(_plan.usdFor(p)!)}'),
+                    label: Text(
+                      '${periodLabel(p)} • ${_usd(_plan.usdFor(p)!)}',
+                    ),
                     selected: p == _period,
                     onSelected: (_) => setState(() => _period = p),
                   ),
@@ -278,8 +298,12 @@ class _PayByWalletSheetState extends State<PayByWalletSheet> {
                 Expanded(
                   child: TextField(
                     controller: _amount,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'المبلغ المحوّل'),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'المبلغ المحوّل',
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -311,7 +335,10 @@ class _PayByWalletSheetState extends State<PayByWalletSheet> {
             ),
             if (_error != null) ...[
               const SizedBox(height: 6),
-              Text(_error!, style: AppTypography.bodySmall(color: AppColors.error)),
+              Text(
+                _error!,
+                style: AppTypography.bodySmall(color: AppColors.error),
+              ),
             ],
             const SizedBox(height: 12),
             FilledButton(
@@ -331,7 +358,10 @@ class _PayByWalletSheetState extends State<PayByWalletSheet> {
 
   Widget _label(String text) => Padding(
     padding: const EdgeInsets.only(bottom: 6),
-    child: Text(text, style: AppTypography.bodySmall(color: AppColors.textSecondary)),
+    child: Text(
+      text,
+      style: AppTypography.bodySmall(color: AppColors.textSecondary),
+    ),
   );
 }
 
@@ -369,15 +399,18 @@ class _DestinationCard extends StatelessWidget {
               icon: const Icon(Icons.copy_rounded),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: method.accountNumber));
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                  const SnackBar(content: Text('تم نسخ الرقم')),
-                );
+                ScaffoldMessenger.maybeOf(
+                  context,
+                )?.showSnackBar(const SnackBar(content: Text('تم نسخ الرقم')));
               },
             ),
           ],
         ),
         if (amountHint != null)
-          Text(amountHint!, style: AppTypography.caption(color: AppColors.textSecondary)),
+          Text(
+            amountHint!,
+            style: AppTypography.caption(color: AppColors.textSecondary),
+          ),
         if ((method.instructions ?? '').trim().isNotEmpty) ...[
           const SizedBox(height: 4),
           Text(

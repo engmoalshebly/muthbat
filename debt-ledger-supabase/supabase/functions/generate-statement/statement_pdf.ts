@@ -193,6 +193,13 @@ function confirmationNote(status: string): string | null {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * The faint Muthbat mark behind each page. "brand" is the usual mark, "free"
+ * is the free plan's stronger mark with a footer line, and "none" is for paid
+ * plans once limits are enforced.
+ */
+export type StatementWatermark = "brand" | "free" | "none";
+
 export async function buildStatementPdf(
   header: StatementHeader,
   items: StatementItem[],
@@ -200,6 +207,7 @@ export async function buildStatementPdf(
   customer: CustomerInfo,
   businessLogo?: { bytes: Uint8Array; extension: string } | null,
   platformLogoBytes?: Uint8Array | null,
+  watermark: StatementWatermark = "brand",
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
   pdfDoc.registerFontkit(fontkit);
@@ -356,14 +364,14 @@ export async function buildStatementPdf(
 
   function addPage(): PDFPage {
     const target = pdfDoc.addPage([PAGE_W, PAGE_H]);
-    if (muthbatMark) {
+    if (muthbatMark && watermark !== "none") {
       const size = muthbatMark.scaleToFit(230, 230);
       target.drawImage(muthbatMark, {
         x: (PAGE_W - size.width) / 2,
         y: (PAGE_H - size.height) / 2,
         width: size.width,
         height: size.height,
-        opacity: 0.035,
+        opacity: watermark === "free" ? 0.08 : 0.035,
       });
     }
     rect(target, 0, 0, PAGE_W, 5, brand);
@@ -708,7 +716,11 @@ export async function buildStatementPdf(
     const baseline = PAGE_H - PAGE_LABEL_BASELINE;
     text(target, fit(notice, CONTENT_W * 0.42, 7, fonts.regular), RIGHT, baseline, 7, fonts.regular, muted);
     text(target, pageLabel(index + 1, pages.length), PAGE_W / 2, baseline, PAGE_LABEL_SIZE, fonts.medium, ink, "center");
-    text(target, "صدر عبر تطبيق مُثبَت", LEFT, baseline, 7, fonts.medium, brand, "left");
+    text(
+      target,
+      watermark === "free" ? "صدر بالخطة المجانية من تطبيق مُثبَت" : "صدر عبر تطبيق مُثبَت",
+      LEFT, baseline, 7, fonts.medium, brand, "left",
+    );
   });
 
   return await pdfDoc.save();

@@ -120,6 +120,25 @@ function localMidnightUtcIso(dateStr: string, timeZone: string): string {
   }
 }
 
+/**
+ * Whether the store's plan includes automatic reminders, once per store per
+ * run. A failed lookup allows them: a missed reminder is worse than one the
+ * plan should not have sent.
+ */
+async function planAllowsAutomation(
+  admin: ReturnType<typeof serviceClient>,
+  businessId: string,
+  cache: Map<string, boolean>,
+): Promise<boolean> {
+  const cached = cache.get(businessId);
+  if (cached !== undefined) return cached;
+  const { data, error } = await admin.rpc("service_business_plan", { p_business_id: businessId });
+  const features = (data as { features?: { automation?: boolean } } | null)?.features;
+  const allowed = error ? true : features?.automation !== false;
+  cache.set(businessId, allowed);
+  return allowed;
+}
+
 Deno.serve(async (request) => {
   const preflight = optionsResponse(request);
   if (preflight) return preflight;
@@ -139,6 +158,7 @@ Deno.serve(async (request) => {
 
     if (rulesError) throw rulesError;
 
+    const planCache = new Map<string, boolean>();
     let rulesEvaluated = 0;
     let runsExecuted = 0;
     let runsSkipped = 0;
@@ -192,6 +212,13 @@ Deno.serve(async (request) => {
       // «تفعيل التذكير التلقائي» is the merchant's switch for every customer
       // reminder, not only the phone alert: off means nothing is sent.
       if (customerFacing && settings && settings.allow_push === false) {
+        runsSkipped++;
+        continue;
+      }
+
+      // Customer reminders need a plan with automation once limits are
+      // enforced; internal alerts such as dispute_sla always run.
+      if (customerFacing && !(await planAllowsAutomation(admin, rule.business_id, planCache))) {
         runsSkipped++;
         continue;
       }

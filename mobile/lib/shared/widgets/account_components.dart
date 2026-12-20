@@ -66,11 +66,15 @@ class AccountOption extends StatelessWidget {
     required this.onTap,
     this.destructive = false,
     this.leading,
+    this.badge,
   });
   final String title, subtitle;
   final IconData icon;
   final VoidCallback? onTap;
   final bool destructive;
+
+  /// Shown before the chevron, e.g. a lock with the plan that opens it.
+  final Widget? badge;
 
   /// Replaces the icon box, e.g. with the person's own photo.
   final Widget? leading;
@@ -115,11 +119,24 @@ class AccountOption extends StatelessWidget {
             subtitle,
             style: AppTypography.caption(color: AppColors.textMuted),
           ),
-          trailing: const Icon(
-            Icons.chevron_right_rounded,
-            size: 18,
-            color: AppColors.textMuted,
-          ),
+          trailing: badge == null
+              ? const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: AppColors.textMuted,
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    badge!,
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: AppColors.textMuted,
+                    ),
+                  ],
+                ),
         ),
       ),
     );

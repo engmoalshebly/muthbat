@@ -25,6 +25,9 @@ String cloudErrorText(
   for (final item in known.entries) {
     if (message.contains(item.key)) return item.value;
   }
+  if (message.contains('plan_feature_unavailable')) {
+    return 'هذه الميزة غير متاحة في خطة المتجر الحالية. يمكن لمالك المتجر الترقية من «خطتي».';
+  }
   if (message.contains('plan_limit_reached') ||
       (error is PostgrestException && error.code == 'PLN01')) {
     return 'وصلت إلى حد خطتك الحالية. يمكنك الترقية من «خطتي» لإضافة المزيد.';
