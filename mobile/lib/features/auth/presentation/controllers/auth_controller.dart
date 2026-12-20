@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../../core/formatting/arabic_elapsed.dart';
 import '../../../local_ledger/local_ledger_store.dart';
 import '../../../../core/services/cloud_error_text.dart';
 import '../../../../core/services/push_notification_service.dart';
@@ -452,6 +453,7 @@ class AuthController extends StateNotifier<AuthState> {
     required String userType,
   }) async {
     state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
+    password = AuthValidators.normalizePasswordDigits(password);
 
     try {
       final validationError =
@@ -638,18 +640,20 @@ class AuthController extends StateNotifier<AuthState> {
     state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
 
     try {
-      final res = await Supabase.instance.client.functions.invoke(
-        'verify-whatsapp-otp',
-        body: {
-          'challengeId': challengeId,
-          'code': normalizedCode,
-          'phone': phone,
-          'password': state.pendingPassword,
-          'displayName': state.displayName,
-          'userType': state.userType,
-          'action': 'signup',
-        },
-      );
+      final res = await Supabase.instance.client.functions
+          .invoke(
+            'verify-whatsapp-otp',
+            body: {
+              'challengeId': challengeId,
+              'code': normalizedCode,
+              'phone': phone,
+              'password': state.pendingPassword,
+              'displayName': state.displayName,
+              'userType': state.userType,
+              'action': 'signup',
+            },
+          )
+          .timeout(const Duration(seconds: 25));
 
       final data = res.data is Map ? res.data as Map<String, dynamic> : null;
       if (data == null || data['success'] != true) {
@@ -713,6 +717,27 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  /// A password typed with Arabic digits signs in as 0-9 first (how new
+  /// passwords are saved), then as typed for an older account saved that way.
+  Future<AuthResponse> _signInWithPasswordForms(
+    String e164,
+    String password,
+  ) async {
+    final forms = AuthValidators.passwordCandidates(password);
+    for (var i = 0; ; i++) {
+      try {
+        return await _auth
+            .signInWithPassword(phone: e164, password: forms[i])
+            .timeout(const Duration(seconds: 25));
+      } on AuthException catch (e) {
+        final refused =
+            e.statusCode == '400' ||
+            e.message.toLowerCase().contains('invalid login credentials');
+        if (!refused || i == forms.length - 1) rethrow;
+      }
+    }
+  }
+
   /// تسجيل الدخول بالهوية الرسمية الوحيدة للتطبيق: رقم الهاتف بصيغة E.164.
   Future<AuthResponse> _signInWithPhoneOrEmail(
     String phone,
@@ -726,9 +751,7 @@ class AuthController extends StateNotifier<AuthState> {
       // Pause new sync work immediately, but overlap the password handshake
       // with draining the old account. Rebinding still waits for both.
       final results = await Future.wait<AuthResponse?>([
-        _auth
-            .signInWithPassword(phone: e164, password: password)
-            .timeout(const Duration(seconds: 25)),
+        _signInWithPasswordForms(e164, password),
         drain.then<AuthResponse?>((_) => null),
       ]);
       final response = results.first!;
@@ -909,10 +932,12 @@ class AuthController extends StateNotifier<AuthState> {
 
     try {
       final normalizedPhone = AuthValidators.normalizeE164(phone);
-      final res = await Supabase.instance.client.functions.invoke(
-        'send-whatsapp-otp',
-        body: {'phone': normalizedPhone, 'appName': 'Muthbat'},
-      );
+      final res = await Supabase.instance.client.functions
+          .invoke(
+            'send-whatsapp-otp',
+            body: {'phone': normalizedPhone, 'appName': 'Muthbat'},
+          )
+          .timeout(const Duration(seconds: 25));
 
       final data = res.data is Map ? res.data as Map<String, dynamic> : null;
       if (data == null ||
@@ -965,7 +990,8 @@ class AuthController extends StateNotifier<AuthState> {
       return false;
     }
 
-    // نحتفظ بالرمز في الذاكرة فقط. استهلاكه يتم مع كلمة السر الجديدة في طلب
+    // الخادم يتحقق من الرمز هنا دون استهلاكه، فيُكتشف الرمز الخاطئ قبل
+    // كتابة كلمة المرور الجديدة. الاستهلاك يتم مع كلمة السر الجديدة في طلب
     // واحد ذري، لذلك لا يمكن الوصول إلى شاشة إعادة التعيين بجلسة وهمية.
     final normalizedCode = AuthValidators.normalizeOtp(enteredCode.trim());
     final codeError = AuthValidators.otpError(normalizedCode);
@@ -973,6 +999,51 @@ class AuthController extends StateNotifier<AuthState> {
       state = state.copyWith(
         status: AuthStatus.otpSent,
         errorMessage: 'رمز التحقق يجب أن يتكون من 6 أرقام.',
+      );
+      return false;
+    }
+    state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
+    try {
+      final res = await Supabase.instance.client.functions
+          .invoke(
+            'verify-whatsapp-otp',
+            body: {
+              'challengeId': challengeId,
+              'code': normalizedCode,
+              'phone': phone,
+              'action': 'check_recovery',
+            },
+          )
+          .timeout(const Duration(seconds: 30));
+      final data = res.data is Map ? res.data as Map : null;
+      if (data == null || data['success'] != true) {
+        throw const AuthException('تعذر التحقق من الرمز الآن.');
+      }
+    } on FunctionException catch (e) {
+      // A server without the check (older deploy) answers 422: keep the old
+      // flow, where the reset itself checks the code.
+      if (e.status != 422) {
+        final mapped = classifyAuthError(
+          e,
+          fallback: 'تعذر التحقق من الرمز الآن. حاول مرة أخرى.',
+        );
+        state = state.copyWith(
+          status: AuthStatus.otpSent,
+          errorMessage: mapped.message,
+          errorCode: mapped.code,
+        );
+        return false;
+      }
+    } catch (e) {
+      debugPrint('[AuthController] verifyRecoveryOtp error: ${e.runtimeType}');
+      final mapped = classifyAuthError(
+        e,
+        fallback: 'تعذر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.',
+      );
+      state = state.copyWith(
+        status: AuthStatus.otpSent,
+        errorMessage: mapped.message,
+        errorCode: mapped.code,
       );
       return false;
     }
@@ -986,6 +1057,7 @@ class AuthController extends StateNotifier<AuthState> {
   /// تعيين كلمة السر الجديدة بعد نجاح تحقق الاسترداد.
   Future<bool> completePasswordReset({required String newPassword}) async {
     state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
+    newPassword = AuthValidators.normalizePasswordDigits(newPassword);
 
     try {
       final passwordError = AuthValidators.passwordError(newPassword);
@@ -1002,16 +1074,18 @@ class AuthController extends StateNotifier<AuthState> {
       if (phone == null || challengeId == null || code == null) {
         throw const AuthException('انتهت صلاحية التحقق. يرجى طلب رمز جديد.');
       }
-      final res = await Supabase.instance.client.functions.invoke(
-        'verify-whatsapp-otp',
-        body: {
-          'challengeId': challengeId,
-          'code': code,
-          'phone': phone,
-          'password': newPassword,
-          'action': 'recovery',
-        },
-      );
+      final res = await Supabase.instance.client.functions
+          .invoke(
+            'verify-whatsapp-otp',
+            body: {
+              'challengeId': challengeId,
+              'code': code,
+              'phone': phone,
+              'password': newPassword,
+              'action': 'recovery',
+            },
+          )
+          .timeout(const Duration(seconds: 25));
       final data = res.data is Map ? res.data as Map<String, dynamic> : null;
       if (data == null || data['success'] != true) {
         throw AuthException(
@@ -1067,10 +1141,12 @@ class AuthController extends StateNotifier<AuthState> {
 
     try {
       final normalizedPhone = AuthValidators.normalizeE164(phone);
-      final res = await Supabase.instance.client.functions.invoke(
-        'send-whatsapp-otp',
-        body: {'phone': normalizedPhone, 'appName': 'Muthbat'},
-      );
+      final res = await Supabase.instance.client.functions
+          .invoke(
+            'send-whatsapp-otp',
+            body: {'phone': normalizedPhone, 'appName': 'Muthbat'},
+          )
+          .timeout(const Duration(seconds: 25));
 
       final data = res.data is Map ? res.data as Map<String, dynamic> : null;
       if (data != null &&
@@ -1201,6 +1277,17 @@ class AuthController extends StateNotifier<AuthState> {
   /// Permanently deletes the signed-in account. Nothing local is touched
   /// unless the server confirmed the deletion.
   Future<AccountDeletionResult> deleteAccount(String password) async {
+    // A password saved with Arabic digits is tried as typed after the 0-9
+    // form is refused.
+    final forms = AuthValidators.passwordCandidates(password);
+    var result = await _deleteAccountWith(forms.first);
+    if (result == AccountDeletionResult.wrongPassword && forms.length > 1) {
+      result = await _deleteAccountWith(forms.last);
+    }
+    return result;
+  }
+
+  Future<AccountDeletionResult> _deleteAccountWith(String password) async {
     final userId = _auth.currentUser?.id;
     final session = _auth.currentSession;
     if (userId == null || session == null) {
@@ -1941,8 +2028,7 @@ class AuthController extends StateNotifier<AuthState> {
           msg.contains('too many') ||
           msg.contains('rate limit')) {
         return (
-          message:
-              'لحماية حسابك، يرجى الانتظار دقيقة واحدة قبل المحاولة مجدداً.',
+          message: 'لحماية حسابك، يرجى الانتظار بضع دقائق قبل المحاولة مجدداً.',
           code: AuthErrorCode.rateLimited,
         );
       }
@@ -1981,6 +2067,13 @@ class AuthController extends StateNotifier<AuthState> {
           code: AuthErrorCode.invalidOtp,
         );
       }
+      if (message.contains('sessions_not_revoked')) {
+        return (
+          message:
+              'تغيّرت كلمة المرور، لكن تعذر إخراج الأجهزة الأخرى. سجّل الدخول بكلمة المرور الجديدة، ثم غيّرها من الإعدادات لإخراج كل الأجهزة.',
+          code: AuthErrorCode.generic,
+        );
+      }
       if (message.contains('recovery_unavailable')) {
         return (
           message:
@@ -2008,9 +2101,17 @@ class AuthController extends StateNotifier<AuthState> {
         );
       }
       if (e.status == 429 || message.contains('rate_limited')) {
+        // The server says how long the block lasts: up to an hour, or until
+        // the end of the day for the daily cap.
+        final error = details is Map ? details['error'] : null;
+        final seconds = error is Map ? error['retryAfterSeconds'] : null;
+        final wait = seconds is num && seconds > 0
+            ? arabicWait(Duration(seconds: seconds.ceil()))
+            : null;
         return (
-          message:
-              'محاولات كثيرة خلال وقت قصير. انتظر دقيقة واحدة ثم حاول مرة أخرى.',
+          message: wait == null
+              ? 'محاولات كثيرة خلال وقت قصير. انتظر قليلاً ثم حاول مرة أخرى.'
+              : 'محاولات كثيرة خلال وقت قصير. حاول مرة أخرى بعد $wait.',
           code: AuthErrorCode.rateLimited,
         );
       }

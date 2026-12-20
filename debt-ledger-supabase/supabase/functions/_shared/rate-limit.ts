@@ -21,6 +21,16 @@ async function stableKey(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/**
+ * Windows start on multiples of their length since the epoch (see
+ * private.service_consume_rate_limit), so a blocked caller waits only until
+ * the current window ends, not a whole window.
+ */
+export function secondsUntilWindowEnds(windowSeconds: number, nowMs = Date.now()): number {
+  const elapsed = Math.floor(nowMs / 1000) % windowSeconds;
+  return Math.max(1, windowSeconds - elapsed);
+}
+
 export async function enforceRateLimits(rules: RateLimitRule[]): Promise<void> {
   const admin = serviceClient();
   for (const rule of rules) {
@@ -33,7 +43,7 @@ export async function enforceRateLimits(rules: RateLimitRule[]): Promise<void> {
     if (error) {
       const message = error.message?.toLowerCase() ?? "";
       if (error.code === "42901" || message.includes("rate limit exceeded")) {
-        throw new RateLimitExceededError(rule.windowSeconds);
+        throw new RateLimitExceededError(secondsUntilWindowEnds(rule.windowSeconds));
       }
       throw error;
     }

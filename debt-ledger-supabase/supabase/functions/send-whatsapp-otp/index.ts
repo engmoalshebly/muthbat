@@ -20,8 +20,11 @@ import {
 
 interface SendOtpRequest {
   phone: string;
+  /** Ignored: older apps still send it. */
   appName?: string;
 }
+
+const OTP_APP_NAME = "مُثبَت";
 
 /** Creates an OTP server-side and delivers it via Meta Cloud API (primary) and/or OpenWA. */
 Deno.serve(async (request: Request) => {
@@ -91,6 +94,19 @@ Deno.serve(async (request: Request) => {
           maxHits: 5,
           windowSeconds: 3600,
         },
+        // Hourly limits alone still allow 120 messages a day to one number.
+        {
+          scope: "auth-otp-request-phone-day",
+          subjectKey: phone,
+          maxHits: 10,
+          windowSeconds: 86400,
+        },
+        {
+          scope: "auth-otp-request-ip-day",
+          subjectKey: requestAddress(request),
+          maxHits: 30,
+          windowSeconds: 86400,
+        },
       ]);
     } catch (error) {
       if (error instanceof RateLimitExceededError) {
@@ -105,12 +121,14 @@ Deno.serve(async (request: Request) => {
       { p_phone: phone },
     );
     if (challengeError || !challenge) {
-      const limited =
-        challengeError?.message.toLowerCase().includes("60 seconds") ?? false;
+      // The database refuses a new code within 60 seconds of the last one.
+      if (challengeError?.message.toLowerCase().includes("60 seconds")) {
+        return rateLimitResponse(request, 60);
+      }
       return errorResponse(
         request,
-        limited ? 429 : 400,
-        limited ? "rate_limited" : "otp_request_failed",
+        400,
+        "otp_request_failed",
         "Unable to create a verification code.",
       );
     }
@@ -120,9 +138,10 @@ Deno.serve(async (request: Request) => {
         p_challenge_id: challenge.challenge_id,
       });
     };
-    const appName = typeof input.appName === "string" && input.appName.trim()
-      ? input.appName.trim().slice(0, 80)
-      : "Muthbat";
+    // The name in the message is fixed on the server. Taking it from the
+    // request let anyone send their own text, under this number, to any
+    // phone ("Your bank: 123456 ...").
+    const appName = OTP_APP_NAME;
 
     const result = await deliverOtpWithFailover({
       providers,
