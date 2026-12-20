@@ -68,7 +68,7 @@ Deno.test("only a consumed OTP upgrades a bypassed account and preserves app met
     const metadata = updates[0]?.app_metadata as Record<string, unknown>;
     if (Number(updates.length) !== 1 || metadata.phone_verification_bypassed !== false || metadata.preserved !== "value" || updates[0].phone_confirm !== true) throw new Error("OTP upgrade lost account metadata or ownership state");
     // The reset signs out every other session of the account.
-    if (revoked.length !== 1 || (revoked[0] as Record<string, unknown>).p_user_id !== userId) throw new Error("A password reset left other sessions signed in");
+    if (Number(revoked.length) !== 1 || (revoked[0] as Record<string, unknown>).p_user_id !== userId) throw new Error("A password reset left other sessions signed in");
     if (released.length !== 0) throw new Error("A successful reset handed its code back");
 
     // A signup whose account cannot be created hands the consumed code back.
@@ -78,7 +78,7 @@ Deno.test("only a consumed OTP upgrades a bypassed account and preserves app met
       body: JSON.stringify({ challengeId: "d1940000-0000-4000-8000-000000000003", code: "123456", phone: "+967777123457", password: "new-test-password", displayName: "Test", action: "signup" }),
     }));
     if (failedSignup.status !== 500) throw new Error(`Expected a server error, got ${failedSignup.status}`);
-    if (released.length !== 1 || (released[0] as Record<string, unknown>).p_challenge_id !== "d1940000-0000-4000-8000-000000000003") {
+    if (Number(released.length) !== 1 || (released[0] as Record<string, unknown>).p_challenge_id !== "d1940000-0000-4000-8000-000000000003") {
       throw new Error("The code was not handed back after the account could not be created");
     }
   } finally {
