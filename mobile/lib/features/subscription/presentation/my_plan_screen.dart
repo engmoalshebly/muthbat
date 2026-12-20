@@ -4,10 +4,12 @@ import 'package:intl/intl.dart';
 import '../../../app/router/app_routes.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_decorations.dart';
+import '../../../app/theme/app_scale.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/services/cloud_error_text.dart';
-import '../../support/presentation/account_services_screen.dart';
+import '../../../shared/widgets/home_components.dart';
 import '../../../shared/widgets/top_notice.dart';
+import '../../support/presentation/account_services_screen.dart';
 import '../data/subscription_repository.dart';
 import 'payment_sheets.dart';
 
@@ -75,33 +77,51 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
     ),
     body: RefreshIndicator(
       onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
+      child: _loading
+          ? ListView(
+              children: const [
+                SizedBox(height: 160),
+                Center(child: CircularProgressIndicator()),
+              ],
             )
-          else if (_error != null)
-            Column(
+          : _error != null
+          ? ListView(
+              padding: const EdgeInsets.all(AppSpace.xxl),
               children: [
-                const SizedBox(height: 24),
-                Text(_error!, textAlign: TextAlign.center),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () {
-                    setState(() => _loading = true);
-                    _load();
-                  },
-                  child: const Text('إعادة المحاولة'),
+                const SizedBox(height: 80),
+                const Icon(
+                  Icons.cloud_off_rounded,
+                  size: 44,
+                  color: AppColors.textMuted,
+                ),
+                const SizedBox(height: AppSpace.md),
+                Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: AppTypography.bodyMedium(),
+                ),
+                const SizedBox(height: AppSpace.lg),
+                Center(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      setState(() => _loading = true);
+                      _load();
+                    },
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('إعادة المحاولة'),
+                  ),
                 ),
               ],
             )
-          else
-            ..._content(_status!),
-        ],
-      ),
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpace.lg,
+                AppSpace.xs,
+                AppSpace.lg,
+                AppSpace.section,
+              ),
+              children: _content(_status!),
+            ),
     ),
   );
 
@@ -112,7 +132,9 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
     if (!mounted) return;
     TopNotice.of(context).showSnackBar(
       SnackBar(
-        content: Text('تم التفعيل. أُضيف ${result.days ?? ''} يومًا إلى اشتراكك.'),
+        content: Text(
+          'تم التفعيل. أُضيف ${result.days ?? ''} يومًا إلى اشتراكك.',
+        ),
         backgroundColor: AppColors.success,
       ),
     );
@@ -151,161 +173,411 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
   }
 
   List<Widget> _content(SubscriptionStatus s) => [
-    _PlanHeader(status: s),
-    const SizedBox(height: 12),
+    _PlanHero(status: s),
     if (!s.isFounder) ...[
+      const SizedBox(height: AppSpace.lg),
       Row(
         children: [
           Expanded(
-            child: FilledButton.icon(
-              onPressed: _methods.isEmpty ? null : () => _pay(s),
-              icon: const Icon(Icons.account_balance_wallet_outlined),
-              label: const Text('ادفع عبر محفظة'),
+            child: _ActionTile(
+              icon: Icons.confirmation_number_outlined,
+              title: 'تفعيل بكود',
+              subtitle: 'من أحد وكلاء مُثبَت',
+              onTap: _redeem,
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: AppSpace.md),
           Expanded(
-            child: OutlinedButton.icon(
-              onPressed: _redeem,
-              icon: const Icon(Icons.confirmation_number_outlined),
-              label: const Text('لدي كود تفعيل'),
+            child: _ActionTile(
+              icon: Icons.account_balance_wallet_outlined,
+              title: 'الدفع بمحفظة',
+              subtitle: _methods.isEmpty ? 'يتوفر قريبًا' : 'تحويل ثم تأكيد',
+              onTap: _methods.isEmpty ? null : () => _pay(s),
             ),
           ),
         ],
       ),
-      if (_methods.isEmpty) ...[
-        const SizedBox(height: 6),
-        Text(
-          'الدفع عبر المحافظ سيتوفر قريبًا. يمكنك الآن التفعيل بكود من أحد الوكلاء.',
-          style: AppTypography.caption(color: AppColors.textSecondary),
+    ],
+    if (_payments.isNotEmpty) ...[
+      const SizedBox(height: AppSpace.xxl),
+      const HomeSectionTitle('طلبات الدفع', inset: false),
+      const SizedBox(height: AppSpace.md),
+      for (final p in _payments) ...[
+        _PaymentTile(
+          request: p,
+          plans: s.plans,
+          onCancel: p.isPending ? () => _cancel(p) : null,
         ),
+        const SizedBox(height: AppSpace.sm),
       ],
-      const SizedBox(height: 12),
     ],
-    for (final p in _payments) ...[
-      _PaymentTile(request: p, plans: s.plans, onCancel: p.isPending ? () => _cancel(p) : null),
-      const SizedBox(height: 8),
-    ],
-    const SizedBox(height: 6),
     for (final usage in s.usage) ...[
-      _UsageCard(usage: usage, limits: s.limits, showStoreName: s.usage.length > 1),
-      const SizedBox(height: 10),
+      const SizedBox(height: AppSpace.xxl),
+      HomeSectionTitle(
+        s.usage.length > 1 ? 'الاستخدام — ${usage.businessName}' : 'الاستخدام',
+        inset: false,
+      ),
+      const SizedBox(height: AppSpace.md),
+      _UsageCard(usage: usage, limits: s.limits),
     ],
-    const SizedBox(height: 12),
-    Text(
+    const SizedBox(height: AppSpace.xxl),
+    HomeSectionTitle(
       s.enforced ? 'الخطط المتاحة' : 'الخطط القادمة',
-      style: AppTypography.titleMedium(color: AppColors.textPrimary),
+      inset: false,
     ),
-    const SizedBox(height: 4),
-    Text(
-      'تسجيل الديون والدفعات وعرض حساباتك وتصديرها متاح في كل الخطط دائمًا، والعملاء لا يدفعون شيئًا.',
-      style: AppTypography.bodySmall(color: AppColors.textSecondary),
-    ),
-    const SizedBox(height: 10),
+    const SizedBox(height: AppSpace.md),
     for (final plan in s.plans) ...[
       _PlanOptionCard(plan: plan, current: plan.code == s.planCode),
-      const SizedBox(height: 8),
+      const SizedBox(height: AppSpace.md),
     ],
-    const SizedBox(height: 8),
-    OutlinedButton.icon(
-      onPressed: () => AccountServicesScreen.open(context, kind: 'support'),
-      icon: const Icon(Icons.support_agent_rounded),
-      label: const Text('استفسار عن الخطط'),
+    const SizedBox(height: AppSpace.xs),
+    const _PromiseCard(),
+    const SizedBox(height: AppSpace.lg),
+    Center(
+      child: TextButton.icon(
+        onPressed: () => AccountServicesScreen.open(context, kind: 'support'),
+        icon: const Icon(Icons.support_agent_rounded, size: 20),
+        label: const Text('لديك سؤال عن الخطط؟ تواصل معنا'),
+      ),
     ),
   ];
 }
 
-class _PlanHeader extends StatelessWidget {
-  const _PlanHeader({required this.status});
+/// The green card on top: plan name, its state and how long it has left.
+class _PlanHero extends StatelessWidget {
+  const _PlanHero({required this.status});
   final SubscriptionStatus status;
 
   @override
   Widget build(BuildContext context) {
-    final date = DateFormat('yyyy/MM/dd', 'ar');
+    final date = DateFormat('d MMMM yyyy', 'ar');
+    final end = status.inGrace ? status.graceEndsAt : status.periodEnd;
+    final hoursLeft = end?.difference(DateTime.now()).inHours;
+    final daysLeft = hoursLeft == null
+        ? null
+        : hoursLeft <= 0
+        ? 0
+        : (hoursLeft / 24).ceil();
+
+    final (String badge, IconData badgeIcon) = status.isFounder
+        ? ('مؤسس', Icons.auto_awesome_rounded)
+        : status.inGrace
+        ? ('فترة سماح', Icons.schedule_rounded)
+        : status.planCode == 'free'
+        ? ('مجانية', Icons.check_circle_outline_rounded)
+        : ('نشطة', Icons.check_circle_rounded);
+
     final String note;
     if (status.isFounder) {
-      note = 'شكرًا لأنك من أوائل مستخدمي مُثبَت. كل الميزات متاحة لك بلا حدود.';
-    } else if (status.inGrace && status.graceEndsAt != null) {
-      note = 'انتهى اشتراكك، وتبقى ميزاته متاحة حتى ${date.format(status.graceEndsAt!)}.';
-    } else if (status.periodEnd != null) {
-      note = 'يتجدد أو ينتهي في ${date.format(status.periodEnd!)}.';
+      note =
+          'شكرًا لأنك من أوائل مستخدمي مُثبَت. كل الميزات متاحة لك بلا حدود.';
+    } else if (status.inGrace && end != null) {
+      note = 'انتهى اشتراكك، وتبقى ميزاته متاحة حتى ${date.format(end)}.';
+    } else if (end != null) {
+      note = 'ينتهي في ${date.format(end)}';
     } else {
-      note = status.planCode == 'free' ? 'الخطة المجانية بلا تاريخ انتهاء.' : 'بلا تاريخ انتهاء.';
+      note = 'بلا تاريخ انتهاء.';
     }
+
     return Container(
-      padding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.primary,
-        borderRadius: AppDecorations.roundedMedium,
+        borderRadius: AppDecorations.roundedLarge,
+        boxShadow: AppDecorations.elevatedShadow,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          Text(
-            'خطتك الحالية',
-            style: AppTypography.caption(color: AppColors.white70),
+          // The same soft rings as the home balance cards.
+          PositionedDirectional(end: -60, top: -70, child: _ring(190, .07)),
+          PositionedDirectional(
+            start: -50,
+            bottom: -100,
+            child: _ring(170, .05),
           ),
-          const SizedBox(height: 4),
-          Text(
-            status.planNameAr,
-            style: AppTypography.titleLarge(color: AppColors.white),
-          ),
-          const SizedBox(height: 6),
-          Text(note, style: AppTypography.bodySmall(color: AppColors.white)),
-          if (!status.enforced) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.white24,
-                borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
-              ),
-              child: Text(
-                'لا توجد حدود مفعّلة حاليًا على أي حساب.',
-                style: AppTypography.caption(color: AppColors.white),
-              ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpace.xl),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: AppColors.white.withValues(alpha: .14),
+                        borderRadius: BorderRadius.circular(
+                          AppDecorations.radiusControl,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.workspace_premium_rounded,
+                        color: AppColors.accentGoldLight,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                    Expanded(
+                      child: Text(
+                        'خطتك الحالية',
+                        style: AppTypography.bodyMedium(
+                          color: AppColors.white70,
+                        ),
+                      ),
+                    ),
+                    _Pill(
+                      icon: badgeIcon,
+                      label: badge,
+                      background: AppColors.white.withValues(alpha: .16),
+                      foreground: AppColors.white,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpace.lg),
+                Text(
+                  status.planNameAr,
+                  style: AppTypography.displayMedium(color: AppColors.white),
+                ),
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  note,
+                  style: AppTypography.bodyMedium(color: AppColors.white),
+                ),
+                if (daysLeft != null && !status.isFounder) ...[
+                  const SizedBox(height: AppSpace.lg),
+                  Text(
+                    daysLeft == 0 ? 'ينتهي اليوم' : 'متبقٍ $daysLeft يومًا',
+                    style: AppTypography.caption(color: AppColors.white70),
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: AppDecorations.roundedPill,
+                    child: LinearProgressIndicator(
+                      // Paid periods run from a month to a year: measure
+                      // against a year so a fresh month reads as short.
+                      value: (daysLeft / 365).clamp(0.02, 1.0),
+                      minHeight: 6,
+                      color: AppColors.accentGoldLight,
+                      backgroundColor: AppColors.white.withValues(alpha: .18),
+                    ),
+                  ),
+                ],
+                if (!status.enforced) ...[
+                  const SizedBox(height: AppSpace.lg),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpace.md,
+                      vertical: AppSpace.sm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryDark.withValues(alpha: .55),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.lock_open_rounded,
+                          size: 16,
+                          color: AppColors.white70,
+                        ),
+                        const SizedBox(width: AppSpace.sm),
+                        Expanded(
+                          child: Text(
+                            'كل الميزات مفتوحة حاليًا، ولا توجد حدود مفعّلة.',
+                            style: AppTypography.caption(
+                              color: AppColors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _ring(double size, double alpha) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(
+        color: AppColors.white.withValues(alpha: alpha),
+        width: 26,
+      ),
+    ),
+  );
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.label,
+    required this.background,
+    required this.foreground,
+    this.icon,
+  });
+  final String label;
+  final IconData? icon;
+  final Color background, foreground;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: AppDecorations.roundedPill,
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 14, color: foreground),
+          const SizedBox(width: 4),
+        ],
+        Text(label, style: AppTypography.caption(color: foreground)),
+      ],
+    ),
+  );
+}
+
+/// One of the two ways to subscribe, as a card with an icon.
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title, subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: enabled ? AppColors.white : AppColors.surfaceContainerSoft,
+        borderRadius: AppDecorations.roundedMedium,
+        border: Border.all(
+          color: enabled ? AppColors.borderLight : AppColors.borderSubtle,
+        ),
+        boxShadow: enabled ? AppDecorations.cardShadow : null,
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: RoundedRectangleBorder(
+            borderRadius: AppDecorations.roundedMedium,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpace.md),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: enabled
+                        ? AppColors.primaryContainer
+                        : AppColors.surfaceContainerStrong,
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 22,
+                    color: enabled ? AppColors.primary : AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(width: AppSpace.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.titleSmall(
+                          color: enabled
+                              ? AppColors.textPrimary
+                              : AppColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
 class _UsageCard extends StatelessWidget {
-  const _UsageCard({
-    required this.usage,
-    required this.limits,
-    required this.showStoreName,
-  });
+  const _UsageCard({required this.usage, required this.limits});
   final BusinessUsage usage;
   final PlanLimits limits;
-  final bool showStoreName;
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(14),
+    padding: const EdgeInsets.fromLTRB(
+      AppSpace.lg,
+      AppSpace.lg,
+      AppSpace.lg,
+      AppSpace.xs,
+    ),
     decoration: BoxDecoration(
       color: AppColors.white,
       borderRadius: AppDecorations.roundedMedium,
       border: Border.all(color: AppColors.borderLight),
+      boxShadow: AppDecorations.cardShadow,
     ),
     child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          showStoreName ? 'الاستخدام — ${usage.businessName}' : 'الاستخدام',
-          style: AppTypography.titleSmall(color: AppColors.textPrimary),
-        ),
-        const SizedBox(height: 10),
-        UsageMeter(label: 'العملاء', used: usage.customers, limit: limits.customers),
         UsageMeter(
+          icon: Icons.people_alt_outlined,
+          label: 'العملاء',
+          used: usage.customers,
+          limit: limits.customers,
+        ),
+        UsageMeter(
+          icon: Icons.description_outlined,
           label: 'كشوف الحساب هذا الشهر',
           used: usage.statementsThisMonth,
           limit: limits.statementsPerMonth,
         ),
-        UsageMeter(label: 'العملات', used: usage.currencies, limit: limits.currencies),
         UsageMeter(
+          icon: Icons.currency_exchange_rounded,
+          label: 'العملات',
+          used: usage.currencies,
+          limit: limits.currencies,
+        ),
+        UsageMeter(
+          icon: Icons.cloud_outlined,
           label: 'المرفقات (ميغابايت)',
           used: usage.storageMb.ceil(),
           limit: limits.storageMb,
@@ -322,14 +594,18 @@ class UsageMeter extends StatelessWidget {
     required this.label,
     required this.used,
     required this.limit,
+    this.icon,
   });
   final String label;
   final int used;
   final int? limit;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
-    final ratio = limit == null || limit == 0 ? null : (used / limit!).clamp(0.0, 1.0);
+    final ratio = limit == null || limit == 0
+        ? null
+        : (used / limit!).clamp(0.0, 1.0);
     final color = ratio == null
         ? AppColors.primary
         : ratio >= 1
@@ -338,36 +614,60 @@ class UsageMeter extends StatelessWidget {
         ? AppColors.warning
         : AppColors.primary;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
+      padding: const EdgeInsets.only(bottom: AppSpace.lg),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: AppTypography.bodySmall(color: AppColors.textSecondary),
-                ),
+          if (icon != null) ...[
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: AppColors.backgroundLight,
+                borderRadius: BorderRadius.circular(AppDecorations.radiusSmall),
               ),
-              Text(
-                limit == null ? '$used • بلا حد' : '$used من $limit',
-                style: AppTypography.bodySmall(color: AppColors.textPrimary),
-              ),
-            ],
-          ),
-          if (ratio != null) ...[
-            const SizedBox(height: 4),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppDecorations.radiusLine),
-              child: LinearProgressIndicator(
-                value: ratio,
-                minHeight: 5,
-                color: color,
-                backgroundColor: AppColors.surfaceContainerStrong,
-              ),
+              child: Icon(icon, size: 18, color: AppColors.textSecondary),
             ),
+            const SizedBox(width: AppSpace.md),
           ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: AppTypography.bodyMedium(
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      limit == null ? '$used • بلا حد' : '$used من $limit',
+                      style: AppTypography.bodySmall(
+                        color: ratio == null ? AppColors.textMuted : color,
+                      ).copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                if (ratio != null) ...[
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: AppDecorations.roundedPill,
+                    child: LinearProgressIndicator(
+                      // A sliver of colour so a small use still shows.
+                      value: ratio == 0 ? 0 : ratio.clamp(0.02, 1.0),
+                      minHeight: 6,
+                      color: color,
+                      backgroundColor: AppColors.surfaceContainerSoft,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -379,57 +679,157 @@ class _PlanOptionCard extends StatelessWidget {
   final PlanOption plan;
   final bool current;
 
-  String _count(int? n, String unit) => n == null ? '$unit بلا حد' : '$n $unit';
+  static String _usd(double v) =>
+      v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
 
-  String _usd(double v) => v == v.roundToDouble() ? '${v.toInt()}\$' : '${v.toStringAsFixed(2)}\$';
+  IconData get _icon => switch (plan.code) {
+    'free' => Icons.eco_outlined,
+    'merchant' => Icons.storefront_outlined,
+    'pro' => Icons.rocket_launch_outlined,
+    'wholesale' => Icons.warehouse_outlined,
+    _ => Icons.workspace_premium_outlined,
+  };
 
   @override
   Widget build(BuildContext context) {
     final l = plan.limits;
     final features = <String>[
-      _count(l.customers, 'عميل'),
+      l.customers == null ? 'عملاء بلا حد' : '${l.customers} عميل',
       l.statementsPerMonth == null
-          ? 'كشوف حساب بلا حد'
+          ? 'كشوف بلا حد'
           : '${l.statementsPerMonth} كشوف شهريًا',
       l.currencies == null ? 'كل العملات' : '${l.currencies} عملات',
       if ((l.businesses ?? 1) > 1) 'حتى ${l.businesses} متاجر',
       if (l.automation) 'تذكير تلقائي',
       if (l.advancedAccounting) 'المحاسبة المتقدمة',
-      if (!l.statementWatermark) 'كشوف بدون علامة مائية',
+      if (!l.statementWatermark) 'بدون علامة مائية',
     ];
+    final yearSaving = plan.usdMonth != null && plan.usdYear != null
+        ? (100 - plan.usdYear! / (plan.usdMonth! * 12) * 100).round()
+        : 0;
+
     return Container(
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: current ? AppColors.primaryContainer : AppColors.white,
+        color: AppColors.white,
         borderRadius: AppDecorations.roundedMedium,
         border: Border.all(
           color: current ? AppColors.primary : AppColors.borderLight,
+          width: current ? 1.6 : 1,
         ),
+        boxShadow: current ? AppDecorations.cardShadow : null,
       ),
+      padding: const EdgeInsets.all(AppSpace.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  current ? '${plan.nameAr} • خطتك' : plan.nameAr,
-                  style: AppTypography.titleSmall(color: AppColors.textPrimary),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: current
+                      ? AppColors.primary
+                      : AppColors.primaryContainer,
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
+                ),
+                child: Icon(
+                  _icon,
+                  size: 21,
+                  color: current ? AppColors.white : AppColors.primary,
                 ),
               ),
-              Text(
-                plan.isFree
-                    ? 'مجانًا'
-                    : '${_usd(plan.usdMonth!)} شهريًا'
-                          '${plan.usdYear == null ? '' : ' • ${_usd(plan.usdYear!)} سنويًا'}',
-                style: AppTypography.bodySmall(color: AppColors.primary),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            plan.nameAr,
+                            style: AppTypography.titleMedium(),
+                          ),
+                        ),
+                        if (current) ...[
+                          const SizedBox(width: AppSpace.sm),
+                          const _Pill(
+                            label: 'خطتك',
+                            background: AppColors.primaryContainer,
+                            foreground: AppColors.primary,
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (plan.isFree)
+                      Text(
+                        'للبداية وللمحلات الصغيرة',
+                        style: AppTypography.caption(
+                          color: AppColors.textMuted,
+                        ),
+                      )
+                    else if (plan.usdYear != null)
+                      Text(
+                        '${_usd(plan.usdYear!)}\$ سنويًا'
+                        '${yearSaving > 0 ? ' • وفّر $yearSaving٪' : ''}',
+                        style: AppTypography.caption(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '${plan.usdMonth == null ? '0' : _usd(plan.usdMonth!)}\$',
+                    style: AppTypography.titleLarge(color: AppColors.primary),
+                  ),
+                  Text(
+                    plan.isFree ? 'دائمًا' : 'شهريًا',
+                    style: AppTypography.caption(color: AppColors.textMuted),
+                  ),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            features.join(' • '),
-            style: AppTypography.caption(color: AppColors.textSecondary),
+          const SizedBox(height: AppSpace.md),
+          const Divider(height: 1, color: AppColors.borderSubtle),
+          const SizedBox(height: AppSpace.md),
+          LayoutBuilder(
+            builder: (context, box) => Wrap(
+              runSpacing: AppSpace.sm,
+              children: [
+                for (final f in features)
+                  SizedBox(
+                    width: box.maxWidth / 2,
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          size: 16,
+                          color: AppColors.success,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            f,
+                            style: AppTypography.caption(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),
@@ -437,8 +837,50 @@ class _PlanOptionCard extends StatelessWidget {
   }
 }
 
+/// What every plan keeps, said once under the plans.
+class _PromiseCard extends StatelessWidget {
+  const _PromiseCard();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(AppSpace.lg),
+    decoration: BoxDecoration(
+      color: AppColors.primaryContainer,
+      borderRadius: AppDecorations.roundedMedium,
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.verified_user_outlined, color: AppColors.primary),
+        const SizedBox(width: AppSpace.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'متاح في كل الخطط دائمًا',
+                style: AppTypography.titleSmall(color: AppColors.textPrimary),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'تسجيل الديون والدفعات، وعرض حساباتك وتصديرها، لا يتوقف أبدًا. '
+                'وعملاؤك لا يدفعون شيئًا.',
+                style: AppTypography.bodySmall(color: AppColors.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _PaymentTile extends StatelessWidget {
-  const _PaymentTile({required this.request, required this.plans, this.onCancel});
+  const _PaymentTile({
+    required this.request,
+    required this.plans,
+    this.onCancel,
+  });
   final PaymentRequest request;
   final List<PlanOption> plans;
   final VoidCallback? onCancel;
@@ -446,59 +888,107 @@ class _PaymentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = DateFormat('yyyy/MM/dd', 'ar');
-    final planName = plans
+    final planName =
+        plans
             .where((p) => p.code == request.planCode)
             .map((p) => p.nameAr)
             .firstOrNull ??
         request.planCode;
-    final color = switch (request.status) {
-      'approved' => AppColors.success,
-      'rejected' => AppColors.error,
-      'pending' => AppColors.warning,
-      _ => AppColors.textMuted,
+    final (Color fg, Color bg, IconData icon) = switch (request.status) {
+      'approved' => (
+        AppColors.success,
+        AppColors.successLight,
+        Icons.check_circle_rounded,
+      ),
+      'rejected' => (
+        AppColors.error,
+        AppColors.errorLight,
+        Icons.cancel_rounded,
+      ),
+      'pending' => (
+        AppColors.warning,
+        AppColors.warningLight,
+        Icons.hourglass_top_rounded,
+      ),
+      _ => (
+        AppColors.textMuted,
+        AppColors.surfaceContainerSoft,
+        Icons.remove_circle_outline,
+      ),
     };
+    final amount = request.amount.toStringAsFixed(
+      request.amount == request.amount.roundToDouble() ? 0 : 2,
+    );
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(AppSpace.md),
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: AppDecorations.roundedMedium,
         border: Border.all(color: AppColors.borderLight),
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'دفعة $planName • ${periodLabel(request.billingPeriod)}',
-                  style: AppTypography.titleSmall(color: AppColors.textPrimary),
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+            ),
+            child: Icon(icon, size: 20, color: fg),
+          ),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '$planName • ${periodLabel(request.billingPeriod)}',
+                        style: AppTypography.titleSmall(
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    _Pill(
+                      label: request.statusLabel,
+                      background: bg,
+                      foreground: fg,
+                    ),
+                  ],
                 ),
-              ),
-              Text(request.statusLabel, style: AppTypography.caption(color: color)),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  '$amount ${request.currencyCode} • عملية ${request.transferReference}'
+                  ' • ${date.format(request.createdAt)}',
+                  style: AppTypography.caption(color: AppColors.textMuted),
+                ),
+                if (request.grantedUntil != null)
+                  Text(
+                    'مفعّل حتى ${date.format(request.grantedUntil!)}',
+                    style: AppTypography.caption(color: AppColors.success),
+                  ),
+                if ((request.reviewNote ?? '').isNotEmpty)
+                  Text(
+                    'ملاحظة الفريق: ${request.reviewNote}',
+                    style: AppTypography.caption(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                if (onCancel != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(
+                      onPressed: onCancel,
+                      child: const Text('إلغاء الطلب'),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            '${request.amount.toStringAsFixed(request.amount == request.amount.roundToDouble() ? 0 : 2)} '
-            '${request.currencyCode} • عملية ${request.transferReference} • ${date.format(request.createdAt)}',
-            style: AppTypography.caption(color: AppColors.textSecondary),
-          ),
-          if (request.grantedUntil != null)
-            Text(
-              'مفعّل حتى ${date.format(request.grantedUntil!)}',
-              style: AppTypography.caption(color: AppColors.success),
-            ),
-          if ((request.reviewNote ?? '').isNotEmpty)
-            Text(
-              'ملاحظة الفريق: ${request.reviewNote}',
-              style: AppTypography.caption(color: AppColors.textSecondary),
-            ),
-          if (onCancel != null)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton(onPressed: onCancel, child: const Text('إلغاء الطلب')),
-            ),
         ],
       ),
     );
