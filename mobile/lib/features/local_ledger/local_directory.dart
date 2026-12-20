@@ -7,6 +7,7 @@ import 'local_palette.dart';
 import 'local_category_filter.dart';
 import '../../app/theme/app_icons.dart';
 import '../../app/theme/app_typography.dart';
+import '../../core/finance/currency_info.dart';
 import '../../core/finance/money.dart';
 import '../../shared/widgets/customer_balance_row.dart';
 import '../../shared/widgets/home_components.dart';
@@ -51,15 +52,6 @@ class _LocalDirectoryState extends State<LocalDirectory> {
     search.dispose();
     super.dispose();
   }
-
-  /// Positive when the customer owes in any currency, negative when they
-  /// only hold credit, zero when every currency is settled.
-  static int customerState(Map<String, int> balances) =>
-      balances.values.any((v) => v > 0)
-      ? 1
-      : balances.values.any((v) => v < 0)
-      ? -1
-      : 0;
 
   Widget badge(String text, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -133,11 +125,47 @@ class _LocalDirectoryState extends State<LocalDirectory> {
         (b) => b.value != 0,
       ),
     );
-    final balance = customerState(accountBalances);
     final accountEntries = entries
         .where((e) => e['customer_id'] == widget.customerId)
         .toList();
-    final statusColor = AppColors.customerStatusColor(balance);
+    // The notebook's own currency first, then any other the customer used.
+    final accountCurrencies = <String>{
+      if (detail) notebookCurrency,
+      for (final e in accountEntries) LocalLedgerStore.entryCurrency(d, e),
+    }.toList();
+    double major(int minor) => Money.fromMinorUnits(minor).toDouble();
+    BalanceHeroPage balancePage(String code) {
+      final minor = accountBalances[code] ?? 0;
+      // As in the reports: reversed entries and their reversals are left
+      // out, so both figures are what is still in effect.
+      var debts = 0;
+      var settled = 0;
+      for (final e in accountEntries) {
+        if (LocalLedgerStore.entryCurrency(d, e) != code) continue;
+        if (e['type'] == 'reversal' || reversed.contains(e['id'])) continue;
+        if (e['direction'] == 'debit') {
+          debts += e['minor'] as int;
+        } else {
+          settled += e['minor'] as int;
+        }
+      }
+      return BalanceHeroPage(
+        currencyCode: code,
+        label: minor > 0
+            ? 'المستحق لك على العميل'
+            : minor < 0
+            ? 'رصيد لصالح العميل'
+            : accountEntries.isEmpty
+            ? 'لا توجد عمليات'
+            : 'الحساب مسدد بالكامل',
+        amount: major(minor.abs()),
+        stats: [
+          ('الديون', formatMoneyAmount(major(debts), code)),
+          ('السداد والخصم', formatMoneyAmount(major(settled), code)),
+        ],
+      );
+    }
+
     final labels = detail
         ? ['الكل', 'ديون', 'دفعات', 'تسويات']
         : ['الكل', 'عليهم رصيد', 'مسددون', 'لهم رصيد'];
@@ -150,124 +178,55 @@ class _LocalDirectoryState extends State<LocalDirectory> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (detail)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusColor,
-                      borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusMedium,
+                if (detail) ...[
+                  BalanceHeroCarousel(
+                    title: 'رصيد العميل',
+                    icon: Icons.account_balance_wallet_outlined,
+                    inset: false,
+                    pages: [
+                      for (final code in accountCurrencies) balancePage(code),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Icon(
+                        AppIcons.receipt,
+                        size: 16,
+                        color: AppColors.textSecondary,
                       ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(7),
-                              decoration: BoxDecoration(
-                                color: AppColors.white.withValues(alpha: .15),
-                                borderRadius: BorderRadius.circular(
-                                  AppDecorations.radiusControl,
-                                ),
-                              ),
-                              child: Icon(
-                                balance == 0 ? AppIcons.check : AppIcons.wallet,
-                                size: 17,
-                                color: AppColors.white,
-                              ),
-                            ),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Text(
-                                balance > 0
-                                    ? 'العميل مديون • المتبقي عليه'
-                                    : balance < 0
-                                    ? 'للعميل رصيد مقدم'
-                                    : accountEntries.isEmpty
-                                    ? 'لا توجد عمليات'
-                                    : 'الحساب مسدد',
-                                style: const TextStyle(
-                                  fontSize: AppTypeSize.label,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.white,
-                                ),
-                              ),
-                            ),
-                            TextButton.icon(
-                              onPressed: widget.busy ? null : widget.onPdf,
-                              style: TextButton.styleFrom(
-                                foregroundColor: AppColors.white,
-                                backgroundColor: AppColors.white.withValues(
-                                  alpha: .15,
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 6,
-                                ),
-                                minimumSize: const Size(0, 36),
-                              ),
-                              icon: const Icon(
-                                AppIcons.receipt,
-                                size: 16,
-                                color: AppColors.white,
-                              ),
-                              label: const Text(
-                                'عرض التقرير',
-                                style: TextStyle(
-                                  fontSize: AppTypeSize.caption,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        if (accountBalances.isEmpty)
-                          Text(
-                            LocalLedgerStore.display(0, notebookCurrency),
-                            style: const TextStyle(
-                              fontSize: AppTypeSize.amount,
-                              height: 1.2,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.white,
-                            ),
-                          )
-                        else
-                          for (final b in accountBalances.entries)
-                            Text(
-                              [
-                                // Name the side when the currencies disagree.
-                                if (accountBalances.values.any((v) => v > 0) &&
-                                    accountBalances.values.any((v) => v < 0))
-                                  b.value > 0 ? 'عليه' : 'له',
-                                LocalLedgerStore.display(b.value.abs(), b.key),
-                              ].join(' '),
-                              style: TextStyle(
-                                fontSize: b.key == accountBalances.keys.first
-                                    ? AppTypeSize.amount
-                                    : AppTypeSize.section,
-                                height: 1.25,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.white,
-                              ),
-                            ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${accountEntries.length} عملية مسجلة',
-                          style: const TextStyle(
-                            fontSize: AppTypeSize.caption,
-                            color: AppColors.textWhiteSecondary,
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          accountEntries.isEmpty
+                              ? 'لا توجد عمليات بعد'
+                              : '${accountEntries.length} عملية مسجلة',
+                          style: AppTypography.caption(
+                            color: AppColors.textSecondary,
                           ),
                         ),
-                      ],
-                    ),
-                  )
-                else ...[
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: widget.busy ? null : widget.onPdf,
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          visualDensity: VisualDensity.compact,
+                          side: const BorderSide(color: AppColors.borderLight),
+                          backgroundColor: AppColors.white,
+                          textStyle: AppTypography.caption().copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.picture_as_pdf_outlined,
+                          size: 17,
+                        ),
+                        label: const Text('كشف الحساب PDF'),
+                      ),
+                    ],
+                  ),
+                ] else ...[
                   HomeSectionTitle(
                     'سجل العملاء',
                     inset: false,
