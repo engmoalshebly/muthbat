@@ -1,6 +1,7 @@
 import { optionsResponse } from "../_shared/cors.ts";
 import { requireUser } from "../_shared/auth.ts";
 import { errorResponse, json, readJson, requirePost } from "../_shared/http.ts";
+import { isPlanLimitError, planLimitResponse } from "../_shared/plan-limit.ts";
 import { serviceClient } from "../_shared/supabase.ts";
 import { prepareNotebook } from "./prepare.ts";
 
@@ -48,6 +49,7 @@ Deno.serve(async (request) => {
         ? "يوجد أكثر من عميل برقم الهاتف نفسه. راجع الأرقام قبل النقل."
         : "راجع بيانات العملاء وأرقام هواتفهم قبل النقل.");
     }
+    if (isPlanLimitError(error)) return planLimitResponse(request, error);
     // Never log snapshots, contact ciphertext, or database error details (PII).
     const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
     if (["22023", "22P02", "23505"].includes(code)) {

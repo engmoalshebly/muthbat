@@ -35,6 +35,7 @@ import '../../../../shared/widgets/legal_consent_gate.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../auth/presentation/widgets/personal_profile_sheet.dart';
 import '../../../support/presentation/account_services_screen.dart';
+import '../../../subscription/presentation/my_plan_screen.dart';
 import '../../../shop_requests/data/shop_request_repository.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import '../../data/models/business_customer_model.dart';
@@ -1783,6 +1784,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           _profileSettingsGroup(
             title: 'إدارة المتجر',
             children: [
+              if (manages)
+                _profileSettingsTile(
+                  icon: Icons.workspace_premium_outlined,
+                  title: 'خطتي',
+                  subtitle: 'خطة الاشتراك واستخدام المتجر',
+                  onTap: () => MyPlanScreen.open(context),
+                ),
               if (manages)
                 _profileSettingsTile(
                   icon: Icons.store_mall_directory_outlined,
