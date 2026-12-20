@@ -25,6 +25,10 @@ String cloudErrorText(
   for (final item in known.entries) {
     if (message.contains(item.key)) return item.value;
   }
+  if (message.contains('plan_limit_reached') ||
+      (error is PostgrestException && error.code == 'PLN01')) {
+    return 'وصلت إلى حد خطتك الحالية. يمكنك الترقية من «خطتي» لإضافة المزيد.';
+  }
   if (message.contains('Authentication required') ||
       message.contains('JWT') ||
       message.contains('42501') ||

@@ -89,6 +89,7 @@ SyncErrorClassification classifySyncError(Object error) {
       '55000', // state
       '23505', // unique_violation
       '23514', // check_violation (e.g. disabling a currency that has entries)
+      'PLN01', // plan_limit_reached — waiting will not raise the limit
       '400', '401', '403', '404', '409', '422',
     };
     if (permanentCodes.contains(code)) {

@@ -3,6 +3,7 @@ import { requireUser } from "../_shared/auth.ts";
 import { encryptPhone, phoneHash } from "../_shared/crypto.ts";
 import { normalizeCustomerPhone } from "../_shared/customer-phone.ts";
 import { errorResponse, json, readJson, requirePost } from "../_shared/http.ts";
+import { isPlanLimitError, planLimitResponse } from "../_shared/plan-limit.ts";
 import { serviceClient } from "../_shared/supabase.ts";
 
 type DirectoryRequest = { requestId?: string; localCustomerId?: string; businessId: string; phone?: string; localDisplayName: string; localNote?: string; creditLimit?: number; defaultDueDays?: number; requestLink?: boolean };
@@ -80,6 +81,7 @@ Deno.serve(async (request) => {
     const message = error instanceof Error ? error.message : "unknown_error";
     if (message === "unauthorized") return errorResponse(request, 401, "unauthorized", "Authentication is required.");
     if (message === "invalid_json") return errorResponse(request, 400, "invalid_json", "Request body must be valid JSON.");
+    if (isPlanLimitError(error)) return planLimitResponse(request, error);
     const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
     if (["22023", "22P02", "23505"].includes(code)) return errorResponse(request, 422, "invalid_request", "راجع بيانات العميل أو تعارض رقم الهاتف.");
     if (code === "42501") return errorResponse(request, 403, "forbidden", "لا تملك صلاحية إضافة العميل.");

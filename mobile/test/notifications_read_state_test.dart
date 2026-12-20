@@ -75,6 +75,18 @@ void main() {
       }
     }
 
+    // Database writes run on real time, which is slower on CI runners than
+    // locally: keep pumping until the screen shows [finder] [count] times.
+    Future<void> settleUntil(Finder finder, int count) async {
+      for (var i = 0; i < 60; i++) {
+        if (finder.evaluate().length == count) return;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
     await settle();
     expect(find.text('غير المقروءة (2)'), findsOneWidget);
     expect(find.byKey(const ValueKey('unread-dot')), findsNWidgets(2));
@@ -85,6 +97,7 @@ void main() {
     expect(find.text('نص تنبيه أول'), findsNWidgets(2));
     await tester.tapAt(const Offset(10, 10));
     await settle();
+    await settleUntil(find.byKey(const ValueKey('unread-dot')), 1);
 
     expect(find.text('غير المقروءة (1)'), findsOneWidget);
     expect(find.byKey(const ValueKey('unread-dot')), findsOneWidget);
@@ -95,6 +108,7 @@ void main() {
 
     await tester.tap(find.byTooltip('تحديد الكل كمقروء'));
     await settle();
+    await settleUntil(find.byKey(const ValueKey('unread-dot')), 0);
     expect(find.byKey(const ValueKey('unread-dot')), findsNothing);
     expect(find.text('غير المقروءة'), findsOneWidget);
 
