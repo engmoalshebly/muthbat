@@ -159,6 +159,7 @@ class _LocalDirectoryState extends State<LocalDirectory> {
             ? 'لا توجد عمليات'
             : 'الحساب مسدد بالكامل',
         amount: major(minor.abs()),
+        surface: AppColors.balanceSurface(minor),
         stats: [
           ('الديون', formatMoneyAmount(major(debts), code)),
           ('السداد والخصم', formatMoneyAmount(major(settled), code)),

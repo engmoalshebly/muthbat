@@ -145,6 +145,21 @@ class AppColors {
       ? customerCredit
       : settled;
   static const Color debt = error;
+
+  /// Balance card behind a customer who owes: a deep, muted wine that reads
+  /// as "owed" without the alarm of the bright error red.
+  static const Color balanceOwedSurface = Color(0xFF8A2E3B);
+
+  /// Balance card behind a customer who holds credit (paid in advance).
+  static const Color balanceCreditSurface = Color(0xFF1F5A7A);
+
+  /// The card colour for a customer balance: wine when they owe, blue when
+  /// they hold credit, the usual green when settled.
+  static Color balanceSurface(num balance) => balance > 0
+      ? balanceOwedSurface
+      : balance < 0
+      ? balanceCreditSurface
+      : summarySurface;
   static const Color payment = success;
   static const Color discount = warning;
 
