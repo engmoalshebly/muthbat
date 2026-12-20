@@ -198,7 +198,9 @@ class PaymentRequest {
     status: m['status'] as String,
     createdAt: DateTime.parse(m['created_at'] as String).toLocal(),
     reviewNote: m['review_note'] as String?,
-    grantedUntil: DateTime.tryParse(m['granted_until'] as String? ?? '')?.toLocal(),
+    grantedUntil: DateTime.tryParse(
+      m['granted_until'] as String? ?? '',
+    )?.toLocal(),
   );
 
   final String id, planCode, billingPeriod, methodCode, currencyCode;
@@ -226,7 +228,9 @@ class RedeemResult {
   factory RedeemResult.fromMap(Map<String, dynamic> m) => m['ok'] == true
       ? RedeemResult(
           planCode: m['plan_code'] as String?,
-          periodEnd: DateTime.tryParse(m['current_period_end'] as String? ?? '')?.toLocal(),
+          periodEnd: DateTime.tryParse(
+            m['current_period_end'] as String? ?? '',
+          )?.toLocal(),
           days: (m['days'] as num?)?.toInt(),
         )
       : RedeemResult(error: m['error'] as String? ?? 'invalid_code');
@@ -239,11 +243,68 @@ class RedeemResult {
 
   String get errorText => switch (error) {
     'already_redeemed' => 'هذا الكود مستخدم من قبل. تواصل مع البائع.',
-    'already_redeemed_by_you' => 'استخدمت هذا الكود من قبل، وأُضيفت مدته إلى اشتراكك.',
+    'already_redeemed_by_you' =>
+      'استخدمت هذا الكود من قبل، وأُضيفت مدته إلى اشتراكك.',
     'code_expired' => 'انتهت صلاحية هذا الكود. تواصل مع البائع.',
-    'founder_active' => 'خطتك الحالية تشمل كل الميزات، فلا حاجة لاستخدام الكود الآن. احتفظ به لوقت لاحق.',
+    'founder_active' =>
+      'خطتك الحالية تشمل كل الميزات، فلا حاجة لاستخدام الكود الآن. احتفظ به لوقت لاحق.',
     _ => 'الكود غير صحيح. تأكد من كتابته كما هو على البطاقة.',
   };
+}
+
+/// Display names of the public plans, for messages that only carry a code.
+String planDisplayName(String? code) => switch (code) {
+  'free' => 'المجانية',
+  'merchant' => 'تاجر',
+  'pro' => 'محترف',
+  'wholesale' => 'جملة وفروع',
+  'founder' => 'المؤسسون',
+  _ => code ?? '',
+};
+
+/// What a store's plan includes, as `public.business_plan()` returns it.
+/// Any member of the store can read it, not only the owner.
+class PlanAccess {
+  const PlanAccess({
+    required this.planCode,
+    required this.planNameAr,
+    required this.enforced,
+    required this.features,
+    required this.requiredPlans,
+  });
+
+  /// Everything open: used until the plan is known, and offline.
+  static const open = PlanAccess(
+    planCode: '',
+    planNameAr: '',
+    enforced: false,
+    features: {},
+    requiredPlans: {},
+  );
+
+  factory PlanAccess.fromMap(Map<String, dynamic> m) => PlanAccess(
+    planCode: m['plan_code'] as String? ?? '',
+    planNameAr: m['plan_name_ar'] as String? ?? '',
+    enforced: m['enforced'] == true,
+    features: {
+      for (final e in (m['features'] as Map? ?? const {}).entries)
+        if (e.value is bool) e.key as String: e.value as bool,
+    },
+    requiredPlans: {
+      for (final e in (m['required_plans'] as Map? ?? const {}).entries)
+        if (e.value is String) e.key as String: e.value as String,
+    },
+  );
+
+  final String planCode, planNameAr;
+  final bool enforced;
+  final Map<String, bool> features;
+  final Map<String, String> requiredPlans;
+
+  /// A missing feature counts as allowed, like on the server.
+  bool allows(String feature) => features[feature] ?? true;
+
+  String? requiredPlanFor(String feature) => requiredPlans[feature];
 }
 
 String periodLabel(String period) => switch (period) {
@@ -263,6 +324,14 @@ class SubscriptionRepository {
         .rpc('my_subscription')
         .timeout(const Duration(seconds: 15));
     return SubscriptionStatus.fromMap(Map<String, dynamic>.from(data as Map));
+  }
+
+  /// [serverBusinessId] is the store's id on the server.
+  Future<PlanAccess> businessPlan(String serverBusinessId) async {
+    final data = await _client
+        .rpc('business_plan', params: {'p_business_id': serverBusinessId})
+        .timeout(const Duration(seconds: 15));
+    return PlanAccess.fromMap(Map<String, dynamic>.from(data as Map));
   }
 
   Future<RedeemResult> redeemCode(String code) async {
@@ -313,7 +382,8 @@ class SubscriptionRepository {
             'p_currency_code': currencyCode,
             'p_transfer_reference': transferReference.trim(),
             'p_client_request_id': clientRequestId,
-            if (note != null && note.trim().isNotEmpty) 'p_payer_note': note.trim(),
+            if (note != null && note.trim().isNotEmpty)
+              'p_payer_note': note.trim(),
           },
         )
         .timeout(const Duration(seconds: 15));

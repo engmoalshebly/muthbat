@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -10,6 +12,8 @@ import 'package:muthbat/core/database/app_database.dart';
 import 'package:muthbat/core/services/cloud_error_text.dart';
 import 'package:muthbat/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:muthbat/features/merchant/presentation/controllers/merchant_controller.dart';
+import 'package:muthbat/features/subscription/data/subscription_repository.dart';
+import 'package:muthbat/features/subscription/presentation/plan_gate.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 
 /// شاشة إعدادات التذكير التلقائي (`business_automation_settings` + `automation_rules`).
@@ -35,6 +39,7 @@ class _AutomationSettingsScreenState
   TimeOfDay _sendUntil = const TimeOfDay(hour: 20, minute: 0);
   String _timezone = 'Asia/Aden';
   List<Map<String, dynamic>> _rules = const [];
+  PlanAccess _access = PlanAccess.open;
 
   bool get _canWrite {
     final role = ref.read(authControllerProvider).businessRole;
@@ -90,6 +95,11 @@ class _AutomationSettingsScreenState
         });
         return;
       }
+      unawaited(
+        PlanGate.load(bizId).then((access) {
+          if (mounted) setState(() => _access = access);
+        }),
+      );
       final serverBizId = AppDatabase.instance.accountId != null
           ? (await AppDatabase.instance.getServerId(bizId) ?? bizId)
           : bizId;
@@ -470,6 +480,18 @@ class _AutomationSettingsScreenState
               padding: const EdgeInsets.all(16),
               children: [
                 if (_saving) const LinearProgressIndicator(minHeight: 2),
+                if (!_access.allows(PlanFeature.automation.key)) ...[
+                  PlanLockedBanner(
+                    feature: PlanFeature.automation,
+                    access: _access,
+                    canUpgrade:
+                        ref.read(authControllerProvider).businessRole ==
+                        'owner',
+                    message:
+                        'لا تُرسل التذكيرات لعملائك في الخطة الحالية. تنبيهات الاعتراضات لك تعمل كالمعتاد.',
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(

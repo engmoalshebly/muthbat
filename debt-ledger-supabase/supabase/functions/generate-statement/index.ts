@@ -9,6 +9,7 @@ import {
   type CustomerInfo,
   type StatementHeader,
   type StatementItem,
+  type StatementWatermark,
 } from "./statement_pdf.ts";
 
 type GenerateStatementRequest = {
@@ -170,6 +171,19 @@ Deno.serve(async (request) => {
       if (custProfile?.display_name) customer = { name: custProfile.display_name };
     }
 
+    // The store owner's plan decides the watermark. A failed lookup keeps the
+    // usual mark rather than failing the statement.
+    let watermark: StatementWatermark = "brand";
+    if (header.business_id) {
+      const { data: plan } = await admin.rpc("service_business_plan", {
+        p_business_id: header.business_id,
+      });
+      const info = plan as { enforced?: boolean; features?: { statement_watermark?: boolean } } | null;
+      if (info?.enforced) {
+        watermark = info.features?.statement_watermark ? "free" : "none";
+      }
+    }
+
     // Step 5: Render PDF Document
     const pdfBytes = await buildStatementPdf(
       header as StatementHeader,
@@ -178,6 +192,7 @@ Deno.serve(async (request) => {
       customer,
       businessLogo,
       platformLogoBytes,
+      watermark,
     );
 
     const hash = await sha256Hex(pdfBytes.buffer as ArrayBuffer);

@@ -35,7 +35,9 @@ import '../../../../shared/widgets/legal_consent_gate.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../auth/presentation/widgets/personal_profile_sheet.dart';
 import '../../../support/presentation/account_services_screen.dart';
+import '../../../subscription/data/subscription_repository.dart';
 import '../../../subscription/presentation/my_plan_screen.dart';
+import '../../../subscription/presentation/plan_gate.dart';
 import '../../../shop_requests/data/shop_request_repository.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import '../../data/models/business_customer_model.dart';
@@ -70,6 +72,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   int _analyticsDays = 30;
   String? _analyticsCurrency;
   int _openShopRequestsCount = 0;
+  PlanAccess _planAccess = PlanAccess.open;
 
   @override
   void initState() {
@@ -102,6 +105,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
         _refreshReports();
       }
       _refreshShopRequestsCount();
+      _refreshPlanAccess();
       if (SupabaseConfig.cloudReady) {
         final auth = ref.read(authControllerProvider);
         if (auth.status == AuthStatus.authenticated && auth.userId != null) {
@@ -175,7 +179,21 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     if (_currentTab == index) return;
     setState(() => _currentTab = index);
     if (index == 2) _refreshReports();
+    if (index == 3) _refreshPlanAccess();
   }
+
+  /// What the store's plan includes, for the locks in the settings tab.
+  Future<void> _refreshPlanAccess({bool refresh = false}) async {
+    if (!SupabaseConfig.cloudReady) return;
+    final businessId = ref.read(merchantControllerProvider).businessId;
+    final access = await PlanGate.load(businessId, refresh: refresh);
+    if (mounted) setState(() => _planAccess = access);
+  }
+
+  /// A lock pill for a feature the plan leaves out, or null.
+  Widget? _planLock(PlanFeature feature) => _planAccess.allows(feature.key)
+      ? null
+      : PlanLockBadge(planCode: _planAccess.requiredPlanFor(feature.key));
 
   void _startBannerAutoScroll() {
     _bannerTimer = Timer.periodic(const Duration(seconds: 4), (_) {
@@ -1789,7 +1807,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   icon: Icons.workspace_premium_outlined,
                   title: 'خطتي',
                   subtitle: 'خطة الاشتراك واستخدام المتجر',
-                  onTap: () => MyPlanScreen.open(context),
+                  onTap: () => MyPlanScreen.open(
+                    context,
+                  ).then((_) => _refreshPlanAccess(refresh: true)),
                 ),
               if (manages)
                 _profileSettingsTile(
@@ -1822,6 +1842,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 icon: Icons.schedule_send_outlined,
                 title: 'التذكير التلقائي والمواعيد',
                 subtitle: 'تذكيرات الاستحقاق والتأخير ومهلة الاعتراضات',
+                // Opens even when locked: the screen explains the lock, and
+                // dispute alerts there work on every plan.
+                badge: _planLock(PlanFeature.automation),
                 onTap: () =>
                     Navigator.pushNamed(context, AppRoutes.automationSettings),
               ),
@@ -1830,9 +1853,16 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   icon: Icons.account_balance_outlined,
                   title: 'المحاسبة المتقدمة وميزان المراجعة',
                   subtitle: 'دليل الحسابات، القيود اليومية، وإقفال الفترات',
-                  onTap: () => Navigator.pushNamed(
+                  badge: _planLock(PlanFeature.advancedAccounting),
+                  onTap: () => openGated(
                     context,
-                    AppRoutes.advancedAccounting,
+                    businessId: ref.read(merchantControllerProvider).businessId,
+                    feature: PlanFeature.advancedAccounting,
+                    canUpgrade: _role == 'owner',
+                    onOpen: () => Navigator.pushNamed(
+                      context,
+                      AppRoutes.advancedAccounting,
+                    ),
                   ),
                 ),
               _profileSettingsTile(
@@ -1981,6 +2011,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     required VoidCallback onTap,
     bool destructive = false,
     Widget? leading,
+    Widget? badge,
   }) => AccountOption(
     icon: icon,
     title: title,
@@ -1988,5 +2019,6 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     onTap: onTap,
     destructive: destructive,
     leading: leading,
+    badge: badge,
   );
 }
