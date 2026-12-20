@@ -66,7 +66,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('المحاسبة المتقدمة متاح من خطة محترف'), findsOneWidget);
+    expect(find.text('المحاسبة المتقدمة متاحة من خطة محترف'), findsOneWidget);
     expect(find.text('الترقية إلى محترف'), findsOneWidget);
   });
 

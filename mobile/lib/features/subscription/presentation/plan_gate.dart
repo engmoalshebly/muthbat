@@ -13,6 +13,7 @@ enum PlanFeature {
   automation(
     key: 'automation',
     title: 'التذكير التلقائي',
+    available: 'متاح',
     icon: Icons.schedule_send_outlined,
     pitch:
         'يذكّر عملاءك بمواعيد السداد وحده، فتحصّل ديونك في وقتها دون متابعة يدوية.',
@@ -25,6 +26,7 @@ enum PlanFeature {
   advancedAccounting(
     key: 'advanced_accounting',
     title: 'المحاسبة المتقدمة',
+    available: 'متاحة',
     icon: Icons.account_balance_outlined,
     pitch: 'دفتر محاسبي كامل لمتجرك، يجهّز أرقامك للمحاسب ولإقفال كل فترة.',
     benefits: [
@@ -37,6 +39,7 @@ enum PlanFeature {
   const PlanFeature({
     required this.key,
     required this.title,
+    required this.available,
     required this.icon,
     required this.pitch,
     required this.benefits,
@@ -45,6 +48,9 @@ enum PlanFeature {
   /// The key in a plan's limits and in `business_plan().features`.
   final String key;
   final String title, pitch;
+
+  /// «متاح» or «متاحة», agreeing with [title].
+  final String available;
   final IconData icon;
   final List<String> benefits;
 }
@@ -218,8 +224,8 @@ class UpgradePromptSheet extends StatelessWidget {
             const SizedBox(height: AppSpace.lg),
             Text(
               required.isEmpty
-                  ? '${feature.title} غير متاح في خطتك'
-                  : '${feature.title} متاح من خطة $required',
+                  ? '${feature.title} غير ${feature.available} في خطتك'
+                  : '${feature.title} ${feature.available} من خطة $required',
               textAlign: TextAlign.center,
               style: AppTypography.titleLarge(),
             ),
@@ -394,8 +400,8 @@ class PlanLockedBanner extends StatelessWidget {
               children: [
                 Text(
                   required.isEmpty
-                      ? '${feature.title} غير متاح في خطتك'
-                      : '${feature.title} متاح من خطة $required',
+                      ? '${feature.title} غير ${feature.available} في خطتك'
+                      : '${feature.title} ${feature.available} من خطة $required',
                   style: AppTypography.titleSmall(color: AppColors.goldInk),
                 ),
                 const SizedBox(height: 2),
