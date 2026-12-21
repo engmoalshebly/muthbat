@@ -176,6 +176,16 @@ void main() {
     expect(rejectionReason('something new'), 'something new');
   });
 
+  test('plan refusals point to the upgrade', () {
+    expect(isPlanLimitRejection('plan_limit_reached'), isTrue);
+    expect(isPlanLimitRejection(null, code: 'PLN01'), isTrue);
+    expect(isPlanLimitRejection('Not authorized'), isFalse);
+    expect(
+      rejectionReason('plan_feature_unavailable', code: 'PLN01'),
+      contains('«خطتي»'),
+    );
+  });
+
   test('the attempt that starts the lockout says so', () async {
     SharedPreferences.setMockInitialValues({
       'app_lock_lockout_until_v1': DateTime.now()
