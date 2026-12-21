@@ -47,6 +47,31 @@ select public.service_review_subscription_payment('<id>', false, 'لم يصل م
 
 الطلب يُراجَع مرة واحدة فقط. ورقم العملية لا يُقبل مرتين لنفس المحفظة ما دام معلقًا أو مقبولًا.
 
+- عمود `expected_usd` في الطلب هو سعر الخطة بالدولار وقت الإرسال، فقارن المبلغ المحوّل به.
+- بعد المراجعة يصل التاجر إشعار تلقائي بالقبول أو بالرفض مع السبب.
+- إذا كان لدى التاجر الآن خطة أعلى سارية (رقّى بكود مثلًا بعد إرسال الطلب) فالموافقة تفشل بـ `higher_plan_active`؛ ارفض الطلب حينها واذكر السبب.
+
+### عند الترقية والنزول
+
+- الترقية إلى خطة أعلى قبل انتهاء الحالية تحوّل الأيام المتبقية إلى أيام في الخطة الجديدة بنسبة السعر الشهري (90 يومًا من «تاجر» بدولار = 30 يومًا من «محترف» بثلاثة)، وتُضاف إلى مدة الخطة الجديدة. يُسجَّل عدد الأيام المحوّلة في `private.subscription_events.note` (`upgrade_credit_days=`).
+- لا تقبل الخطة الأقل (كودًا أو طلب دفع) ما دامت الخطة الأعلى سارية؛ يرى التاجر رسالة توضح ذلك. المنح اليدوي بـ `service_grant_subscription` غير مقيد بذلك.
+
+### أداة سطر الأوامر
+
+الأوامر السابقة متاحة أيضًا من `scripts/subscription-admin.mjs` (Node 18 أو أحدث) بمفتاح service_role. لا تحفظ المفتاح في ملف داخل المستودع:
+
+```bash
+export SUPABASE_URL=https://<ref>.supabase.co
+export SUPABASE_SERVICE_ROLE_KEY=...   # من لوحة Supabase
+node scripts/subscription-admin.mjs pending-payments
+node scripts/subscription-admin.mjs approve <requestId> تم التحقق
+node scripts/subscription-admin.mjs reject <requestId> لم يصل مبلغ بهذا الرقم
+node scripts/subscription-admin.mjs create-codes merchant 30 50 "صرافة النجم" الدفعة الأولى
+node scripts/subscription-admin.mjs revoke-code MTB-XXXX-XXXX-XXXX
+node scripts/subscription-admin.mjs grant <userId> pro 2027-06-30T00:00:00Z هدية
+node scripts/subscription-admin.mjs set-wallet jaib "مثبت" 777000111 true "اكتب رقم جوالك في الملاحظة"
+```
+
 ## 3. إصدار أكواد للوكلاء
 
 ```sql

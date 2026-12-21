@@ -9,6 +9,7 @@ import '../../../app/theme/app_icons.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/sync/sync_engine.dart';
 import '../../../core/sync/sync_policy.dart';
+import '../../subscription/presentation/my_plan_screen.dart';
 
 /// قائمة صريحة ودائمة للأوامر التي رفضها الخادم.
 /// يمكن تصحيح السبب ثم إعادة المحاولة، أو سحب العملية من هذا الجهاز بتأكيد صريح.
@@ -127,7 +128,9 @@ class _RejectedOperationCard extends StatelessWidget {
     final amount = payload['p_amount'] ?? payload['amount'];
     final currency = payload['p_currency_code'] ?? payload['currencyCode'];
     final code = operation['last_error_code'] as String?;
-    final error = rejectionReason(operation['last_error'] as String?);
+    final rawError = operation['last_error'] as String?;
+    final isPlanLimit = isPlanLimitRejection(rawError, code: code);
+    final error = rejectionReason(rawError, code: code);
     final name = operation['customer_name'] as String?;
     final dependents = operation['dependent_count'] as num? ?? 0;
     return Card(
@@ -170,6 +173,14 @@ class _RejectedOperationCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
+                if (isPlanLimit) ...[
+                  OutlinedButton.icon(
+                    onPressed: () => MyPlanScreen.open(context),
+                    icon: const Icon(Icons.workspace_premium_outlined, size: 18),
+                    label: const Text('ترقية الخطة'),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 if (canDiscardSyncCommand(command))
                   TextButton(
                     onPressed: () => _confirmDiscard(context, requestId),
@@ -263,10 +274,19 @@ class _RejectedOperationCard extends StatelessWidget {
   };
 }
 
+/// Whether the server refused the operation because of the store's plan.
+bool isPlanLimitRejection(String? serverError, {String? code}) =>
+    code == 'PLN01' ||
+    (serverError ?? '').contains('plan_limit_reached') ||
+    (serverError ?? '').contains('plan_feature_unavailable');
+
 /// The server's reason for refusing an operation, in words the merchant can
 /// act on. Unknown reasons are shown as the server sent them.
-String rejectionReason(String? serverError) {
+String rejectionReason(String? serverError, {String? code}) {
   final text = serverError?.trim() ?? '';
+  if (isPlanLimitRejection(text, code: code)) {
+    return 'وصلت إلى حد خطة المتجر الحالية. بعد ترقية الخطة من «خطتي» أعد المحاولة.';
+  }
   if (text.isEmpty) return 'رفض الخادم العملية';
   const known = {
     'Accounting period is closed':
