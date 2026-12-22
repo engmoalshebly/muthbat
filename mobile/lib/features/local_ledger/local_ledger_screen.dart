@@ -637,6 +637,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     icon: Icons.menu_book_rounded,
     badge: d == null
         ? null
+        : LocalLedgerStore.isMultiCurrency(d)
+        ? 'متعدد العملات'
         : CurrencyCatalog.forCode(d['currency'].toString()).name,
     title: d?['name']?.toString() ?? 'دفتر حسابي',
     subtitle: switch (d?['transfer_state']) {
