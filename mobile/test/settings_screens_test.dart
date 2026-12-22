@@ -66,6 +66,8 @@ Widget merchantSettings({String role = 'owner', double textScale = 1}) =>
             const MerchantDashboardState(
               businessId: 'b1',
               businessName: 'بقالة المدينة',
+              businessCity: 'عدن',
+              totalCustomerCount: 24,
               supportedCurrencies: ['YER', 'SAR', 'USD'],
             ),
           ),
@@ -182,6 +184,8 @@ void main() {
     ]);
     expect(shown.last.$2, ['تسجيل الخروج', 'حذف الحساب']);
     expect(find.byTooltip('تعديل بيانات المتجر'), findsOneWidget);
+    expect(find.text('المالك'), findsOneWidget);
+    expect(find.text('24'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

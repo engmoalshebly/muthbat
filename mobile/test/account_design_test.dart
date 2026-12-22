@@ -101,7 +101,10 @@ void main() {
                   ),
                   const AccountIdentity(
                     title: 'متجر المدينة',
-                    role: 'المالك',
+                    heading: 'حساب التاجر',
+                    icon: Icons.storefront_outlined,
+                    badge: 'المالك',
+                    stats: [('العملاء', '12'), ('المدينة', 'عدن')],
                     phone: '+966 50 000 0000',
                   ),
                   AccountOption(

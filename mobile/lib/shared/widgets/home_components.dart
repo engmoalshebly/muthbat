@@ -112,7 +112,7 @@ class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
         padding: EdgeInsets.symmetric(horizontal: edge),
         child: SizedBox(
           height: height,
-          child: _HeroCard(
+          child: HeroCard(
             title: widget.title,
             icon: widget.icon,
             child: Center(
@@ -180,7 +180,7 @@ class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
 
   Widget _pageCard(BalanceHeroPage page, bool stacked) {
     final info = CurrencyCatalog.forCode(page.currencyCode);
-    return _HeroCard(
+    return HeroCard(
       title: widget.title,
       icon: widget.icon,
       badge: info.name,
@@ -203,72 +203,100 @@ class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
               style: AppTypography.financialAmount(color: AppColors.white),
             ),
           ),
-          if (page.stats.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Container(height: 1, color: AppColors.white.withValues(alpha: .14)),
-            const SizedBox(height: 8),
-            if (stacked)
-              for (final (label, value) in page.stats)
-                Text(
-                  '$label: $value',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.caption(color: AppColors.white),
-                )
-            else
-              // Shrinks as a whole on narrow screens rather than cutting
-              // either label.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerStart,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < page.stats.length; i++) ...[
-                      if (i > 0)
-                        Container(
-                          width: 1,
-                          height: 22,
-                          margin: const EdgeInsets.symmetric(horizontal: 12),
-                          color: AppColors.white.withValues(alpha: .14),
-                        ),
-                      Text(
-                        page.stats[i].$1,
-                        style: AppTypography.caption(
-                          color: AppColors.textWhiteSecondary,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        page.stats[i].$2,
-                        maxLines: 1,
-                        style: AppTypography.bodySmall(
-                          color: AppColors.white,
-                        ).copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-          ],
+          HeroStats(page.stats, stacked: stacked),
         ],
       ),
     );
   }
 }
 
-class _HeroCard extends StatelessWidget {
-  const _HeroCard({
+/// Small figures along the bottom of a [HeroCard]: (label, value).
+class HeroStats extends StatelessWidget {
+  const HeroStats(this.stats, {super.key, this.stacked = false});
+
+  final List<(String, String)> stats;
+
+  /// One figure per line, for large text.
+  final bool stacked;
+
+  @override
+  Widget build(BuildContext context) {
+    if (stats.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 10),
+        Container(height: 1, color: AppColors.white.withValues(alpha: .14)),
+        const SizedBox(height: 8),
+        if (stacked)
+          for (final (label, value) in stats)
+            Text(
+              '$label: $value',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.caption(color: AppColors.white),
+            )
+        else
+          // Shrinks as a whole on narrow screens rather than cutting
+          // either label.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Row(
+              children: [
+                for (var i = 0; i < stats.length; i++) ...[
+                  if (i > 0)
+                    Container(
+                      width: 1,
+                      height: 22,
+                      margin: const EdgeInsets.symmetric(horizontal: 12),
+                      color: AppColors.white.withValues(alpha: .14),
+                    ),
+                  Text(
+                    stats[i].$1,
+                    style: AppTypography.caption(
+                      color: AppColors.textWhiteSecondary,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    stats[i].$2,
+                    maxLines: 1,
+                    style: AppTypography.bodySmall(
+                      color: AppColors.white,
+                    ).copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The green card at the top of the homes and the settings pages: an icon
+/// and title, an optional pill at the far edge, and [child] below.
+class HeroCard extends StatelessWidget {
+  const HeroCard({
+    super.key,
     required this.title,
     required this.icon,
     required this.child,
     this.badge,
     this.surface = AppColors.summarySurface,
+    this.fill = true,
   });
 
   final String title;
   final IconData icon;
   final String? badge;
   final Widget child;
+
+  /// Stretch [child] over a height set from outside; false lets the card
+  /// be as tall as its content.
+  final bool fill;
   final Color surface;
 
   @override
@@ -345,7 +373,7 @@ class _HeroCard extends StatelessWidget {
                   ],
                 ],
               ),
-              Expanded(child: child),
+              if (fill) Expanded(child: child) else child,
             ],
           ),
         ),
