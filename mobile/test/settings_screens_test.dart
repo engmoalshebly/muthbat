@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:muthbat/app/theme/app_theme.dart';
 import 'package:muthbat/features/auth/presentation/controllers/auth_controller.dart';
+import 'package:muthbat/features/customer/data/models/customer_summary_model.dart';
 import 'package:muthbat/features/customer/presentation/controllers/customer_controller.dart';
 import 'package:muthbat/features/customer/presentation/screens/customer_home_screen.dart';
 import 'package:muthbat/features/local_ledger/local_ledger_screen.dart';
@@ -93,7 +94,29 @@ Widget customerSettings({double textScale = 1}) => ProviderScope(
       ),
     ),
     customerControllerProvider.overrideWith(
-      (ref) => _Customer(const CustomerHomeState()),
+      (ref) => _Customer(
+        const CustomerHomeState(
+          summaries: [
+            // One store, two currencies.
+            CustomerBusinessSummary(
+              businessCustomerId: 'c1',
+              businessId: 'b1',
+              businessName: 'بقالة المدينة',
+              currencyCode: 'YER',
+              currentBalance: 6000,
+              entryCount: 3,
+            ),
+            CustomerBusinessSummary(
+              businessCustomerId: 'c1',
+              businessId: 'b1',
+              businessName: 'بقالة المدينة',
+              currencyCode: 'SAR',
+              currentBalance: 100,
+              entryCount: 2,
+            ),
+          ],
+        ),
+      ),
     ),
   ],
   child: _app(
@@ -215,6 +238,10 @@ void main() {
     ]);
     expect(shown.last.$2, ['تسجيل الخروج', 'حذف الحساب']);
     expect(find.byTooltip('تعديل الملف الشخصي'), findsOneWidget);
+    expect(
+      tester.widget<AccountIdentity>(find.byType(AccountIdentity)).stats.first,
+      ('المتاجر', '1'),
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
@@ -241,6 +268,25 @@ void main() {
       'المساعدة',
     ]);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a notebook with two currencies says so', (tester) async {
+    useScreen(tester, const Size(390, 1500));
+    final store = await localStore(tester);
+    await tester.runAsync(
+      () => store.record(
+        description: 'قيد بعملة أخرى',
+        customerName: 'سالم',
+        type: 'debt',
+        amount: '10',
+        currency: 'SAR',
+      ),
+    );
+    await tester.pumpWidget(localLedger(store));
+    await settleLocal(tester);
+    await tester.tap(find.byTooltip('الحساب'));
+    await tester.pumpAndSettle();
+    expect(find.text('متعدد العملات'), findsOneWidget);
   });
 
   testWidgets('large text on a narrow phone does not overflow', (tester) async {

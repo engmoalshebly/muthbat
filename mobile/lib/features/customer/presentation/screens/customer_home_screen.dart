@@ -1109,7 +1109,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
   Widget _buildAccountSection(AuthState authState) {
     final name = authState.effectiveCustomerName;
     final city = authState.customerCity?.trim();
-    final shops = ref.watch(customerControllerProvider).summaries.length;
+    // A store has one summary per currency; count it once.
+    final shops = {
+      for (final account in ref.watch(customerControllerProvider).summaries)
+        account.businessId,
+    }.length;
     final phone = authState.phoneNumber ?? '';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
