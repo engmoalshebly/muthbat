@@ -345,7 +345,8 @@ export function countText(n: number, one: string, two: string, few: string): str
   if (n === 1) return one;
   if (n === 2) return two;
   const last = n % 100;
-  return `${n.toLocaleString('en-US')} ${last >= 3 && last <= 10 ? few : one}`;
+  // «واحد» belongs to one alone: «مشترك واحد», but «11 مشترك».
+  return `${n.toLocaleString('en-US')} ${last >= 3 && last <= 10 ? few : one.replace(/ واحدة?$/, '')}`;
 }
 
 /** How long something has been waiting. */

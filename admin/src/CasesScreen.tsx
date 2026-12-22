@@ -3,7 +3,7 @@ import { api, type Case } from './api';
 import { Icon, IconBox } from './Icon';
 import { caseReasonNames, dateText, disputeStatusNames, minutesLeft, sideNames, waitText } from './logic';
 import { StoreView, type OpenStore } from './StoreView';
-import { Empty, Pills, Problem, Refresh, Sheet, Title, useLoad, useNotice, type Fail, type ScreenProps } from './ui';
+import { Actions, Empty, Pills, Problem, Refresh, Sheet, useLoad, useNotice, type Fail, type ScreenProps } from './ui';
 
 export type { OpenStore };
 
@@ -33,9 +33,16 @@ function Cases({ active, fail, openStore, openPerson, changed }: ScreenProps & {
 
   return (
     <>
-      <Title title="البلاغات والتصعيد" note="بلاغات المستخدمين، والاعتراضات التي طلب أحد طرفيها مراجعتها.">
+      <Actions active={active}>
         <Refresh busy={busy} onClick={() => { void load(); void access.load(); }} />
-      </Title>
+      </Actions>
+      <Pills
+        label="حالة البلاغات" value={view} options={[['open', 'مفتوحة'], ['closed', 'منتهية']]}
+        onChange={(v) => {
+          if (v !== view) setData(null);
+          setView(v);
+        }}
+      />
       <p className="card remark">
         <IconBox name="shield" />
         إدارة المنصة تراجع السجل التقني، ولا تصدر حكمًا قانونيًا بشأن الدين، ولا تعدّل أي قيد.
@@ -54,13 +61,6 @@ function Cases({ active, fail, openStore, openPerson, changed }: ScreenProps & {
           </ul>
         </section>
       )}
-      <Pills
-        label="حالة البلاغات" value={view} options={[['open', 'مفتوحة'], ['closed', 'منتهية']]}
-        onChange={(v) => {
-          if (v !== view) setData(null);
-          setView(v);
-        }}
-      />
       <Problem text={error} retry={() => void load()} />
       {!data && !error && <p role="status">جارٍ التحميل…</p>}
       {data?.length === 0 && <Empty icon="flag" title={view === 'open' ? 'لا توجد بلاغات مفتوحة' : 'لا توجد بلاغات منتهية'} />}
@@ -100,7 +100,7 @@ function Cases({ active, fail, openStore, openPerson, changed }: ScreenProps & {
                   <button onClick={() => openStore({ id: c.store_id, name: c.store_name, caseId: c.id, disputeId: c.dispute_id })}>
                     <Icon name="book" /> {c.dispute_id ? 'قراءة الاعتراض' : 'قراءة السجل'}
                   </button>
-                  <button className="soft" onClick={() => setClosing(c)}><Icon name="reply" /> إنهاء</button>
+                  <button className="soft" onClick={() => setClosing(c)}><Icon name="reply" /> إنهاء المراجعة</button>
                 </>
               )}
             </footer>

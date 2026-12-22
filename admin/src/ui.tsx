@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from './api';
 import { Icon, IconBox, type IconName } from './Icon';
 import { digitsOf } from './logic';
@@ -35,6 +36,17 @@ export function useLoad<T>(read: () => Promise<T>, active: boolean, fail: Fail) 
   return { data, setData, error, busy, load };
 }
 
+/** The place in the top bar for the open section's own buttons. */
+export const BarSlot = createContext<HTMLElement | null>(null);
+
+export function Actions({ active, children }: { active: boolean; children: ReactNode }) {
+  const slot = useContext(BarSlot);
+  if (!active) return null;
+  // Without the bar's place the buttons still show, at the top of the page.
+  return slot ? createPortal(children, slot) : <div className="tools end">{children}</div>;
+}
+
+/** The heading of a page opened inside a section: a person or a store. */
 export function Title({ title, note, children }: { title: string; note: string; children?: ReactNode }) {
   return (
     <header className="title">
@@ -49,7 +61,7 @@ export function Title({ title, note, children }: { title: string; note: string; 
 
 export const Refresh = ({ busy, onClick }: { busy: boolean; onClick: () => void }) => (
   <button className="soft" disabled={busy} onClick={onClick}>
-    <Icon name="refresh" /> تحديث
+    <Icon name="refresh" /> <span>تحديث</span>
   </button>
 );
 
@@ -187,7 +199,7 @@ export function Sheet({ icon, title, note, submit, danger, fail, work, onClose, 
         </div>
         <div className="actions">
           <button className={danger ? 'danger' : 'primary'} disabled={busy}>
-            {busy ? 'لحظة…' : submit}
+            {busy ? 'جارٍ التنفيذ…' : submit}
           </button>
           <button type="button" disabled={busy} onClick={() => void close()}>
             إلغاء

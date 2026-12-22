@@ -5,7 +5,7 @@ import {
   amountCheck, currencyNames, dateText, moneyText, numberOf, periodNames, planNames, waitText, type Role,
 } from './logic';
 import {
-  Empty, needReason, Pills, Problem, ReasonField, Refresh, Sheet, Title, useFreshCode, useLoad, useNotice, type Fail, type ScreenProps,
+  Actions, Empty, needReason, Pills, Problem, ReasonField, Refresh, Sheet, useFreshCode, useLoad, useNotice, type Fail, type ScreenProps,
 } from './ui';
 
 type View = 'pending' | 'reviewed' | 'wallets';
@@ -19,7 +19,6 @@ export function PaymentsScreen({ active, fail, role, openPerson, changed }: Scre
   const [notice, notify] = useNotice();
   return (
     <>
-      <Title title="المدفوعات" note="تحويلات الاشتراكات عبر المحافظ. طابق كل تحويل مع كشف المحفظة قبل الموافقة." />
       <Pills
         label="عرض المدفوعات" value={view} onChange={setView}
         options={[['pending', 'بانتظار المراجعة'], ['reviewed', 'تمت مراجعتها'], ['wallets', 'المحافظ']]}
@@ -45,12 +44,17 @@ function Pending({ active, fail, openPerson, changed, notify }: ScreenProps & {
   const rates = useRef<Record<string, string>>({});
   return (
     <>
+      <Actions active={active}><Refresh busy={busy} onClick={() => void load()} /></Actions>
       <Problem text={error} retry={() => void load()} />
       {!data && !error && <p role="status">جارٍ التحميل…</p>}
       {data?.length === 0 && (
-        <Empty icon="card" title="لا توجد تحويلات بانتظار المراجعة">
-          <Refresh busy={busy} onClick={() => void load()} />
-        </Empty>
+        <Empty icon="card" title="لا توجد تحويلات بانتظار المراجعة" note="تظهر هنا تحويلات التجار لتجديد اشتراكاتهم." />
+      )}
+      {!!data?.length && (
+        <p className="card remark">
+          <IconBox name="shield" />
+          <span>طابق المبلغ ورقم العملية مع كشف المحفظة قبل الموافقة.</span>
+        </p>
       )}
       <div className="requests">
         {data?.map((p) => (
@@ -175,7 +179,7 @@ function Reviewed({ active, fail, openPerson }: ScreenProps & { openPerson: (id:
     setMore(page.length === 50);
     return page;
   }, []);
-  const { data, setData, error, load } = useLoad(read, active, fail);
+  const { data, setData, error, busy, load } = useLoad(read, active, fail);
   const [older, setOlder] = useState({ busy: false, error: '' });
   const showOlder = async () => {
     setOlder({ busy: true, error: '' });
@@ -190,6 +194,7 @@ function Reviewed({ active, fail, openPerson }: ScreenProps & { openPerson: (id:
   };
   return (
     <>
+      <Actions active={active}><Refresh busy={busy} onClick={() => void load()} /></Actions>
       <Problem text={error} retry={() => void load()} />
       {!data && !error && <p role="status">جارٍ التحميل…</p>}
       {data?.length === 0 && <Empty icon="card" title="لم يُراجَع أي تحويل بعد" />}
@@ -242,10 +247,11 @@ function Wallets({ active, fail, canEdit, notify, changed }: ScreenProps & {
   notify: (text: string) => void;
   changed: () => void;
 }) {
-  const { data, error, load } = useLoad(api.wallets, active, fail);
+  const { data, error, busy, load } = useLoad(api.wallets, active, fail);
   const [editing, setEditing] = useState<Wallet | null>(null);
   return (
     <>
+      <Actions active={active}><Refresh busy={busy} onClick={() => void load()} /></Actions>
       <Problem text={error} retry={() => void load()} />
       {!data && !error && <p role="status">جارٍ التحميل…</p>}
       <div className="requests">

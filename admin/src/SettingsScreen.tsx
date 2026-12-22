@@ -4,15 +4,16 @@ import { Icon, IconBox } from './Icon';
 import {
   audienceNames, countText, dateText, dayText, endOfDay, inputDay, limitNames, limitText, moneyText, numberOf, periodNames, planNames,
 } from './logic';
-import { needReason, Pills, Problem, ReasonField, Refresh, Sheet, Title, useFreshCode, useLoad, useNotice, type Fail, type ScreenProps } from './ui';
+import {
+  Actions, needReason, Pills, Problem, ReasonField, Refresh, Sheet, useFreshCode, useLoad, useNotice, type Fail, type ScreenProps,
+} from './ui';
 
 export function SettingsScreen({ active, fail }: ScreenProps) {
   const [view, setView] = useState<'plans' | 'broadcast'>('plans');
   const [notice, notify] = useNotice();
   return (
     <>
-      <Title title="الإعدادات" note="الخطط والاشتراك التلقائي، والرسائل العامة. كل حفظ يحتاج رمز المصادقة." />
-      <Pills label="القسم" value={view} options={[['plans', 'الخطط والاشتراك'], ['broadcast', 'رسالة عامة']]} onChange={setView} />
+      <Pills label="القسم" value={view} options={[['plans', 'الخطط والاشتراك'], ['broadcast', 'الرسائل العامة']]} onChange={setView} />
       {view === 'plans' ? <Plans active={active} fail={fail} notify={notify} /> : <Broadcast active={active} fail={fail} notify={notify} />}
       {notice}
     </>
@@ -32,12 +33,16 @@ function Plans({ active, fail, notify }: Tab) {
   };
   return (
     <>
+      <Actions active={active}><Refresh busy={busy} onClick={() => void load()} /></Actions>
       <Problem text={error} retry={() => void load()} />
       {!s && !error && <p role="status">جارٍ التحميل…</p>}
       {s && (
         <>
           <section className="day">
-            <h2>الاشتراك</h2>
+            <div className="tools">
+              <h2>الاشتراك</h2>
+              <button className="soft" onClick={() => setSheet('signup')}><Icon name="settings" /> تعديل الاشتراك</button>
+            </div>
             <ul className="card rows">
               <li>
                 <div>
@@ -65,10 +70,6 @@ function Plans({ active, fail, notify }: Tab) {
                 <button disabled={!s.open_founders} onClick={() => setSheet('founders')}>تحديد النهاية</button>
               </li>
             </ul>
-            <div className="tools start">
-              <button className="soft" onClick={() => setSheet('signup')}><Icon name="settings" /> تعديل الاشتراك</button>
-              <Refresh busy={busy} onClick={() => void load()} />
-            </div>
           </section>
           <section className="day">
             <h2>الخطط</h2>
@@ -159,7 +160,7 @@ function FoundersSheet({ count, fail, onClose }: SheetProps & { count: number })
         await api.endFounders(endOfDay(until), reason);
       }}
     >
-      <p className="said">بعد هذا اليوم ينتقل من لم يشترك إلى الخطة المجانية. لا تصلهم رسالة من هنا، فأرسل «رسالة عامة» قبلها.</p>
+      <p className="said">بعد هذا اليوم ينتقل من لم يشترك إلى الخطة المجانية. لا تصلهم رسالة من هنا، فأرسل رسالة عامة قبلها.</p>
       <label htmlFor="founders-until">تنتهي بنهاية يوم (بعد شهر على الأقل)</label>
       <input id="founders-until" type="date" min={inputDay(31)} max={inputDay(1099)} value={until} onChange={(e) => setUntil(e.target.value)} />
       <label className="check">
@@ -238,10 +239,11 @@ function PlanSheet({ plan, fail, onClose }: SheetProps & { plan: Plan }) {
 }
 
 function Broadcast({ active, fail, notify }: Tab) {
-  const { data: b, error, load } = useLoad(api.broadcasts, active, fail);
+  const { data: b, error, busy, load } = useLoad(api.broadcasts, active, fail);
   const [writing, setWriting] = useState(false);
   return (
     <>
+      <Actions active={active}><Refresh busy={busy} onClick={() => void load()} /></Actions>
       <Problem text={error} retry={() => void load()} />
       {!b && !error && <p role="status">جارٍ التحميل…</p>}
       {b && (
@@ -255,7 +257,7 @@ function Broadcast({ active, fail, notify }: Tab) {
             <button className="primary" disabled={!!b.next_at} onClick={() => setWriting(true)}>كتابة رسالة</button>
           </div>
           <section className="day">
-            <h2>ما أُرسل</h2>
+            <h2>الرسائل السابقة</h2>
             <ul className="card rows">
               {b.sent.length === 0 && <li><span>لم تُرسل أي رسالة بعد</span></li>}
               {b.sent.map((m) => (

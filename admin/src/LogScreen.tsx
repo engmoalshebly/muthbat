@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
-import { Icon, IconBox, type IconName } from './Icon';
+import { IconBox, type IconName } from './Icon';
 import { actionText, byDay, changesOf, roleName, timeText, type LogEntry } from './logic';
+import { Actions, Refresh } from './ui';
 
 const PAGE = 50;
 const icons: Record<string, IconName> = {
@@ -44,15 +45,7 @@ export function LogScreen({ active, fail }: { active: boolean; fail: (error: unk
 
   return (
     <>
-      <header className="title">
-        <div>
-          <h1 tabIndex={-1}>سجل الإجراءات</h1>
-          <p>كل ما نُفّذ من المنصة، الأحدث أولًا. لا يمكن تعديله أو حذفه.</p>
-        </div>
-        <button className="soft" disabled={busy} onClick={() => void load(null)}>
-          <Icon name="refresh" /> تحديث
-        </button>
-      </header>
+      <Actions active={active}><Refresh busy={busy} onClick={() => void load(null)} /></Actions>
       {error && (
         <p className="problem" role="alert">
           {error}

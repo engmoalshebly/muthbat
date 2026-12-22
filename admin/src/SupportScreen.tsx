@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { api, type SupportRequest } from './api';
 import { Icon, IconBox } from './Icon';
 import { dateText, kindNames, waitText } from './logic';
-import { Empty, Pills, Problem, Refresh, Sheet, Title, useLoad, useNotice, type Fail, type ScreenProps } from './ui';
+import { Actions, Empty, Pills, Problem, Refresh, Sheet, useLoad, useNotice, type Fail, type ScreenProps } from './ui';
 
 export function SupportScreen({ active, fail, openPerson, changed }: ScreenProps & {
   openPerson: (id: string) => void;
@@ -16,9 +16,9 @@ export function SupportScreen({ active, fail, openPerson, changed }: ScreenProps
 
   return (
     <>
-      <Title title="الدعم" note="رسائل المستخدمين، الأقدم انتظارًا أولًا.">
+      <Actions active={active}>
         <Refresh busy={busy} onClick={() => void load()} />
-      </Title>
+      </Actions>
       <Pills
         label="حالة الطلبات" value={view}
         options={[['open', 'مفتوحة'], ['closed', 'مغلقة']]}
@@ -30,7 +30,7 @@ export function SupportScreen({ active, fail, openPerson, changed }: ScreenProps
       <Problem text={error} retry={() => void load()} />
       {!data && !error && <p role="status">جارٍ التحميل…</p>}
       {data?.length === 0 && (
-        <Empty icon="support" title={view === 'open' ? 'لا توجد طلبات مفتوحة' : 'لا توجد طلبات مغلقة'} />
+        <Empty icon="support" title={view === 'open' ? 'لا توجد طلبات مفتوحة' : 'لا توجد طلبات مغلقة'} note="تصل الطلبات من صفحة الدعم في التطبيق." />
       )}
       <div className="requests">
         {data?.map((r) => (
@@ -51,7 +51,7 @@ export function SupportScreen({ active, fail, openPerson, changed }: ScreenProps
               </time>
               {view === 'open' && (
                 <button className="soft" onClick={() => setAnswering(r)}>
-                  <Icon name="reply" /> {r.response ? 'متابعة' : 'رد'}
+                  <Icon name="reply" /> {r.response ? 'متابعة الرد' : 'الرد'}
                 </button>
               )}
             </footer>
