@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { buckets, dayName, full, longDayName, short, ticks } from './analytics';
+import { buckets, dayName, full, longDayName, short, ticks, type Bucket } from './analytics';
 
 // Time runs the way the page reads: the oldest day on the right, today on the left.
 
-/** The drawn width, so text in a chart keeps its size on every screen. */
-function useWidth() {
+/** The drawn size, so text in a chart keeps its own on every screen. */
+function useSize() {
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
+  const [size, setSize] = useState([0, 0]);
   useEffect(() => {
-    const watch = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    const watch = new ResizeObserver(([entry]) => setSize([Math.round(entry.contentRect.width), Math.round(entry.contentRect.height)]));
     watch.observe(ref.current!);
     return () => watch.disconnect();
   }, []);
-  return [ref, width] as const;
+  return [ref, ...size] as [typeof ref, number, number];
 }
 
 /** One position at a time, by pointer or by the arrow keys. */
@@ -39,70 +39,75 @@ function usePick(count: number, indexAt: (x: number) => number) {
   return [picked !== null && picked < count ? picked : null, handlers] as const;
 }
 
-/** Follows the picked position and stays inside the chart. */
-const Tip = ({ at, width, children }: { at: number; width: number; children: ReactNode }) => (
-  <div className="tip" role="status" style={at > width / 2 ? { right: width - at + 12 } : { left: at + 12 }}>
+/** Follows the picked position and stays inside the chart. A small chart leaves `at` out and the tip takes its width. */
+const Tip = ({ at, width, children }: { at?: number; width: number; children: ReactNode }) => (
+  <div className="tip" role="status" style={at === undefined ? { width } : at > width / 2 ? { right: width - at + 12 } : { left: at + 12 }}>
     {children}
   </div>
 );
 
 export type Line = { name: string; tone: 'one' | 'two'; daily: number[] };
 
-/** Two counts over the same days, on one axis. */
-export function Trend({ first, lines, label }: { first: string; lines: Line[]; label: string }) {
-  const [box, width] = useWidth();
-  const count = lines[0].daily.length;
-  const height = 268;
-  const pad = { top: 12, right: 44, bottom: 30, left: 12 };
-  const steps = ticks(Math.max(...lines.flatMap((l) => l.daily)));
+/** Days as they are, or weeks when there are ninety of them. */
+const grouped = (daily: number[]) => buckets(daily, daily.length > 31 ? 7 : 1);
+const spanName = (first: string, { from, to }: Bucket) =>
+  from === to ? longDayName(first, from) : `${dayName(first, from)} – ${dayName(first, to)}`;
+
+/** Two counts side by side for each day, on one axis. */
+export function Pairs({ first, lines, label }: { first: string; lines: [Line, Line]; label: string }) {
+  // It grows with its card, which may stand beside a taller one.
+  const [box, width, height] = useSize();
+  const bars = lines.map((l) => grouped(l.daily));
+  const count = bars[0].length;
+  const pad = { top: 12, right: 44, bottom: 30 };
+  // Never a scale under four, so one entry does not fill the chart.
+  const steps = ticks(Math.max(4, ...bars.flat().map((b) => b.n)));
   const top = steps[steps.length - 1];
-  const gap = (width - pad.left - pad.right) / Math.max(1, count - 1);
-  const x = (i: number) => width - pad.right - i * gap;
+  const slot = (width - pad.right) / count;
+  const thick = Math.max(2, Math.min(16, slot * 0.38 - 1));
+  const centre = (i: number) => width - pad.right - (i + 0.5) * slot;
   const y = (n: number) => pad.top + (1 - n / top) * (height - pad.top - pad.bottom);
-  const [picked, handlers] = usePick(count, (at) => Math.round((width - pad.right - at) / gap));
-  const path = (daily: number[]) => daily.map((n, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join('');
+  const [picked, handlers] = usePick(count, (at) => Math.floor((width - pad.right - at) / slot));
   // As many dates as fit, always with the first and the last.
   const dates = Math.min(count - 1, Math.max(1, Math.floor((width - 60) / 110)));
   const shown = [...new Set(Array.from({ length: dates + 1 }, (_, i) => Math.round((i * (count - 1)) / dates)))];
   return (
-    <div className="plot" ref={box}>
+    <div className="plot tall" ref={box}>
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label={label} {...handlers}>
+          <rect className="hit" width={width} height={height} />
+          {picked !== null && <rect className="band" x={centre(picked) - slot / 2} y={pad.top} width={slot} height={y(0) - pad.top} rx="4" />}
           {steps.map((s) => (
             <g key={s}>
-              <line className={s ? 'grid' : 'grid base'} x1={pad.left} x2={width - pad.right} y1={y(s)} y2={y(s)} />
+              <line className={s ? 'grid' : 'grid base'} x1="0" x2={width - pad.right} y1={y(s)} y2={y(s)} />
               <text x={width - pad.right / 2} y={y(s) + 4}>{short(s)}</text>
             </g>
           ))}
           {shown.map((i) => (
-            <text key={i} x={Math.min(width - 32, Math.max(34, x(i)))} y={height - 6}>{dayName(first, i)}</text>
+            <text key={i} x={Math.min(width - 32, Math.max(34, centre(i)))} y={height - 6}>{dayName(first, bars[0][i].to)}</text>
           ))}
-          {lines.map((l) => (
+          {/* The first count stands on the right, where reading starts. */}
+          {lines.map((l, side) => (
             <g key={l.name} className={`series ${l.tone}`}>
-              <path className="area" d={`${path(l.daily)}L${x(count - 1)} ${y(0)}L${x(0)} ${y(0)}Z`} />
-              <path className="stroke" d={path(l.daily)} pathLength="1" />
-              <circle cx={x(count - 1)} cy={y(l.daily[count - 1])} r="4.5" />
+              {bars[side].map((b, i) => {
+                const tall = b.n ? Math.max(3, y(0) - y(b.n)) : 0;
+                const r = Math.min(4, thick / 2, tall);
+                const left = side ? centre(i) - 1 - thick : centre(i) + 1;
+                return tall ? (
+                  <path key={b.from} className="column" d={`M${left} ${y(0)}v${-(tall - r)}q0 ${-r} ${r} ${-r}h${thick - 2 * r}q${r} 0 ${r} ${r}v${tall - r}z`} />
+                ) : null;
+              })}
             </g>
           ))}
-          {picked !== null && (
-            <>
-              <line className="cross" x1={x(picked)} x2={x(picked)} y1={pad.top} y2={y(0)} />
-              {lines.map((l) => (
-                <g key={l.name} className={`series ${l.tone}`}>
-                  <circle cx={x(picked)} cy={y(l.daily[picked])} r="5" />
-                </g>
-              ))}
-            </>
-          )}
         </svg>
       )}
       {picked !== null && (
-        <Tip at={x(picked)} width={width}>
-          <span>{longDayName(first, picked)}</span>
-          {lines.map((l) => (
+        <Tip at={centre(picked)} width={width}>
+          <span>{spanName(first, bars[0][picked])}</span>
+          {lines.map((l, side) => (
             <p key={l.name}>
               <i className={`key ${l.tone}`} />
-              <strong>{full(l.daily[picked])}</strong> {l.name}
+              <strong>{full(bars[side][picked].n)}</strong> {l.name}
             </p>
           ))}
         </Tip>
@@ -111,40 +116,35 @@ export function Trend({ first, lines, label }: { first: string; lines: Line[]; l
   );
 }
 
-/** Small columns under a number: its days, or its weeks when there are ninety. */
-export function Columns({ first, daily, label }: { first: string; daily: number[]; label: string }) {
-  const [box, width] = useWidth();
-  const bars = buckets(daily, daily.length > 31 ? 7 : 1);
-  const height = 56;
-  const most = Math.max(1, ...bars.map((b) => b.n));
-  const slot = width / bars.length;
-  const thick = Math.min(24, Math.max(2, slot - 2));
-  const [picked, handlers] = usePick(bars.length, (at) => Math.floor((width - at) / slot));
-  const centre = (i: number) => width - (i + 0.5) * slot;
-  const one = picked === null ? null : bars[picked];
+/** The shape of one count over the period, under its number. */
+export function Spark({ first, daily, label }: { first: string; daily: number[]; label: string }) {
+  const [box, width] = useSize();
+  const points = grouped(daily);
+  const height = 48;
+  const most = Math.max(1, ...points.map((p) => p.n));
+  const gap = (width - 10) / Math.max(1, points.length - 1);
+  const x = (i: number) => width - 5 - i * gap;
+  const y = (n: number) => 6 + (1 - n / most) * (height - 8);
+  const [picked, handlers] = usePick(points.length, (at) => Math.round((width - 5 - at) / gap));
+  const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.n).toFixed(1)}`).join('');
+  const last = points.length - 1;
+  const dot = picked ?? last;
   return (
     <div className="plot" ref={box}>
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label={label} {...handlers}>
           <rect className="hit" width={width} height={height} />
-          <line className="grid base" x1="0" x2={width} y1={height - 0.5} y2={height - 0.5} />
-          {bars.map((b, i) => {
-            const tall = b.n ? Math.max(3, (b.n / most) * (height - 4)) : 0;
-            const r = Math.min(4, thick / 2, tall);
-            const left = centre(i) - thick / 2;
-            return tall ? (
-              <path
-                key={b.from} className={`column ${picked === null || picked === i ? '' : 'dim'}`}
-                d={`M${left} ${height - 1}v${-(tall - r)}q0 ${-r} ${r} ${-r}h${thick - 2 * r}q${r} 0 ${r} ${r}v${tall - r}z`}
-              />
-            ) : null;
-          })}
+          <g className="series one">
+            <path className="area" d={`${line}L${x(last)} ${height}L${x(0)} ${height}Z`} />
+            <path className="stroke" d={line} pathLength="1" />
+            <circle cx={x(dot)} cy={y(points[dot].n)} r="4" />
+          </g>
         </svg>
       )}
-      {one && picked !== null && (
-        <Tip at={centre(picked)} width={width}>
-          <span>{one.from === one.to ? longDayName(first, one.from) : `${dayName(first, one.from)} – ${dayName(first, one.to)}`}</span>
-          <p><strong>{full(one.n)}</strong></p>
+      {picked !== null && (
+        <Tip width={width}>
+          <span>{spanName(first, points[picked])}</span>
+          <p><strong>{full(points[picked].n)}</strong></p>
         </Tip>
       )}
     </div>
@@ -153,18 +153,21 @@ export function Columns({ first, daily, label }: { first: string; daily: number[
 
 export type Bar = { key: string; name: string; n: number; text?: string; note?: string; tone?: 'one' | 'two' };
 
-/** Named bars with their numbers written, longest possible bar = `whole`. */
+/** Named bars with their numbers written, longest possible bar = `whole`. One row alone has nothing to be compared with. */
 export function Bars({ rows, whole }: { rows: Bar[]; whole?: number }) {
   const most = whole ?? Math.max(1, ...rows.map((r) => r.n));
+  const alone = whole === undefined && rows.length === 1;
   return (
     <ul className="bars">
       {rows.map((r) => (
         <li key={r.key}>
           <span>{r.name}</span>
           <strong>{r.text ?? full(r.n)}</strong>
-          <div className="track">
-            <div className={`fill ${r.tone ?? 'one'}`} style={{ width: `${most ? (r.n / most) * 100 : 0}%` }} />
-          </div>
+          {!alone && (
+            <div className="track">
+              <div className={`fill ${r.tone ?? 'one'}`} style={{ width: `${most ? (r.n / most) * 100 : 0}%` }} />
+            </div>
+          )}
           {r.note && <small>{r.note}</small>}
         </li>
       ))}

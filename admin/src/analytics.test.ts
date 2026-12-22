@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { buckets, busiest, change, dayName, hoursText, journeyNote, share, short, ticks } from './analytics';
+import { buckets, busiest, change, dayName, hoursText, journeyNote, share, short, ticks, drawable, inHours, workingNote } from './analytics';
 
 test('ninety days become weeks that end today and lose nothing', () => {
   const daily = Array.from({ length: 90 }, (_, i) => i);
@@ -53,4 +53,13 @@ test('findings are written only when the numbers support them', () => {
 
 test('days follow the first one across a month', () => {
   expect(dayName('2026-11-29', 2)).toBe('1 ديسمبر');
+});
+
+test('few numbers are not drawn as a trend or a habit', () => {
+  expect(drawable([0, 0, 1, 1, 1])).toBe(false);
+  expect(drawable([0, 2, 1, 1, 1])).toBe(true);
+  expect(inHours([[0, 1, 3], [6, 7, 4]])).toBe(7);
+  const journey = { opened: 2, customer: 1, entry: 1, working: 0 };
+  expect(workingNote(1, journey)).toBe('من المتاجر النشطة: 0 من 2 (0%). لم تعد نشطة: 1');
+  expect(workingNote(1, { ...journey, working: 1 })).toBe('من المتاجر النشطة: 1 من 2 (50%)');
 });

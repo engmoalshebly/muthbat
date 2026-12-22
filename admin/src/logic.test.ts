@@ -85,9 +85,9 @@ test('numbers are read as people type them', () => {
 
 test('counts and waiting times read as Arabic', () => {
   const count = (n: number) => countText(n, 'طلب', 'طلبان', 'طلبات');
-  expect([1, 2, 3, 10, 11, 100, 103].map(count)).toEqual(['طلب', 'طلبان', '3 طلبات', '10 طلبات', '11 طلب', '100 طلب', '103 طلبات']);
+  expect([1, 2, 3, 10, 11, 100, 103].map(count)).toEqual(['طلب', 'طلبان', '3 طلبات', '10 طلبات', '11 طلبًا', '100 طلب', '103 طلبات']);
   const people = (n: number) => countText(n, 'مشترك واحد', 'مشتركان', 'مشتركين');
-  expect([0, 1, 2, 3, 11].map(people)).toEqual(['0 مشترك', 'مشترك واحد', 'مشتركان', '3 مشتركين', '11 مشترك']);
+  expect([0, 1, 2, 3, 11].map(people)).toEqual(['0 مشترك', 'مشترك واحد', 'مشتركان', '3 مشتركين', '11 مشتركًا']);
   const now = Date.parse('2026-12-22T12:00:00Z');
   expect(waitText('2026-12-22T11:59:40Z', now)).toBe('وصل الآن');
   expect(waitText('2026-12-22T09:00:00Z', now)).toBe('منذ 3 ساعات');
@@ -135,4 +135,13 @@ test('every section has one place in the side list, and each role gets only its 
   expect(tasksOf(some, 'owner').map((t) => [t.to, t.note])).toEqual([['payments', 'منذ ساعتين'], ['support', 'أقدمها منذ ساعتين']]);
   expect(tasksOf(some, 'support').map((t) => t.to)).toEqual(['support']);
   expect(tasksOf(some, 'auditor')).toEqual([]);
+});
+
+test('the counted noun from 11 to 99, and at 100', () => {
+  const entries = (n: number) => countText(n, 'قيد', 'قيدان', 'قيود');
+  expect([10, 11, 58, 99, 100, 101, 111].map(entries)).toEqual(['10 قيود', '11 قيدًا', '58 قيدًا', '99 قيدًا', '100 قيد', '101 قيد', '111 قيدًا']);
+  expect(countText(30, 'يومًا', 'يومان', 'أيام')).toBe('30 يومًا');
+  expect(countText(31, 'ساعة', 'ساعتان', 'ساعات')).toBe('31 ساعة');
+  expect(countText(12, 'طلب دعم', 'طلبا دعم', 'طلبات دعم')).toBe('12 طلب دعم');
+  expect(countText(12, 'إشعار قديم', 'إشعاران قديمان', 'إشعارات قديمة', 'إشعارًا قديمًا')).toBe('12 إشعارًا قديمًا');
 });
