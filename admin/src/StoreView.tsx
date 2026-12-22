@@ -90,7 +90,7 @@ export function StoreView({ store, fail, back }: { store: OpenStore; fail: Fail;
 
   return (
     <>
-      <button className="quiet back" onClick={back}><Icon name="previous" /> البلاغات والتصعيد</button>
+      <button className="quiet back" onClick={back}><Icon name="previous" /> البلاغات</button>
       <Title title={store.name} note="سجل المتجر للقراءة فقط.">
         {until && (
           <div className="tools">

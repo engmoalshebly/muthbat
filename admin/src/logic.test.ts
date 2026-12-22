@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 import {
   actionText, amountCheck, byDay, changesOf, countText, inputDay, numberOf, waitText, endsSession, errorText, fullPhone, matchStaff, screensFor, type LogEntry, sizeText, minutesLeft,
 } from './logic';
+import { groups } from './sections';
+import { tasksOf } from './tasks';
 
 test('the same number signs in however it is typed', () => {
   for (const typed of ['771234567', '0771234567', '٠٧٧١ ٢٣٤ ٥٦٧', '+967 771-234-567', '00967771234567']) {
@@ -84,6 +86,8 @@ test('numbers are read as people type them', () => {
 test('counts and waiting times read as Arabic', () => {
   const count = (n: number) => countText(n, 'طلب', 'طلبان', 'طلبات');
   expect([1, 2, 3, 10, 11, 100, 103].map(count)).toEqual(['طلب', 'طلبان', '3 طلبات', '10 طلبات', '11 طلب', '100 طلب', '103 طلبات']);
+  const people = (n: number) => countText(n, 'مشترك واحد', 'مشتركان', 'مشتركين');
+  expect([0, 1, 2, 3, 11].map(people)).toEqual(['0 مشترك', 'مشترك واحد', 'مشتركان', '3 مشتركين', '11 مشترك']);
   const now = Date.parse('2026-12-22T12:00:00Z');
   expect(waitText('2026-12-22T11:59:40Z', now)).toBe('وصل الآن');
   expect(waitText('2026-12-22T09:00:00Z', now)).toBe('منذ 3 ساعات');
@@ -117,4 +121,18 @@ test('sizes and the time left', () => {
   expect(sizeText(2 * 1024 ** 3)).toBe('2.0 غ.ب');
   expect(minutesLeft('2026-01-01T10:30:00Z', Date.parse('2026-01-01T10:00:30Z'))).toBe(30);
   expect(minutesLeft('2026-01-01T10:00:00Z', Date.parse('2026-01-01T11:00:00Z'))).toBe(0);
+});
+
+test('every section has one place in the side list, and each role gets only its own tasks', () => {
+  expect(groups.flatMap((g) => g.screens).sort()).toEqual(screensFor('owner').sort());
+  const none = {
+    pending_payments: 0, open_support: 0, failed_notifications: 0, integrity_issues: 0, active_wallets: 1, users: 0, new_users: 0, stores: 0,
+    customers: 0, entries_today: 0, paid_subscriptions: 0, open_cases: 0, oldest_payment_at: null, oldest_support_at: null, oldest_case_at: null, alerts: [],
+  };
+  expect(tasksOf(none, 'owner')).toEqual([]);
+  const at = new Date(Date.now() - 2 * 3_600_000).toISOString();
+  const some = { ...none, pending_payments: 1, oldest_payment_at: at, open_support: 3, oldest_support_at: at };
+  expect(tasksOf(some, 'owner').map((t) => [t.to, t.note])).toEqual([['payments', 'منذ ساعتين'], ['support', 'أقدمها منذ ساعتين']]);
+  expect(tasksOf(some, 'support').map((t) => t.to)).toEqual(['support']);
+  expect(tasksOf(some, 'auditor')).toEqual([]);
 });

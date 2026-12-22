@@ -4,7 +4,7 @@ import { Icon, IconBox } from './Icon';
 import {
   countries, dateText, fullPhone, isUnprotected, matchStaff, roleNames, roleNotes, type Role, type StaffFilter,
 } from './logic';
-import { ReasonField, Sheet, type Fail } from './ui';
+import { Actions, ReasonField, Sheet, type Fail } from './ui';
 
 export function StaffScreen({ active, fail }: { active: boolean; fail: Fail }) {
   const [staff, setStaff] = useState<StaffMember[] | null>(null);
@@ -49,15 +49,11 @@ export function StaffScreen({ active, fail }: { active: boolean; fail: Fail }) {
 
   return (
     <>
-      <header className="title">
-        <div>
-          <h1 tabIndex={-1}>الموظفون</h1>
-          <p>من يستطيع دخول المنصة، وبأي دور.</p>
-        </div>
+      <Actions active={active}>
         <button className="primary" onClick={() => setEditing('new')}>
-          <Icon name="add" /> إضافة موظف
+          <Icon name="add" /> <span>إضافة موظف</span>
         </button>
-      </header>
+      </Actions>
 
       <section className="green hero" aria-label="ملخص الفريق">
         <div className="hero-main">

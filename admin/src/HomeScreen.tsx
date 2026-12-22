@@ -2,61 +2,12 @@ import { useCallback, useState } from 'react';
 import { periods, type Period } from './analytics';
 import { api, type Summary } from './api';
 import { Board } from './Board';
-import { Icon, IconBox, type IconName } from './Icon';
-import { alertNames, countText, screensFor, waitText, type Role, type Screen } from './logic';
-import { Pills, Problem, Refresh, Title, useLoad, type ScreenProps } from './ui';
+import { Icon, IconBox } from './Icon';
+import type { Role, Screen } from './logic';
+import { tasksOf } from './tasks';
+import { Actions, Pills, Problem, Refresh, useLoad, type ScreenProps } from './ui';
 
-type Task = { icon: IconName; title: string; note: string; to?: Screen; warning?: boolean };
-
-/** What needs someone now, for this role only. */
-function tasksOf(s: Summary, role: Role): Task[] {
-  const mine = screensFor(role);
-  const tasks: Task[] = [];
-  if (s.integrity_issues > 0) {
-    tasks.push({
-      icon: 'alert', to: mine.includes('health') ? 'health' : undefined, warning: true, title: `فحص الأرصدة وجد ${countText(s.integrity_issues, 'خلل', 'خللان', 'أخطاء')}`,
-      note: 'يحتاج مراجعة تقنية.',
-    });
-  }
-  // The other alerts are already tasks of their own below.
-  for (const kind of s.alerts.filter((a) => (a === 'jobs' || a === 'push') && mine.includes('health'))) {
-    tasks.push({ icon: 'pulse', to: 'health', warning: true, title: alertNames[kind], note: 'التفاصيل في «صحة النظام».' });
-  }
-  if (s.open_cases > 0 && mine.includes('cases')) {
-    tasks.push({
-      icon: 'flag', to: 'cases', title: `${countText(s.open_cases, 'بلاغ', 'بلاغان', 'بلاغات')} بانتظار المراجعة`,
-      note: `أقدمها ${waitText(s.oldest_case_at)}`,
-    });
-  }
-  if (s.pending_payments > 0 && mine.includes('payments')) {
-    tasks.push({
-      icon: 'card', to: 'payments', title: `${countText(s.pending_payments, 'تحويل', 'تحويلان', 'تحويلات')} بانتظار المراجعة`,
-      note: `أقدمها ${waitText(s.oldest_payment_at)}`,
-    });
-  }
-  if (s.open_support > 0 && mine.includes('support')) {
-    tasks.push({
-      icon: 'support', to: 'support', title: `${countText(s.open_support, 'طلب دعم', 'طلبا دعم', 'طلبات دعم')} دون إغلاق`,
-      note: `أقدمها ${waitText(s.oldest_support_at)}`,
-    });
-  }
-  if (s.active_wallets === 0 && mine.includes('payments')) {
-    tasks.push({
-      icon: 'finance', to: 'payments', warning: true, title: 'لا توجد محفظة مفعّلة',
-      note: 'لا يستطيع أي تاجر الدفع حتى يضيف المالك رقم محفظة ويفعّلها.',
-    });
-  }
-  if (s.failed_notifications > 0) {
-    tasks.push({
-      icon: 'bell', to: mine.includes('health') ? 'health' : undefined, warning: true, title: `${countText(s.failed_notifications, 'إشعار', 'إشعاران', 'إشعارات')} تعذر إرسالها`,
-      note: 'توقفت بعد 8 محاولات.',
-    });
-  }
-  return tasks;
-}
-
-export function HomeScreen({ active, fail, name, role, summary, error, busy, reload, go }: ScreenProps & {
-  name: string;
+export function HomeScreen({ active, fail, role, summary, error, busy, reload, go }: ScreenProps & {
   role: Role;
   summary: Summary | null;
   error: string;
@@ -71,7 +22,7 @@ export function HomeScreen({ active, fail, name, role, summary, error, busy, rel
   const show = (value?: number) => (value === undefined ? '–' : value.toLocaleString('en-US'));
   return (
     <>
-      <Title title={`أهلًا ${name}`} note="ما يحتاج إجراءً الآن، ثم حركة التطبيق.">
+      <Actions active={active}>
         <Refresh
           busy={busy || analytics.busy}
           onClick={() => {
@@ -79,7 +30,7 @@ export function HomeScreen({ active, fail, name, role, summary, error, busy, rel
             void analytics.load();
           }}
         />
-      </Title>
+      </Actions>
       <Problem text={error} />
 
       <section className="green hero" aria-label="أرقام التطبيق">
@@ -105,11 +56,11 @@ export function HomeScreen({ active, fail, name, role, summary, error, busy, rel
       </section>
 
       <section className="day">
-        <h2>يحتاج إجراءً</h2>
+        <h2>بانتظار إجراء</h2>
         {summary && tasks.length === 0 && (
           <div className="card task">
             <IconBox name="done" />
-            <span><strong>لا شيء ينتظرك الآن</strong></span>
+            <span><strong>لا توجد مهام بانتظارك</strong>تظهر هنا الطلبات والتنبيهات الجديدة.</span>
           </div>
         )}
         <div className="tasks">

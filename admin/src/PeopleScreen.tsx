@@ -6,7 +6,7 @@ import {
   countText, dateText, dayText, endOfDay, eventNames, inputDay, planNames, soldPlans, storeStatusNames, type Role,
 } from './logic';
 import {
-  Empty, needReason, Problem, ReasonField, Refresh, Sheet, Title, useFreshCode, useLoad, useNotice, type Fail, type ScreenProps,
+  Actions, Empty, needReason, Problem, ReasonField, Refresh, Sheet, Title, useFreshCode, useLoad, useNotice, type Fail, type ScreenProps,
 } from './ui';
 
 export function PeopleScreen({ active, fail, role, person, openPerson, openStore }: ScreenProps & {
@@ -41,7 +41,6 @@ export function PeopleScreen({ active, fail, role, person, openPerson, openStore
   if (person) return <Person key={person} id={person} active={active} fail={fail} role={role} back={() => openPerson(null)} openStore={openStore} />;
   return (
     <>
-      <Title title="المستخدمون والمتاجر" note="ابحث عن شخص لمعرفة خطته ومتاجره وأجهزته. فتح صفحته يُسجَّل." />
       <form className="tools start" onSubmit={(e) => void search(e)} role="search">
         <div className="search">
           <Icon name="search" />
@@ -63,8 +62,9 @@ export function PeopleScreen({ active, fail, role, person, openPerson, openStore
           </button>
         )}
       </form>
+      <small>فتح صفحة أي مستخدم يُسجَّل في سجل الإجراءات.</small>
       <Problem text={error} />
-      {!found && !error && role !== 'owner' && <Empty icon="search" title="ابدأ بالبحث" note="تظهر أرقام الهواتف مخفية جزئيًا في النتائج." />}
+      {!found && !error && role !== 'owner' && <Empty icon="search" title="ابدأ بالبحث" note="تظهر الأرقام مخفية جزئيًا في النتائج." />}
       {found?.length === 0 && <Empty icon="search" title="لا توجد نتيجة" note="جرّب جزءًا من الاسم أو رقم الهاتف كاملًا." />}
       {!!found?.length && <PeopleTable rows={found} open={openPerson} />}
       {!found && !!suspended.data?.length && (
@@ -115,6 +115,7 @@ function Everyone({ at, setAt, hidden, active, fail, open }: ScreenProps & {
   };
   return (
     <section className="day everyone" hidden={hidden} aria-busy={busy}>
+      <Actions active={active}><Refresh busy={busy} onClick={() => void load()} /></Actions>
       <div className="tools">
         <h2 ref={heading}>كل المستخدمين {data && <span>{data.total.toLocaleString('en-US')}</span>}</h2>
         <label>
