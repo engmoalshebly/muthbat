@@ -11,10 +11,16 @@ class AccountIdentity extends StatelessWidget {
     required this.role,
     this.phone,
     this.avatar,
+    this.onEdit,
+    this.editTooltip,
   });
   final String title, role;
   final String? phone;
   final Widget? avatar;
+
+  /// Shows an edit button that opens the page behind this card.
+  final VoidCallback? onEdit;
+  final String? editTooltip;
   @override
   Widget build(BuildContext context) => SummaryCard(
     child: Row(
@@ -52,11 +58,23 @@ class AccountIdentity extends StatelessWidget {
             ],
           ),
         ),
+        if (onEdit != null)
+          IconButton(
+            onPressed: onEdit,
+            tooltip: editTooltip ?? 'تعديل',
+            iconSize: 20,
+            color: AppColors.white,
+            icon: const Icon(Icons.edit_outlined),
+          ),
       ],
     ),
   );
 }
 
+/// One entry of a settings page or a sheet.
+///
+/// Inside an [AccountOptionGroup] it is a row of the group's card; anywhere
+/// else it draws a card of its own.
 class AccountOption extends StatelessWidget {
   const AccountOption({
     super.key,
@@ -67,7 +85,20 @@ class AccountOption extends StatelessWidget {
     this.destructive = false,
     this.leading,
     this.badge,
-  });
+  }) : _info = false;
+
+  /// A fact to read, such as a balance: no chevron and nothing to open.
+  const AccountOption.info({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  }) : onTap = null,
+       destructive = false,
+       leading = null,
+       badge = null,
+       _info = true;
+
   final String title, subtitle;
   final IconData icon;
   final VoidCallback? onTap;
@@ -78,29 +109,38 @@ class AccountOption extends StatelessWidget {
 
   /// Replaces the icon box, e.g. with the person's own photo.
   final Widget? leading;
+  final bool _info;
+
+  static const double _iconBox = 38;
+  static const double _inset = 14;
+  static const double _gap = 12;
+
   @override
   Widget build(BuildContext context) {
     final color = destructive ? AppColors.error : AppColors.primary;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: AppColors.surfaceLight,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppDecorations.roundedMedium,
-          side: const BorderSide(color: AppColors.borderLight),
-        ),
-        child: ListTile(
-          enabled: onTap != null,
-          onTap: onTap,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 5,
-          ),
-          leading:
+    const chevron = Icon(
+      Icons.chevron_right_rounded,
+      size: 20,
+      color: AppColors.textMuted,
+    );
+    final row = ListTile(
+      enabled: onTap != null || _info,
+      onTap: onTap,
+      minTileHeight: 62,
+      minLeadingWidth: _iconBox,
+      horizontalTitleGap: _gap,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: _inset,
+        vertical: 4,
+      ),
+      leading: SizedBox.square(
+        dimension: _iconBox,
+        child: Center(
+          child:
               leading ??
               Container(
-                padding: const EdgeInsets.all(9),
+                width: _iconBox,
+                height: _iconBox,
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: .09),
                   borderRadius: BorderRadius.circular(
@@ -109,79 +149,130 @@ class AccountOption extends StatelessWidget {
                 ),
                 child: Icon(icon, color: color, size: 20),
               ),
-          title: Text(
-            title,
-            style: AppTypography.titleSmall(
-              color: destructive ? color : AppColors.textPrimary,
-            ),
-          ),
-          subtitle: Text(
-            subtitle,
-            style: AppTypography.caption(color: AppColors.textMuted),
-          ),
-          trailing: badge == null
-              ? const Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: AppColors.textMuted,
-                )
-              : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    badge!,
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: AppColors.textMuted,
-                    ),
-                  ],
-                ),
         ),
       ),
+      title: Text(
+        title,
+        style: AppTypography.titleSmall(
+          color: destructive ? color : AppColors.textPrimary,
+        ),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: AppTypography.caption(color: AppColors.textMuted),
+      ),
+      trailing: _info
+          ? null
+          : badge == null
+          ? chevron
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [badge!, const SizedBox(width: 4), chevron],
+            ),
+    );
+    final content = onTap == null && !_info
+        ? Opacity(opacity: .5, child: row)
+        : row;
+    if (_InOptionGroup.of(context)) return content;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: _OptionCard(child: content),
     );
   }
 }
 
-/// A titled block of [AccountOption]s in a settings page.
+class _OptionCard extends StatelessWidget {
+  const _OptionCard({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: AppColors.surfaceLight,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: AppDecorations.roundedMedium,
+      side: const BorderSide(color: AppColors.borderLight),
+    ),
+    child: child,
+  );
+}
+
+/// Tells an [AccountOption] that its group already draws the card.
+class _InOptionGroup extends InheritedWidget {
+  const _InOptionGroup({required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_InOptionGroup>() != null;
+
+  @override
+  bool updateShouldNotify(_InOptionGroup oldWidget) => false;
+}
+
+/// A section of a settings page: one card whose [AccountOption]s are rows
+/// separated by hairlines, under a small [title] and above an optional [note].
+/// Draws nothing when the person has none of its options.
 class AccountOptionGroup extends StatelessWidget {
   const AccountOptionGroup({
     super.key,
-    required this.title,
+    this.title,
+    this.note,
     required this.children,
   });
-  final String title;
+  final String? title, note;
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 4, 8),
-        child: Row(
-          children: [
-            Container(
-              width: 4,
-              height: 16,
-              decoration: BoxDecoration(
-                color: AppColors.primary,
-                borderRadius: BorderRadius.circular(AppDecorations.radiusTiny),
+  Widget build(BuildContext context) {
+    if (children.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 6, 8),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  title!,
+                  style: AppTypography.bodySmall(
+                    color: AppColors.textSecondary,
+                  ).copyWith(fontWeight: FontWeight.w700),
+                ),
               ),
             ),
-            const SizedBox(width: 8),
-            Text(
-              title,
-              style: AppTypography.titleSmall(
-                color: AppColors.textPrimary,
-              ).copyWith(fontWeight: FontWeight.w700),
+          _OptionCard(
+            child: _InOptionGroup(
+              child: Column(
+                children: [
+                  for (final (index, option) in children.indexed) ...[
+                    if (index > 0)
+                      const Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: AppColors.borderLight,
+                        // Starts under the titles, clear of the icons.
+                        indent:
+                            AccountOption._inset +
+                            AccountOption._iconBox +
+                            AccountOption._gap,
+                      ),
+                    option,
+                  ],
+                ],
+              ),
             ),
-          ],
-        ),
+          ),
+          if (note != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(6, 8, 6, 0),
+              child: Text(note!, style: AppTypography.caption()),
+            ),
+        ],
       ),
-      ...children,
-    ],
-  );
+    );
+  }
 }
 
 class ReportMetrics extends StatelessWidget {

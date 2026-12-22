@@ -1810,22 +1810,18 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               preview: state.businessLogoPreview,
               size: 46,
             ),
-          ),
-          const SizedBox(height: 16),
-          AccountOptionGroup(
-            title: 'إدارة المتجر',
-            children: [
-              // The plan belongs to the owner's account; an admin would only
-              // see, and could pay for, a plan of their own.
-              if (_role == 'owner')
-                _profileSettingsTile(
-                  icon: Icons.workspace_premium_outlined,
-                  title: 'خطتي',
-                  subtitle: 'خطة الاشتراك واستخدام المتجر',
-                  onTap: () => MyPlanScreen.open(
+            editTooltip: 'تعديل بيانات المتجر',
+            onEdit: manages
+                ? () => Navigator.pushNamed(
                     context,
-                  ).then((_) => _refreshPlanAccess(refresh: true)),
-                ),
+                    AppRoutes.businessProfileEdit,
+                  )
+                : null,
+          ),
+          const SizedBox(height: 20),
+          AccountOptionGroup(
+            title: 'المتجر',
+            children: [
               if (manages)
                 _profileSettingsTile(
                   icon: Icons.store_mall_directory_outlined,
@@ -1846,6 +1842,30 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.currencySettings),
                 ),
+              if (_keepsBooks)
+                _profileSettingsTile(
+                  icon: Icons.account_balance_outlined,
+                  title: 'المحاسبة المتقدمة وميزان المراجعة',
+                  subtitle: 'دليل الحسابات والقيود وإقفال الفترات',
+                  badge: _planLock(PlanFeature.advancedAccounting),
+                  onTap: _openAdvancedAccounting,
+                ),
+              // The plan belongs to the owner's account; an admin would only
+              // see, and could pay for, a plan of their own.
+              if (_role == 'owner')
+                _profileSettingsTile(
+                  icon: Icons.workspace_premium_outlined,
+                  title: 'خطتي',
+                  subtitle: 'خطة الاشتراك واستخدام المتجر',
+                  onTap: () => MyPlanScreen.open(
+                    context,
+                  ).then((_) => _refreshPlanAccess(refresh: true)),
+                ),
+            ],
+          ),
+          AccountOptionGroup(
+            title: 'العملاء والتنبيهات',
+            children: [
               if (manages)
                 _profileSettingsTile(
                   icon: Icons.forum_outlined,
@@ -1856,21 +1876,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               _profileSettingsTile(
                 icon: Icons.schedule_send_outlined,
                 title: 'التذكير التلقائي والمواعيد',
-                subtitle: 'تذكيرات الاستحقاق والتأخير ومهلة الاعتراضات',
+                subtitle: 'مواعيد التذكير ومهلة الاعتراضات',
                 // Opens even when locked: the screen explains the lock, and
                 // dispute alerts there work on every plan.
                 badge: _planLock(PlanFeature.automation),
                 onTap: () =>
                     Navigator.pushNamed(context, AppRoutes.automationSettings),
               ),
-              if (_keepsBooks)
-                _profileSettingsTile(
-                  icon: Icons.account_balance_outlined,
-                  title: 'المحاسبة المتقدمة وميزان المراجعة',
-                  subtitle: 'دليل الحسابات، القيود اليومية، وإقفال الفترات',
-                  badge: _planLock(PlanFeature.advancedAccounting),
-                  onTap: _openAdvancedAccounting,
-                ),
               _profileSettingsTile(
                 icon: Icons.notifications_active_outlined,
                 title: 'الإشعارات والتنبيهات',
@@ -1884,23 +1896,28 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
           AccountOptionGroup(
-            title: 'الحساب والحماية',
+            title: 'حسابي والحماية',
             children: [
               _profileSettingsTile(
                 icon: Icons.badge_outlined,
                 leading: UserAvatarWidget(
                   userId: auth.userId,
                   avatarPath: auth.avatarPath,
-                  radius: 16,
+                  radius: 19,
                 ),
                 title: 'الملف الشخصي والصورة',
-                subtitle: 'تعديل اسمك الشخصي والمدينة والصورة الرمزية',
+                subtitle: 'الاسم والمدينة والصورة',
                 onTap: () => PersonalProfileSheet.open(
                   context,
                   customerWorkspace: false,
                 ),
+              ),
+              _profileSettingsTile(
+                icon: Icons.swap_horiz_rounded,
+                title: 'مساحات العمل',
+                subtitle: 'التبديل بين حساب التاجر والعميل ودفاترك',
+                onTap: () => Navigator.pushNamed(context, AppRoutes.workspaces),
               ),
               _profileSettingsTile(
                 icon: Icons.phonelink_lock_outlined,
@@ -1912,21 +1929,14 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               _profileSettingsTile(
                 icon: Icons.lock_reset_rounded,
                 title: 'تغيير كلمة المرور',
-                subtitle: 'تحديث بيانات الدخول للحساب',
+                subtitle: 'تحديث كلمة مرور حسابك',
                 onTap: () =>
                     Navigator.pushNamed(context, AppRoutes.changePassword),
               ),
-              _profileSettingsTile(
-                icon: Icons.swap_horiz_rounded,
-                title: 'مساحات العمل',
-                subtitle: 'التبديل بين حساب التاجر والعميل ودفاترك',
-                onTap: () => Navigator.pushNamed(context, AppRoutes.workspaces),
-              ),
             ],
           ),
-          const SizedBox(height: 12),
           AccountOptionGroup(
-            title: 'الدعم والمعلومات القانونية',
+            title: 'المساعدة',
             children: [
               _profileSettingsTile(
                 icon: Icons.support_agent_rounded,
@@ -1937,8 +1947,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               _profileSettingsTile(
                 icon: Icons.confirmation_number_outlined,
                 title: 'طلبات الدعم وتصدير البيانات',
-                subtitle:
-                    'إرسال تذكرة دعم ومتابعة الرد، وتنزيل نسخة من بياناتك فورًا',
+                subtitle: 'متابعة الردود وتنزيل نسخة من بياناتك',
                 onTap: () => AccountServicesScreen.open(context),
               ),
               _profileSettingsTile(
@@ -1949,15 +1958,12 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
           AccountOptionGroup(
-            title: 'الحساب',
             children: [
               _profileSettingsTile(
                 icon: Icons.logout_rounded,
                 title: 'تسجيل الخروج',
                 subtitle: 'الخروج الآمن من الحساب الحالي',
-                destructive: true,
                 onTap: () => confirmAccountSignOut(context, ref),
               ),
               _profileSettingsTile(

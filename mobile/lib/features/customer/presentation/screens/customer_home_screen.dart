@@ -1132,17 +1132,14 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               onTap: () =>
                   PersonalProfileSheet.open(context, customerWorkspace: true),
             ),
+            editTooltip: 'تعديل الملف الشخصي',
+            onEdit: () =>
+                PersonalProfileSheet.open(context, customerWorkspace: true),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 20),
           AccountOptionGroup(
-            title: 'حساباتي لدى المتاجر',
+            title: 'المتاجر والتنبيهات',
             children: [
-              _accountAction(
-                icon: Icons.flag_outlined,
-                title: 'اعتراضاتي وردود المتاجر',
-                subtitle: 'متابعة اعتراضاتك على العمليات وردود المتاجر عليها',
-                onTap: _openMyDisputes,
-              ),
               _accountAction(
                 icon: Icons.forum_outlined,
                 title: 'مراسلة المتاجر',
@@ -1151,6 +1148,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                   context,
                   targets: _shopTargets(ref.read(customerControllerProvider)),
                 ),
+              ),
+              _accountAction(
+                icon: Icons.flag_outlined,
+                title: 'اعتراضاتي وردود المتاجر',
+                subtitle: 'متابعة اعتراضاتك والرد عليها',
+                onTap: _openMyDisputes,
               ),
               _accountAction(
                 icon: Icons.notifications_active_outlined,
@@ -1165,16 +1168,21 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               ),
             ],
           ),
-          const SizedBox(height: 12),
           AccountOptionGroup(
-            title: 'الحساب والحماية',
+            title: 'حسابي والحماية',
             children: [
               _accountAction(
                 icon: Icons.person_outline_rounded,
                 title: 'الملف الشخصي للعميل',
-                subtitle: 'تعديل اسمك المستقل كعميل، المدينة، والصورة الشخصية',
+                subtitle: 'الاسم والمدينة والصورة',
                 onTap: () =>
                     PersonalProfileSheet.open(context, customerWorkspace: true),
+              ),
+              _accountAction(
+                icon: Icons.swap_horiz_rounded,
+                title: 'مساحات العمل',
+                subtitle: 'التبديل بين حساب العميل والتاجر',
+                onTap: () => Navigator.pushNamed(context, AppRoutes.workspaces),
               ),
               _accountAction(
                 icon: Icons.phonelink_lock_outlined,
@@ -1187,19 +1195,13 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 icon: Icons.lock_reset_rounded,
                 title: 'تغيير كلمة المرور',
                 subtitle: 'تحديث كلمة مرور حسابك',
-                onTap: () => Navigator.pushNamed(context, AppRoutes.changePassword),
-              ),
-              _accountAction(
-                icon: Icons.dashboard_customize_outlined,
-                title: 'مساحات العمل',
-                subtitle: 'التبديل بين حساب العميل والتاجر',
-                onTap: () => Navigator.pushNamed(context, AppRoutes.workspaces),
+                onTap: () =>
+                    Navigator.pushNamed(context, AppRoutes.changePassword),
               ),
             ],
           ),
-          const SizedBox(height: 12),
           AccountOptionGroup(
-            title: 'الدعم والمعلومات القانونية',
+            title: 'المساعدة',
             children: [
               _accountAction(
                 icon: Icons.support_agent_rounded,
@@ -1210,8 +1212,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               _accountAction(
                 icon: Icons.confirmation_number_outlined,
                 title: 'طلبات الدعم وتصدير البيانات',
-                subtitle:
-                    'إرسال تذكرة دعم ومتابعة الرد، وتنزيل نسخة من بياناتك فورًا',
+                subtitle: 'متابعة الردود وتنزيل نسخة من بياناتك',
                 onTap: () => AccountServicesScreen.open(context),
               ),
               _accountAction(
@@ -1222,15 +1223,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               ),
             ],
           ),
-          const SizedBox(height: 12),
           AccountOptionGroup(
-            title: 'الحساب',
             children: [
               _accountAction(
                 icon: Icons.logout_rounded,
                 title: 'تسجيل الخروج',
                 subtitle: 'الخروج من الحساب الحالي',
-                destructive: true,
                 onTap: () => confirmAccountSignOut(context, ref),
               ),
               _accountAction(
