@@ -20,6 +20,7 @@ mobile/build/
 **/.flutter-plugins-dependencies
 **/coverage/
 **/dist/
+**/dist-production/
 **/.venv/
 **/venv/
 debt-ledger-supabase/tmp/
