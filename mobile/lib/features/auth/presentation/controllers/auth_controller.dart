@@ -8,6 +8,7 @@ import '../../../../core/services/user_consent_service.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // hide AuthState: اسم يتعارض مع AuthState الخاصة بهذا المتحكم.
@@ -323,8 +324,52 @@ class AuthController extends StateNotifier<AuthState> {
         .difference(DateTime.now());
     _sessionExpiryTimer = Timer(
       remaining.isNegative ? Duration.zero : remaining,
-      _watchSessionExpiry,
+      _renewAtExpiry,
     );
+  }
+
+  /// One renewal attempt when the token runs out while the app is open. Only
+  /// the timer calls this: a failed attempt must not start another.
+  Future<void> _renewAtExpiry() async {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (_auth.currentSession?.isExpired == true &&
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
+      final revision = _sessionRevision;
+      try {
+        await _auth.refreshSession().timeout(const Duration(seconds: 8));
+      } catch (error) {
+        debugPrint('[AuthController] renewal deferred: $error');
+      }
+      if (!mounted || revision != _sessionRevision) return;
+    }
+    if (mounted) _watchSessionExpiry();
+  }
+
+  /// This account's session is still on the device and can renew itself, so
+  /// asking for the password again would be wrong. It grants no access.
+  bool get canRenewSession {
+    if (!SupabaseConfig.cloudReady || _explicitSignOut) return false;
+    final session = _auth.currentSession;
+    return session != null && session.user.id == state.userId;
+  }
+
+  /// Renews the session and rechecks access, for a retry button.
+  Future<void> renewSession() async {
+    if (!canRenewSession) return;
+    try {
+      if (_auth.currentSession!.isExpired) {
+        await _auth.refreshSession().timeout(const Duration(seconds: 8));
+      }
+      if (mounted &&
+          canRenewSession &&
+          (state.status != AuthStatus.authenticated ||
+              !state.businessAccessChecked)) {
+        await _loadProfile();
+      }
+    } catch (error) {
+      debugPrint('[AuthController] renewal failed: $error');
+    }
+    if (mounted) _watchSessionExpiry();
   }
 
   Future<void> _handleSessionEvent(AuthChangeEvent event) async {
