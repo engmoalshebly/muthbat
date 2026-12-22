@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, supabase, type Me } from './api';
+import { Bar } from './Bar';
 import { target } from './config';
-import { endsSession, errorText, roleNames, screensFor, type Role, type Screen } from './logic';
-import { Icon, IconBox, type IconName } from './Icon';
+import { endsSession, errorText, screensFor, type Role, type Screen } from './logic';
+import { Icon, IconBox } from './Icon';
 import logo from './images/logo.webp';
 import mark from './images/mark-white.webp';
 import { CasesScreen, type OpenStore } from './CasesScreen';
@@ -13,18 +14,14 @@ import { LogScreen } from './LogScreen';
 import { changeView, reducedMotion } from './motion';
 import { PaymentsScreen } from './PaymentsScreen';
 import { PeopleScreen } from './PeopleScreen';
+import { groups, sections } from './sections';
 import { SettingsScreen } from './SettingsScreen';
 import { Challenge, Enroll, Login } from './SignIn';
 import { StaffScreen } from './StaffScreen';
 import { SupportScreen } from './SupportScreen';
-import { useLoad } from './ui';
+import { BarSlot, useLoad } from './ui';
 
 const IDLE_MINUTES = 15;
-const screenNames: Record<Screen, string> = {
-  home: 'الرئيسية', support: 'الدعم', cases: 'البلاغات', payments: 'المدفوعات', codes: 'الأكواد', people: 'المستخدمون',
-  health: 'صحة النظام', settings: 'الإعدادات', staff: 'الموظفون', log: 'السجل',
-};
-
 type State =
   | { step: 'loading' }
   | { step: 'login'; notice?: string; id?: number }
@@ -118,17 +115,13 @@ export function App() {
   );
 }
 
-const icons: Record<Screen, IconName> = {
-  home: 'home', support: 'support', cases: 'flag', payments: 'card', codes: 'ticket', people: 'search', health: 'pulse',
-  settings: 'settings', staff: 'team', log: 'log',
-};
-
 function Panel({ me, leave }: { me: { name: string; role: Role }; leave: (notice?: string) => Promise<void> }) {
   const screens = screensFor(me.role);
   const [screen, setScreen] = useState<Screen>(screens[0]);
-  // What is open inside «المستخدمون» and «البلاغات والتصعيد».
+  // What is open inside «المستخدمون» and «البلاغات».
   const [person, setPerson] = useState<string | null>(null);
   const [store, setStore] = useState<OpenStore | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   // An unattended panel signs itself out. Timers sleep with the computer, so
   // the clock is compared instead of trusting one long timer.
@@ -181,8 +174,10 @@ function Panel({ me, leave }: { me: { name: string; role: Role }; leave: (notice
       setScreen(next);
       setPerson(openId);
       setStore(openStore);
+      // The bar's heading is always in sight, so focusing it does not scroll.
+      window.scrollTo(0, 0);
     }).then(() =>
-      document.querySelector<HTMLElement>('.page:not([hidden]) h1')?.focus(),
+      document.querySelector<HTMLElement>('.bar h1, .page:not([hidden]) h1')?.focus(),
     );
   };
 
@@ -192,37 +187,38 @@ function Panel({ me, leave }: { me: { name: string; role: Role }; leave: (notice
   return (
     <div className="panel">
       <header className="side">
-        <div className="brand">
-          <img className="logo" src={logo} alt="مُثبَت" width="122" height="40" />
-          <span className="env">{target.label}</span>
-        </div>
+        <img className="logo" src={logo} alt="مُثبَت" width="122" height="40" />
         <nav ref={nav} aria-label="الأقسام">
-          {screens.map((s) => (
-            <button key={s} aria-current={s === screen ? 'page' : undefined} onClick={() => go(s)}>
-              <Icon name={icons[s]} />
-              {screenNames[s]}
-              {!!waiting[s] && <b className="count">{waiting[s]}<span className="hidden"> بانتظارك</span></b>}
-            </button>
-          ))}
+          {groups.map(({ title, screens: all }) => {
+            const mine = all.filter((s) => screens.includes(s));
+            return mine.length > 0 && (
+              <div key={all[0]} role="group" aria-label={title}>
+                {title && <p aria-hidden="true">{title}</p>}
+                {mine.map((s) => (
+                  <button key={s} aria-current={s === screen ? 'page' : undefined} onClick={() => go(s)}>
+                    <Icon name={sections[s].icon} />
+                    {sections[s].title}
+                    {!!waiting[s] && <b className="count">{waiting[s]}<span className="hidden"> بانتظارك</span></b>}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </nav>
-        <div className="who">
-          <IconBox name={me.role} />
-          <div>
-            <strong>{me.name}</strong>
-            <span>{roleNames[me.role]}</span>
-          </div>
-          <button className="soft square" aria-label="تسجيل الخروج" title="تسجيل الخروج" onClick={() => void leave()}>
-            <Icon name="leave" />
-          </button>
-        </div>
       </header>
+      <div>
+      <Bar
+        screen={screen} nested={(screen === 'people' && !!person) || (screen === 'cases' && !!store)} me={me} idle={IDLE_MINUTES}
+        summary={summary.data} error={summary.error} reload={refreshCounts} go={go} leave={() => void leave()} slot={setSlot}
+      />
+      <BarSlot value={slot}>
       <main>
         {/* Every section stays loaded, so moving between them never shows an empty page. */}
         {screens.map((s) => (
           <div key={s} className="page" hidden={s !== screen}>
             {s === 'home' && (
               <HomeScreen
-                active={s === screen} fail={fail} name={me.name} role={me.role} summary={summary.data} error={summary.error} busy={summary.busy}
+                active={s === screen} fail={fail} role={me.role} summary={summary.data} error={summary.error} busy={summary.busy}
                 reload={refreshCounts} go={go}
               />
             )}
@@ -246,6 +242,8 @@ function Panel({ me, leave }: { me: { name: string; role: Role }; leave: (notice
           </div>
         ))}
       </main>
+      </BarSlot>
+      </div>
     </div>
   );
 }

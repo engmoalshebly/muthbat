@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { api, type Batch, type BatchCode } from './api';
 import { Icon } from './Icon';
 import { countText, dateText, dayText, endOfDay, numberOf, planNames, soldPlans } from './logic';
-import { Empty, Problem, ReasonField, Sheet, Title, useLoad, useNotice, type Fail, type ScreenProps } from './ui';
+import { Actions, Empty, Problem, ReasonField, Sheet, useLoad, useNotice, type Fail, type ScreenProps } from './ui';
 
 type Made = { agent: string; codes: string[] };
 type Revoking = { batch: Batch; code: BatchCode | null };
@@ -17,11 +17,11 @@ export function CodesScreen({ active, fail }: ScreenProps) {
 
   return (
     <>
-      <Title title="أكواد التفعيل" note="دفعات الأكواد التي يبيعها الوكلاء.">
+      <Actions active={active}>
         <button className="primary" disabled={!!made} onClick={() => setAdding(true)}>
-          <Icon name="ticket" /> دفعة جديدة
+          <Icon name="ticket" /> <span>دفعة جديدة</span>
         </button>
-      </Title>
+      </Actions>
       {made && <NewCodes made={made} onHide={() => setMade(null)} notify={notify} />}
       <Problem text={error} retry={() => void load()} />
       {!data && !error && <p role="status">جارٍ التحميل…</p>}
