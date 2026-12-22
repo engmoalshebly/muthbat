@@ -2,73 +2,124 @@ import 'package:flutter/material.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/app_decorations.dart';
-import 'summary_card.dart';
+import 'home_components.dart';
 
+/// Whose settings these are: the same green card as the balance on the home
+/// page, with the picture, the name and a few figures.
 class AccountIdentity extends StatelessWidget {
   const AccountIdentity({
     super.key,
+    required this.heading,
+    required this.icon,
     required this.title,
-    required this.role,
+    this.badge,
+    this.subtitle,
     this.phone,
     this.avatar,
+    this.stats = const [],
     this.onEdit,
     this.editTooltip,
   });
-  final String title, role;
-  final String? phone;
+
+  /// The kind of account, e.g. "حساب التاجر", beside [icon].
+  final String heading;
+  final IconData icon;
+
+  /// The store's, person's or notebook's name.
+  final String title;
+
+  /// A pill at the far edge, e.g. the member's role.
+  final String? badge;
+  final String? subtitle, phone;
   final Widget? avatar;
+
+  /// Small figures along the bottom: (label, value).
+  final List<(String, String)> stats;
 
   /// Shows an edit button that opens the page behind this card.
   final VoidCallback? onEdit;
   final String? editTooltip;
+
+  /// Auth stores E.164 numbers without the leading plus.
+  static String _phoneText(String phone) =>
+      RegExp(r'^\d{8,15}$').hasMatch(phone) ? '+$phone' : phone;
+
   @override
-  Widget build(BuildContext context) => SummaryCard(
-    child: Row(
-      children: [
-        avatar ??
-            const CircleAvatar(
-              radius: 22,
-              backgroundColor: AppColors.summaryTile,
-              child: Icon(Icons.person_outline_rounded, color: AppColors.white),
-            ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final number = phone?.trim() ?? '';
+    final line = subtitle?.trim() ?? '';
+    return HeroCard(
+      title: heading,
+      icon: icon,
+      badge: badge,
+      fill: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 14),
+          Row(
             children: [
-              Text(
-                title,
-                style: AppTypography.titleMedium(color: AppColors.white),
-              ),
-              Text(
-                role,
-                style: AppTypography.bodySmall(
-                  color: AppColors.textWhiteSecondary,
+              if (avatar != null) ...[avatar!, const SizedBox(width: 12)],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.titleLarge(color: AppColors.white),
+                    ),
+                    if (line.isNotEmpty)
+                      Text(
+                        line,
+                        style: AppTypography.bodySmall(
+                          color: AppColors.textWhiteSecondary,
+                        ),
+                      ),
+                    if (number.isNotEmpty)
+                      Text(
+                        _phoneText(number),
+                        textDirection: TextDirection.ltr,
+                        style: AppTypography.bodySmall(
+                          color: AppColors.textWhiteSecondary,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              if (phone?.trim().isNotEmpty == true)
-                Text(
-                  // Auth stores E.164 numbers without the leading plus.
-                  RegExp(r'^\d{8,15}$').hasMatch(phone!.trim())
-                      ? '+${phone!.trim()}'
-                      : phone!,
-                  textDirection: TextDirection.ltr,
-                  style: AppTypography.bodySmall(color: AppColors.white),
+              if (onEdit != null) ...[
+                const SizedBox(width: 8),
+                IconButton(
+                  onPressed: onEdit,
+                  tooltip: editTooltip ?? 'تعديل',
+                  style: IconButton.styleFrom(
+                    fixedSize: const Size(40, 40),
+                    minimumSize: const Size(40, 40),
+                    padding: EdgeInsets.zero,
+                    iconSize: 19,
+                    foregroundColor: AppColors.white,
+                    backgroundColor: AppColors.white.withValues(alpha: .14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.edit_outlined),
                 ),
+              ],
             ],
           ),
-        ),
-        if (onEdit != null)
-          IconButton(
-            onPressed: onEdit,
-            tooltip: editTooltip ?? 'تعديل',
-            iconSize: 20,
-            color: AppColors.white,
-            icon: const Icon(Icons.edit_outlined),
+          const SizedBox(height: 4),
+          HeroStats(
+            stats,
+            stacked: MediaQuery.textScalerOf(context).scale(14) > 19,
           ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 /// One entry of a settings page or a sheet.

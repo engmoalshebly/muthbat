@@ -1109,9 +1109,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
   Widget _buildAccountSection(AuthState authState) {
     final name = authState.effectiveCustomerName;
     final city = authState.customerCity?.trim();
-    final role = city != null && city.isNotEmpty
-        ? 'حساب العميل • $city'
-        : 'حساب العميل';
+    final shops = ref.watch(customerControllerProvider).summaries.length;
     final phone = authState.phoneNumber ?? '';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -1123,10 +1121,16 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           ),
           const SizedBox(height: 12),
           AccountIdentity(
+            heading: 'حساب العميل',
+            icon: Icons.person_outline_rounded,
             title: name,
-            role: role,
             phone: phone,
+            stats: [
+              ('المتاجر', '$shops'),
+              if (city != null && city.isNotEmpty) ('المدينة', city),
+            ],
             avatar: UserAvatarWidget(
+              radius: 28,
               userId: authState.userId,
               avatarPath: authState.avatarPath,
               onTap: () =>

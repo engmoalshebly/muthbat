@@ -1795,21 +1795,27 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           Text('الإعدادات', style: AppTypography.titleLarge()),
           const SizedBox(height: 12),
           AccountIdentity(
+            heading: 'حساب التاجر',
+            icon: Icons.storefront_outlined,
+            badge: _roleLabels[_role] ?? 'عضو فريق',
             title: state.businessName.isEmpty ? 'متجري' : state.businessName,
             // Skip the person's name when it just repeats the store name.
-            role: [
-              if ((auth.displayName ?? '').trim().isNotEmpty &&
-                  auth.displayName!.trim() != state.businessName.trim())
-                auth.displayName!.trim(),
-              _roleLabels[_role] ?? 'عضو فريق',
-            ].join(' • '),
+            subtitle: auth.displayName?.trim() == state.businessName.trim()
+                ? null
+                : auth.displayName,
             phone: auth.phoneNumber,
             avatar: BusinessLogoAvatar(
               name: state.businessName,
               path: state.businessLogoPath,
               preview: state.businessLogoPreview,
-              size: 46,
             ),
+            stats: [
+              ('العملاء', '${state.totalCustomerCount}'),
+              if (state.supportedCurrencies.isNotEmpty)
+                ('العملات', '${state.supportedCurrencies.length}'),
+              if (state.businessCity.trim().isNotEmpty)
+                ('المدينة', state.businessCity.trim()),
+            ],
             editTooltip: 'تعديل بيانات المتجر',
             onEdit: manages
                 ? () => Navigator.pushNamed(

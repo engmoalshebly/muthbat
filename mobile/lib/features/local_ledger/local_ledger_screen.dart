@@ -248,15 +248,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                 padding: const EdgeInsets.all(AppSpace.lg),
                 children: [
                   if (working) const LinearProgressIndicator(),
-                  AccountIdentity(
-                    title: doc?['name']?.toString() ?? 'دفتر حسابي',
-                    role: 'دفتر محلي • النسخ الاحتياطي والحماية',
-                    avatar: const Icon(
-                      Icons.menu_book_rounded,
-                      color: AppColors.white,
-                      size: 32,
-                    ),
-                  ),
+                  notebookIdentity(doc),
                   const SizedBox(height: 20),
                   AccountOptionGroup(
                     title: 'دفاتر الحساب',
@@ -639,24 +631,32 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     ).showSnackBar(SnackBar(content: Text('حُذف «$name» من هذا الجهاز.')));
   }
 
+  /// The green card of the account and settings pages.
+  Widget notebookIdentity(JsonMap? d) => AccountIdentity(
+    heading: 'دفتر حساب محلي',
+    icon: Icons.menu_book_rounded,
+    badge: d == null
+        ? null
+        : CurrencyCatalog.forCode(d['currency'].toString()).name,
+    title: d?['name']?.toString() ?? 'دفتر حسابي',
+    subtitle: switch (d?['transfer_state']) {
+      'complete' => 'نسخة محلية محفوظة بعد النقل',
+      'transferring' => 'نقل لم يكتمل • للقراءة فقط',
+      _ => 'محفوظ على جهازك ويعمل دون إنترنت',
+    },
+    stats: [
+      if (d != null) ...[
+        ('العملاء', '${(d['customers'] as List).length}'),
+        ('الحركات', '${LocalLedgerStore.activeEntryCount(d)}'),
+      ],
+    ],
+  );
+
   Widget accountPanel(JsonMap d) {
-    final complete = d['transfer_state'] == 'complete';
     return ListView(
       padding: const EdgeInsets.all(AppSpace.xl),
       children: [
-        AccountIdentity(
-          title: d['name'].toString(),
-          role: complete
-              ? 'نسخة محلية محفوظة بعد النقل'
-              : d['transfer_state'] == 'transferring'
-              ? 'نقل لم يكتمل • للقراءة فقط'
-              : 'دفتر حساب محلي • يعمل دون إنترنت',
-          avatar: const Icon(
-            Icons.menu_book_rounded,
-            color: AppColors.white,
-            size: 32,
-          ),
-        ),
+        notebookIdentity(d),
         const SizedBox(height: 20),
         AccountOptionGroup(
           title: 'بيانات الدفتر',
