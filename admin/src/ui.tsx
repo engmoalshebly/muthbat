@@ -41,7 +41,9 @@ export const BarSlot = createContext<HTMLElement | null>(null);
 
 export function Actions({ active, children }: { active: boolean; children: ReactNode }) {
   const slot = useContext(BarSlot);
-  return active && slot ? createPortal(children, slot) : null;
+  if (!active) return null;
+  // Without the bar's place the buttons still show, at the top of the page.
+  return slot ? createPortal(children, slot) : <div className="tools end">{children}</div>;
 }
 
 /** The heading of a page opened inside a section: a person or a store. */

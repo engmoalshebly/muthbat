@@ -314,6 +314,7 @@ button.name:hover { color: var(--primary); text-decoration: underline; }
 /* A person */
 .back { align-self: start; }
 .tools.start { justify-content: start; }
+.tools.end { justify-content: end; }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 20px; align-items: start; }
 .day .rows li { display: flex; align-items: center; flex-wrap: wrap; }
 .rows li > div { flex: 1; min-width: 130px; }
