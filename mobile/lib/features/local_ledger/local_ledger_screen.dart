@@ -257,176 +257,145 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                       size: 32,
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'دفاتر الحساب',
-                    style: TextStyle(
-                      fontSize: AppTypeSize.action,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.primaryDark,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'اختر الدفتر الذي تريد العمل عليه.',
-                    style: TextStyle(color: AppColors.textSecondary),
-                  ),
-                  const SizedBox(height: 16),
-                  option(
-                    Icons.library_books_outlined,
-                    'التبديل بين الدفاتر',
-                    'فتح الدفتر الأصلي أو أي نسخة مستعادة',
-                    () async {
-                      final notebooks = await store.notebooks();
-                      if (!settingsContext.mounted) return;
-                      final id = await showModalBottomSheet<String>(
-                        context: settingsContext,
-                        isScrollControlled: true,
-                        builder: (sheetContext) => SafeArea(
-                          child: SizedBox(
-                            height: MediaQuery.sizeOf(sheetContext).height * .6,
-                            child: Column(
-                              children: [
-                                const Padding(
-                                  padding: EdgeInsets.all(AppSpace.lg),
-                                  child: Text(
-                                    'دفاتر الحساب',
-                                    style: TextStyle(
-                                      fontSize: AppTypeSize.title,
-                                      fontWeight: FontWeight.w700,
+                  const SizedBox(height: 20),
+                  AccountOptionGroup(
+                    title: 'دفاتر الحساب',
+                    children: [
+                      option(
+                        Icons.library_books_outlined,
+                        'التبديل بين الدفاتر',
+                        'فتح الدفتر الأصلي أو أي نسخة مستعادة',
+                        () async {
+                          final notebooks = await store.notebooks();
+                          if (!settingsContext.mounted) return;
+                          final id = await showModalBottomSheet<String>(
+                            context: settingsContext,
+                            isScrollControlled: true,
+                            builder: (sheetContext) => SafeArea(
+                              child: SizedBox(
+                                height:
+                                    MediaQuery.sizeOf(sheetContext).height * .6,
+                                child: Column(
+                                  children: [
+                                    const Padding(
+                                      padding: EdgeInsets.all(AppSpace.lg),
+                                      child: Text(
+                                        'دفاتر الحساب',
+                                        style: TextStyle(
+                                          fontSize: AppTypeSize.title,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                    Expanded(
+                                      child: ListView.builder(
+                                        itemCount: notebooks.length,
+                                        itemBuilder: (_, i) {
+                                          final notebook = notebooks[i];
+                                          final active =
+                                              notebook['id'] == doc?['id'];
+                                          return ListTile(
+                                            leading: Icon(
+                                              active
+                                                  ? Icons.check_circle_rounded
+                                                  : Icons.book_outlined,
+                                              color: AppColors.primary,
+                                            ),
+                                            title: Text(
+                                              notebook['name'].toString(),
+                                            ),
+                                            subtitle: Text(
+                                              '${(notebook['customers'] as List).length} عميل • ${(notebook['entries'] as List).length} حركة • ${CurrencyCatalog.forCode(notebook['currency'].toString()).name}',
+                                            ),
+                                            trailing: active
+                                                ? const Text('الحالي')
+                                                : null,
+                                            onTap: () => Navigator.pop(
+                                              sheetContext,
+                                              notebook['id'].toString(),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                Expanded(
-                                  child: ListView.builder(
-                                    itemCount: notebooks.length,
-                                    itemBuilder: (_, i) {
-                                      final notebook = notebooks[i];
-                                      final active =
-                                          notebook['id'] == doc?['id'];
-                                      return ListTile(
-                                        leading: Icon(
-                                          active
-                                              ? Icons.check_circle_rounded
-                                              : Icons.book_outlined,
-                                          color: AppColors.primary,
-                                        ),
-                                        title: Text(
-                                          notebook['name'].toString(),
-                                        ),
-                                        subtitle: Text(
-                                          '${(notebook['customers'] as List).length} عميل • ${(notebook['entries'] as List).length} حركة • ${CurrencyCatalog.forCode(notebook['currency'].toString()).name}',
-                                        ),
-                                        trailing: active
-                                            ? const Text('الحالي')
-                                            : null,
-                                        onTap: () => Navigator.pop(
-                                          sheetContext,
-                                          notebook['id'].toString(),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
-                          ),
-                        ),
-                      );
-                      if (id == null || !mounted) return;
-                      await store.selectNotebook(id);
-                      setState(() {
-                        selected = null;
-                        tab = 0;
-                      });
-                      await reload();
-                    },
+                          );
+                          if (id == null || !mounted) return;
+                          await store.selectNotebook(id);
+                          setState(() {
+                            selected = null;
+                            tab = 0;
+                          });
+                          await reload();
+                        },
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'النسخ الاحتياطي والاستعادة',
-                    style: TextStyle(
-                      fontSize: AppTypeSize.action,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.primaryDark,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  option(
-                    Icons.save_alt_rounded,
-                    'حفظ نسخة على الجهاز',
-                    'اختر مجلدًا على الجهاز لحفظ ملف النسخة',
-                    doc == null ? null : saveLocalBackup,
-                  ),
-                  option(
-                    AppIcons.share,
-                    'مشاركة نسخة احتياطية',
-                    'إنشاء ملف ومشاركته مع اختيار حماية بكلمة مرور',
-                    doc == null ? null : backup,
-                  ),
-                  const SizedBox(height: 12),
-                  option(
-                    Icons.restore_rounded,
-                    'استعادة من ملف',
-                    'اختيار نسخة احتياطية بصيغة JSON',
-                    restore,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    doc != null
+                  AccountOptionGroup(
+                    title: 'النسخ الاحتياطي والاستعادة',
+                    note: doc != null
                         ? 'تُفتح النسخة المستعادة كدفتر منفصل، مع الاحتفاظ بدفترك الحالي.'
                         : 'أنشئ دفترًا أو استعد نسخة لتفعيل خيارات الحفظ.',
-                    style: const TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: AppTypeSize.detail,
-                    ),
+                    children: [
+                      option(
+                        Icons.save_alt_rounded,
+                        'حفظ نسخة على الجهاز',
+                        'اختر مجلدًا على الجهاز لحفظ ملف النسخة',
+                        doc == null ? null : saveLocalBackup,
+                      ),
+                      option(
+                        AppIcons.share,
+                        'مشاركة نسخة احتياطية',
+                        'إرسال ملف يمكن حمايته بكلمة مرور',
+                        doc == null ? null : backup,
+                      ),
+                      option(
+                        Icons.restore_rounded,
+                        'استعادة من ملف',
+                        'اختيار نسخة احتياطية بصيغة JSON',
+                        restore,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    'الأمان',
-                    style: TextStyle(
-                      fontSize: AppTypeSize.action,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.primaryDark,
-                    ),
+                  AccountOptionGroup(
+                    title: 'الحماية',
+                    children: [
+                      option(
+                        AppIcons.lock,
+                        'قفل التطبيق والبصمة',
+                        'إدارة حماية الدخول على هذا الجهاز',
+                        () async {
+                          await Navigator.pushNamed(
+                            settingsContext,
+                            AppRoutes.appLockSettings,
+                          );
+                        },
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  option(
-                    AppIcons.lock,
-                    'قفل التطبيق والبصمة',
-                    'إدارة حماية الدخول على هذا الجهاز',
-                    () async {
-                      await Navigator.pushNamed(
-                        settingsContext,
-                        AppRoutes.appLockSettings,
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'المساعدة والمعلومات القانونية',
-                    style: TextStyle(
-                      fontSize: AppTypeSize.action,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.primaryDark,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  option(
-                    Icons.support_agent_rounded,
-                    'التواصل مع الدعم',
-                    'المساعدة الفنية والاستفسارات',
-                    () async {
-                      await openSupportSheet(settingsContext);
-                    },
-                  ),
-                  option(
-                    Icons.privacy_tip_outlined,
-                    'سياسة الخصوصية وشروط الاستخدام',
-                    'حماية البيانات وضوابط استخدام المنصة',
-                    () async {
-                      await openLegalAndPrivacySheet(settingsContext);
-                    },
+                  AccountOptionGroup(
+                    title: 'المساعدة',
+                    children: [
+                      option(
+                        Icons.support_agent_rounded,
+                        'التواصل مع الدعم',
+                        'المساعدة الفنية والاستفسارات',
+                        () async {
+                          await openSupportSheet(settingsContext);
+                        },
+                      ),
+                      option(
+                        Icons.privacy_tip_outlined,
+                        'سياسة الخصوصية وشروط الاستخدام',
+                        'حماية البيانات وضوابط استخدام المنصة',
+                        () async {
+                          await openLegalAndPrivacySheet(settingsContext);
+                        },
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -688,66 +657,65 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
             size: 32,
           ),
         ),
-        const SizedBox(height: 16),
-        Card(
-          child: Column(
-            children: [
-              if (d['transfer_state'] == 'local')
-                ListTile(
-                  leading: const Icon(Icons.edit_outlined),
-                  title: const Text('اسم الدفتر وعملته'),
-                  subtitle: Text(
-                    '${d['name']} • ${CurrencyCatalog.forCode(d['currency'].toString()).name}',
-                  ),
-                  trailing: const Icon(Icons.chevron_left_rounded),
-                  onTap: busy ? null : () => editNotebook(d),
-                ),
-              for (final code in LocalLedgerStore.currenciesIn(d))
-                ListTile(
-                  leading: const Icon(Icons.payments_outlined),
-                  title: Text(
-                    'الأرصدة • ${CurrencyCatalog.forCode(code).name}',
-                  ),
-                  subtitle: Text(balanceLine(d, code)),
-                ),
-              ListTile(
-                leading: const Icon(Icons.people_outline),
-                title: const Text('العملاء'),
-                subtitle: Text('${(d['customers'] as List).length} عميل'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.receipt_long_outlined),
-                title: const Text('الحركات المسجلة'),
-                subtitle: Text(entryCountLine(d)),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        transferSection(d),
         const SizedBox(height: 20),
+        AccountOptionGroup(
+          title: 'بيانات الدفتر',
+          children: [
+            if (d['transfer_state'] == 'local')
+              AccountOption(
+                icon: Icons.edit_outlined,
+                title: 'اسم الدفتر وعملته',
+                subtitle:
+                    '${d['name']} • ${CurrencyCatalog.forCode(d['currency'].toString()).name}',
+                onTap: busy ? null : () => editNotebook(d),
+              ),
+            for (final code in LocalLedgerStore.currenciesIn(d))
+              AccountOption.info(
+                icon: Icons.payments_outlined,
+                title: 'الأرصدة • ${CurrencyCatalog.forCode(code).name}',
+                subtitle: balanceLine(d, code),
+              ),
+            AccountOption.info(
+              icon: Icons.people_outline_rounded,
+              title: 'العملاء',
+              subtitle: '${(d['customers'] as List).length} عميل',
+            ),
+            AccountOption.info(
+              icon: Icons.receipt_long_outlined,
+              title: 'الحركات المسجلة',
+              subtitle: entryCountLine(d),
+            ),
+          ],
+        ),
         if (backupStatus != null && backupStatus!.hasData) ...[
           BackupStatusCard(
             status: backupStatus!,
             onBackup: busy ? null : () => run(saveLocalBackup),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 20),
         ],
-        OutlinedButton.icon(
-          onPressed: busy ? null : openSettings,
-          icon: const Icon(Icons.settings_outlined, size: 19),
-          label: const Text('الإعدادات'),
-        ),
-        if (d['transfer_state'] != 'transferring')
-          TextButton.icon(
-            onPressed: busy ? null : () => run(() => deleteNotebook(d)),
-            icon: const Icon(Icons.delete_outline_rounded, size: 19),
-            label: const Text('حذف هذا الدفتر من الجهاز'),
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-          ),
-        const SizedBox(height: 12),
-        const Text(
-          'تُحفظ بيانات هذا الدفتر على جهازك. احفظ نسخة احتياطية من الإعدادات لاستعادتها عند الحاجة.',
+        transferSection(d),
+        const SizedBox(height: 20),
+        AccountOptionGroup(
+          title: 'إدارة الدفتر',
+          note:
+              'تُحفظ بيانات هذا الدفتر على جهازك. احفظ نسخة احتياطية من الإعدادات لاستعادتها عند الحاجة.',
+          children: [
+            AccountOption(
+              icon: Icons.settings_outlined,
+              title: 'الإعدادات',
+              subtitle: 'الدفاتر والنسخ الاحتياطي والحماية',
+              onTap: busy ? null : openSettings,
+            ),
+            if (d['transfer_state'] != 'transferring')
+              AccountOption(
+                icon: Icons.delete_outline_rounded,
+                title: 'حذف هذا الدفتر من الجهاز',
+                subtitle: 'يطلب كتابة اسم الدفتر قبل الحذف',
+                destructive: true,
+                onTap: busy ? null : () => run(() => deleteNotebook(d)),
+              ),
+          ],
         ),
       ],
     );
