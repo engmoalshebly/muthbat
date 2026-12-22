@@ -3,6 +3,19 @@ import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// Whether [error] means the server could not be reached.
+bool isNetworkError(Object error) {
+  if (error is SocketException ||
+      error is TimeoutException ||
+      error is HttpException) {
+    return true;
+  }
+  final message = error is AuthException ? error.message : error.toString();
+  return message.contains('Failed host lookup') ||
+      message.contains('SocketException') ||
+      message.contains('ClientException');
+}
+
 /// Converts server/network failures of online-only features to Arabic text.
 ///
 /// [known] maps a fragment of the server's exception message to the Arabic

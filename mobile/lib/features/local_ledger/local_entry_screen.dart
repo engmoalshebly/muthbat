@@ -627,6 +627,11 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
         bottomNavigationBar: SafeArea(
           top: false,
           child: Container(
+            // A Scaffold leaves this bar under the keyboard; lift it so the
+            // entry can be saved while typing.
+            margin: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
             decoration: const BoxDecoration(
               color: AppColors.white,
