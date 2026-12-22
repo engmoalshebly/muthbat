@@ -15,7 +15,7 @@ export function HealthScreen({ active, fail, role, changed }: ScreenProps & { ro
     setProblem('');
     try {
       const { retried, closed } = await api.retryNotifications();
-      notify(retried ? `أُعيدت جدولة ${countText(retried, 'إشعار', 'إشعارين', 'إشعارات')}، وتصل خلال دقائق` : `لا جديد لإرساله. أُغلق ${countText(closed, 'إشعار قديم', 'إشعاران قديمان', 'إشعارات قديمة')}`);
+      notify(retried ? `أُعيدت جدولة ${countText(retried, 'إشعار', 'إشعارين', 'إشعارات')}، وتصل خلال دقائق` : `لا جديد لإرساله. أُغلق ${countText(closed, 'إشعار قديم', 'إشعاران قديمان', 'إشعارات قديمة', 'إشعارًا قديمًا')}`);
       void load();
       changed();
     } catch (e) {

@@ -41,7 +41,6 @@ export function HomeScreen({ active, fail, role, summary, error, busy, reload, g
         </div>
         <dl>
           {([
-            ['جدد هذا الأسبوع', summary?.new_users],
             ['متاجر نشطة', summary?.stores],
             ['عملاء المتاجر', summary?.customers],
             ['قيود آخر 24 ساعة', summary?.entries_today],
@@ -55,14 +54,12 @@ export function HomeScreen({ active, fail, role, summary, error, busy, reload, g
         </dl>
       </section>
 
+      {summary && tasks.length === 0 && (
+        <p className="calm"><Icon name="done" /> لا توجد مهام بانتظارك الآن</p>
+      )}
+      {tasks.length > 0 && (
       <section className="day">
         <h2>بانتظار إجراء</h2>
-        {summary && tasks.length === 0 && (
-          <div className="card task">
-            <IconBox name="done" />
-            <span><strong>لا توجد مهام بانتظارك</strong>تظهر هنا الطلبات والتنبيهات الجديدة.</span>
-          </div>
-        )}
         <div className="tasks">
           {tasks.map((t) => {
             const inside = (
@@ -87,6 +84,7 @@ export function HomeScreen({ active, fail, role, summary, error, busy, reload, g
           })}
         </div>
       </section>
+      )}
 
       <section className="day analytics" aria-busy={analytics.busy}>
         <div className="tools">
@@ -96,7 +94,7 @@ export function HomeScreen({ active, fail, role, summary, error, busy, reload, g
             options={periods.map((d) => [String(d), d === 7 ? 'آخر 7 أيام' : `آخر ${d} يومًا`])}
           />
         </div>
-        <p className="compared">الأسهم تقارن بالفترة السابقة: {days} {days === 7 ? 'أيام' : 'يومًا'} قبلها، حتى الساعة نفسها.</p>
+        <p className="compared">المقارنة مع {days} {days === 7 ? 'أيام' : 'يومًا'} قبلها، حتى الساعة نفسها.</p>
         <Problem text={analytics.error} retry={() => void analytics.load()} />
         {!analytics.data && !analytics.error && <p role="status">جارٍ حساب الأرقام…</p>}
         {analytics.data && <Board data={analytics.data} />}
