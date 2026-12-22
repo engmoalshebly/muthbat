@@ -103,11 +103,21 @@ begin
   if not private.is_support_agent((select auth.uid())) then
     raise exception 'Not authorized' using errcode = '42501';
   end if;
-  if v_text = '' then raise exception 'Response is required' using errcode = '22023'; end if;
   select * into v_request from public.account_service_requests where id = p_request_id for update;
   if not found then raise exception 'Request not found' using errcode = 'P0002'; end if;
   if v_request.status not in ('pending', 'in_progress') then
     raise exception 'Request is already closed' using errcode = '55000';
+  end if;
+  if v_text = '' then
+    -- An answered request can be closed without another reply, also when its
+    -- replies already fill the space.
+    if not coalesce(p_close, true) or coalesce(v_request.response, '') = '' then
+      raise exception 'Response is required' using errcode = '22023';
+    end if;
+    update public.account_service_requests
+       set status = 'completed', handled_at = pg_catalog.now()
+     where id = p_request_id;
+    return;
   end if;
   v_response := case when coalesce(v_request.response, '') = '' then v_text
     else v_request.response || E'\n\n' || v_text end;

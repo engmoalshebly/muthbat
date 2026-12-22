@@ -2,7 +2,7 @@
 -- Support requests reach a team that can answer, reminder rules need at least
 -- one day, and an admin's late-dispute alert stays in the merchant workspace.
 begin;
-select plan(18);
+select plan(22);
 
 insert into auth.users (
   instance_id,id,aud,role,phone,encrypted_password,phone_confirmed_at,
@@ -75,6 +75,20 @@ select throws_ok(format('update public.automation_rules set offset_days=0 where 
   '23514', null, 'SET-17: a late reminder cannot fall on the due day');
 select lives_ok(format('update public.automation_rules set offset_days=1 where business_id=%L and trigger_type=%L', current_setting('test.biz'),'after_due'),
   'SET-18: one day after is fine');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','a5533333-3333-3333-3333-333333333333',true);
+select set_config('test.req2', public.request_account_service('support','سؤال آخر')::text, true);
+select set_config('request.jwt.claim.sub','a5511111-1111-1111-1111-111111111111',true);
+select throws_ok(format('select public.support_answer(%L,%L)', current_setting('test.req2'), ''), '22023', null,
+  'SET-19: an unanswered request is not closed without a reply');
+select lives_ok(format('select public.support_answer(%L,%L,false)', current_setting('test.req2'), repeat('r',4000)),
+  'SET-20: the replies may fill the space');
+select lives_ok(format('select public.support_answer(%L,%L)', current_setting('test.req2'), ''),
+  'SET-21: a full request can still be closed');
+select ok(not exists(select 1 from jsonb_array_elements(public.support_inbox()) x where x->>'id'=current_setting('test.req2')),
+  'SET-22: it leaves the open list');
+reset role;
 
 select * from finish();
 rollback;

@@ -83,6 +83,21 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets('an answered request closes without another reply', (
+    tester,
+  ) async {
+    final inbox = _Inbox();
+    await tester.pumpWidget(_app(SupportInboxScreen(repository: inbox)));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('رد').last);
+    await tester.tap(find.text('رد').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إغلاق دون رد جديد'));
+    await tester.pumpAndSettle();
+    expect(inbox.answers, [('r2', '', true)]);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('only the team sees the way into the inbox', (tester) async {
     for (final agent in [true, false]) {
       await tester.pumpWidget(

@@ -87,7 +87,8 @@ class SupportInboxRepository {
     known: const {
       'Not authorized': 'صندوق الدعم متاح لفريق الدعم فقط.',
       'Request is already closed': 'أُغلق هذا الطلب من قبل. حدّث القائمة.',
-      'Response is too long': 'مجموع الردود على الطلب تجاوز 4000 حرف.',
+      'Response is too long':
+          'مجموع الردود تجاوز 4000 حرف. اختصر الرد، أو اتركه فارغًا لإغلاق الطلب.',
     },
   );
 }

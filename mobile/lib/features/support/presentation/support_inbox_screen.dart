@@ -66,7 +66,7 @@ class _SupportInboxScreenState extends State<SupportInboxScreen> {
     if (!mounted) return;
     TopNotice.of(context).showSnackBar(
       const SnackBar(
-        content: Text('أُرسل الرد، وسيصل إشعار به إلى صاحب الطلب.'),
+        content: Text('تم. يجد صاحب الطلب آخر رد في «طلبات الدعم».'),
         backgroundColor: AppColors.success,
       ),
     );
@@ -215,8 +215,13 @@ class _AnswerSheetState extends State<_AnswerSheet> {
     super.dispose();
   }
 
+  bool get _answered => widget.item.response?.trim().isNotEmpty == true;
+
+  /// An answered request can be closed without writing anything more.
+  bool get _closeOnly => _close && _answered && _text.text.trim().isEmpty;
+
   Future<void> _send() async {
-    if (_text.text.trim().isEmpty) {
+    if (_text.text.trim().isEmpty && !_closeOnly) {
       setState(() => _error = 'اكتب الرد أولًا.');
       return;
     }
@@ -257,6 +262,7 @@ class _AnswerSheetState extends State<_AnswerSheet> {
           TextField(
             controller: _text,
             enabled: !_sending,
+            onChanged: (_) => setState(() => _error = null),
             minLines: 3,
             maxLines: 7,
             maxLength: 2000,
@@ -278,7 +284,13 @@ class _AnswerSheetState extends State<_AnswerSheet> {
           FilledButton.icon(
             onPressed: _sending ? null : _send,
             icon: const Icon(Icons.send_rounded),
-            label: Text(_sending ? 'جارٍ الإرسال…' : 'إرسال الرد'),
+            label: Text(
+              _sending
+                  ? 'جارٍ الإرسال…'
+                  : _closeOnly
+                  ? 'إغلاق دون رد جديد'
+                  : 'إرسال الرد',
+            ),
           ),
         ],
       ),
