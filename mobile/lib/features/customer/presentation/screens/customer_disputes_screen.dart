@@ -790,7 +790,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                selected != null ? 'متابعة طلبك' : 'طلباتي للتاجر',
+                selected != null ? 'متابعة طلبك' : 'اعتراضاتي وردود المتاجر',
                 style: const TextStyle(
                   fontSize: AppTypeSize.action,
                   fontWeight: FontWeight.w700,

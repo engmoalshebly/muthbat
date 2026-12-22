@@ -73,7 +73,8 @@ class _AutomationSettingsScreenState
 
   int _toMinutes(TimeOfDay t) => t.hour * 60 + t.minute;
 
-  Future<void> _load() async {
+  /// [quiet] keeps the rules on screen while they are read again.
+  Future<void> _load({bool quiet = false}) async {
     if (!SupabaseConfig.cloudReady ||
         Supabase.instance.client.auth.currentUser == null) {
       setState(() {
@@ -83,7 +84,7 @@ class _AutomationSettingsScreenState
       return;
     }
     setState(() {
-      _loading = true;
+      _loading = !quiet;
       _error = null;
     });
     try {
@@ -140,6 +141,13 @@ class _AutomationSettingsScreenState
       });
     } catch (e) {
       if (!mounted) return;
+      // The change itself was saved; only reading the rules again failed.
+      if (quiet) {
+        TopNotice.of(context).showSnackBar(
+          const SnackBar(content: Text('حُفظ التغيير، وتعذر تحديث القائمة.')),
+        );
+        return;
+      }
       setState(() {
         _loading = false;
         _error = cloudErrorText(e);
@@ -203,16 +211,29 @@ class _AutomationSettingsScreenState
     }
   }
 
+  /// The server silently skips a row the account may not change, so an empty
+  /// answer is a refusal.
+  Future<void> _updateRule(
+    Map<String, dynamic> rule,
+    Map<String, dynamic> values,
+  ) async {
+    final changed = await Supabase.instance.client
+        .from('automation_rules')
+        .update(values)
+        .eq('id', rule['id'])
+        .select('id')
+        .timeout(_timeout);
+    if (changed.isEmpty) {
+      throw const PostgrestException(message: 'Not authorized', code: '42501');
+    }
+  }
+
   Future<void> _toggleRule(Map<String, dynamic> rule, bool active) async {
     if (!_canWrite) return;
     setState(() => _saving = true);
     try {
-      await Supabase.instance.client
-          .from('automation_rules')
-          .update({'is_active': active})
-          .eq('id', rule['id'])
-          .timeout(_timeout);
-      await _load();
+      await _updateRule(rule, {'is_active': active});
+      await _load(quiet: true);
     } catch (e) {
       if (!mounted) return;
       TopNotice.of(context).showSnackBar(
@@ -248,7 +269,7 @@ class _AutomationSettingsScreenState
             'created_by_user_id': uid,
           })
           .timeout(_timeout);
-      await _load();
+      await _load(quiet: true);
     } catch (e) {
       if (!mounted) return;
       TopNotice.of(context).showSnackBar(
@@ -304,87 +325,114 @@ class _AutomationSettingsScreenState
     final templateCtrl = TextEditingController(
       text: rule['message_template']?.toString() ?? '',
     );
+    String? daysError, templateError;
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetCtx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            0,
-            20,
-            20 + MediaQuery.viewInsetsOf(sheetCtx).bottom,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  _ruleTitle(triggerType),
-                  style: AppTypography.titleMedium(
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (triggerType == 'dispute_sla') ...[
+      builder: (_) => StatefulBuilder(
+        builder: (sheetCtx, setSheet) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              0,
+              20,
+              20 + MediaQuery.viewInsetsOf(sheetCtx).bottom,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   Text(
-                    'تنبيه داخلي للمالك والمديرين: يصل مرة كل يوم ما دام '
-                    'اعتراض بلا رد بعد هذه المهلة، ولا يُرسل للعميل.',
-                    style: AppTypography.bodySmall(
-                      color: AppColors.textSecondary,
+                    _ruleTitle(triggerType),
+                    style: AppTypography.titleMedium(
+                      color: AppColors.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 12),
-                ],
-                if (triggerType != 'on_due') ...[
-                  TextField(
-                    controller: daysCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: triggerType == 'dispute_sla'
-                          ? 'مهلة الرد (بالأيام)'
-                          : 'عدد الأيام',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                TextField(
-                  controller: templateCtrl,
-                  minLines: 3,
-                  maxLines: 5,
-                  maxLength: 1000,
-                  decoration: const InputDecoration(
-                    labelText: 'نص رسالة التذكير',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    // Only what the server fills for this kind of rule.
-                    for (final token in _templateVariables(triggerType).entries)
-                      ActionChip(
-                        label: Text(token.value),
-                        tooltip: token.key,
-                        onPressed: () {
-                          final text = templateCtrl.text;
-                          templateCtrl.text = text.isEmpty
-                              ? token.key
-                              : '$text ${token.key}';
-                        },
+                  if (triggerType == 'dispute_sla') ...[
+                    Text(
+                      'تنبيه داخلي للمالك والمديرين: يصل مرة كل يوم ما دام '
+                      'اعتراض بلا رد بعد هذه المهلة، ولا يُرسل للعميل.',
+                      style: AppTypography.bodySmall(
+                        color: AppColors.textSecondary,
                       ),
+                    ),
+                    const SizedBox(height: 12),
                   ],
-                ),
-                const SizedBox(height: 14),
-                FilledButton(
-                  onPressed: () => Navigator.pop(sheetCtx, true),
-                  child: const Text('حفظ القاعدة'),
-                ),
-              ],
+                  if (triggerType != 'on_due') ...[
+                    TextField(
+                      controller: daysCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: triggerType == 'dispute_sla'
+                            ? 'مهلة الرد (بالأيام)'
+                            : 'عدد الأيام',
+                        errorText: daysError,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextField(
+                    controller: templateCtrl,
+                    minLines: 3,
+                    maxLines: 5,
+                    maxLength: 1000,
+                    decoration: InputDecoration(
+                      labelText: 'نص رسالة التذكير',
+                      alignLabelWithHint: true,
+                      errorText: templateError,
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      // Only what the server fills for this kind of rule.
+                      for (final token in _templateVariables(
+                        triggerType,
+                      ).entries)
+                        ActionChip(
+                          label: Text(token.value),
+                          tooltip: token.key,
+                          onPressed: () {
+                            final text = templateCtrl.text;
+                            templateCtrl.text = text.isEmpty
+                                ? token.key
+                                : '$text ${token.key}';
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton(
+                    onPressed: () {
+                      // Checked here so a mistake never loses the typed text.
+                      final length = templateCtrl.text.trim().length;
+                      setSheet(() {
+                        // 0 days would duplicate the due-day reminder.
+                        daysError =
+                            ruleDays(
+                                  triggerType,
+                                  int.tryParse(daysCtrl.text.trim()),
+                                ) ==
+                                null
+                            ? 'أدخل عددًا من 1 إلى 365.'
+                            : null;
+                        templateError = length < 1 || length > 1000
+                            ? 'اكتب نصًا من 1 إلى 1000 حرف.'
+                            : null;
+                      });
+                      if (daysError == null && templateError == null) {
+                        Navigator.pop(sheetCtx, true);
+                      }
+                    },
+                    child: const Text('حفظ القاعدة'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -394,33 +442,18 @@ class _AutomationSettingsScreenState
     // its fields still use them. Nothing else listens to them, so they are
     // simply collected with the sheet.
     if (saved != true || !mounted) return;
+    // The sheet closes only with valid values. The server shifts before_due
+    // forward (today + offset) and after_due back (today - offset), so every
+    // stored offset is a positive day count.
     final template = templateCtrl.text.trim();
-    final parsedDays = int.tryParse(daysCtrl.text.trim()) ?? initialDays;
-    if (template.isEmpty || template.length > 1000) {
-      TopNotice.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('نص الرسالة يجب أن يكون بين 1 و 1000 حرف.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
-      return;
-    }
-    // The server shifts before_due forward (today + offset) and after_due
-    // back (today - offset), so every stored offset is a positive day count.
-    // before_due with 0 days would duplicate the on_due rule.
-    final clampedDays = parsedDays.clamp(
-      triggerType == 'before_due' ? 1 : 0,
-      365,
-    );
-    final signedOffset = triggerType == 'on_due' ? 0 : clampedDays;
+    final days = ruleDays(triggerType, int.tryParse(daysCtrl.text.trim()))!;
     setState(() => _saving = true);
     try {
-      await Supabase.instance.client
-          .from('automation_rules')
-          .update({'offset_days': signedOffset, 'message_template': template})
-          .eq('id', rule['id'])
-          .timeout(_timeout);
-      await _load();
+      await _updateRule(rule, {
+        'offset_days': days,
+        'message_template': template,
+      });
+      await _load(quiet: true);
       if (!mounted) return;
       TopNotice.of(context).showSnackBar(
         const SnackBar(
@@ -513,7 +546,7 @@ class _AutomationSettingsScreenState
                           style: TextStyle(fontWeight: FontWeight.w500),
                         ),
                         subtitle: const Text(
-                          'يرسل الخادم تذكيرات الاستحقاق والمتأخرات حسب القواعد النشطة. عند إيقافه لا يُرسل أي تذكير للعملاء. تصل التذكيرات داخل التطبيق للعملاء الذين ربطوا حساباتهم فقط.',
+                          'يرسل الخادم تذكيرات الاستحقاق والمتأخرات حسب القواعد النشطة. عند إيقافه لا يُرسل أي تذكير للعملاء، وتبقى تنبيهات الاعتراضات المتأخرة تصلك. تصل التذكيرات داخل التطبيق للعملاء الذين ربطوا حساباتهم فقط.',
                         ),
                       ),
                       const Divider(),
@@ -661,6 +694,12 @@ class _AutomationSettingsScreenState
             ),
     );
   }
+}
+
+/// The day count to store for a rule, or null when [entered] is out of range.
+int? ruleDays(String triggerType, int? entered) {
+  if (triggerType == 'on_due') return 0;
+  return entered == null || entered < 1 || entered > 365 ? null : entered;
 }
 
 /// Arabic counts agree with the noun: يوم واحد، يومين، 3 أيام، 11 يومًا.

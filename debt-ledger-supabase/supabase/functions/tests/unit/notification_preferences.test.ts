@@ -35,6 +35,8 @@ Deno.test("merchant notifications fall under switches the merchant can see", () 
     null,
     "customer system notices keep only the master switch",
   );
+  assertEquals(preferenceCategory(merchant("system", "support_request")), null, "support reply");
+  assertEquals(preferenceCategory(merchant("system", "support_inbox")), null, "support inbox");
   const prefs = { push_enabled: true, financial_enabled: true, disputes_enabled: true, reminders_enabled: false };
   assertEquals(pushAllowed(prefs, merchant("system", "shop_request")), false, "requests switched off");
   assertEquals(pushAllowed(prefs, merchant("ledger_disputed", "dispute")), true, "disputes still on");

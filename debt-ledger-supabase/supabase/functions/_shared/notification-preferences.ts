@@ -39,6 +39,8 @@ export function preferenceCategory(
   const { type } = notice;
   const entity = notice.data?.entity_type;
   const merchant = notice.data?.workspace === "merchant";
+  // Support replies and requests answer only to the master switch.
+  if (entity === "support_request" || entity === "support_inbox") return null;
   if (type.startsWith("dispute") || type === "ledger_disputed" || entity === "dispute") {
     return "disputes_enabled";
   }

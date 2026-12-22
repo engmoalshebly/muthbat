@@ -27,6 +27,8 @@ import '../auth/presentation/workspace_preference.dart';
 import '../merchant/data/models/dispute_model.dart';
 import '../merchant/data/models/business_customer_model.dart';
 import '../shop_requests/presentation/shop_request_chat_screen.dart';
+import '../support/presentation/account_services_screen.dart';
+import '../support/presentation/support_inbox_screen.dart';
 
 /// Server texts carry raw amounts such as "SAR 200.0000"; show them the way
 /// the rest of the app does: "200 ر.س".
@@ -400,6 +402,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       await _repository.markRead(owner, _workspace, id: row['id'] as String);
       PushNotificationService.instance.changes.value++;
       if (!_current) return;
+      if (row['entity_type'] == 'support_request') {
+        if (mounted) await AccountServicesScreen.open(context);
+        return;
+      }
+      if (row['entity_type'] == 'support_inbox') {
+        if (mounted) await SupportInboxScreen.open(context);
+        return;
+      }
       final shopRequestId = notificationShopRequestId(row);
       if (shopRequestId != null) {
         if (!mounted) return;
@@ -625,6 +635,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       'dispute' => (Icons.flag_outlined, AppColors.warningStrong),
       'shop_request' => (Icons.forum_outlined, AppColors.secondary),
       'link_request' => (Icons.link_rounded, AppColors.primary),
+      'support_request' ||
+      'support_inbox' => (Icons.support_agent_rounded, AppColors.primary),
       'business_customer' => (Icons.speed_rounded, AppColors.warningStrong),
       'ledger_entry' when title.contains('خصم') => (
         Icons.percent_rounded,

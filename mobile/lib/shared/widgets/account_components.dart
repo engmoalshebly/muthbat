@@ -143,6 +143,47 @@ class AccountOption extends StatelessWidget {
   }
 }
 
+/// A titled block of [AccountOption]s in a settings page.
+class AccountOptionGroup extends StatelessWidget {
+  const AccountOptionGroup({
+    super.key,
+    required this.title,
+    required this.children,
+  });
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 4, 8),
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              height: 16,
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(AppDecorations.radiusTiny),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              title,
+              style: AppTypography.titleSmall(
+                color: AppColors.textPrimary,
+              ).copyWith(fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+      ...children,
+    ],
+  );
+}
+
 class ReportMetrics extends StatelessWidget {
   const ReportMetrics(this.items, {super.key});
   final List<(String, String, IconData, Color)> items;

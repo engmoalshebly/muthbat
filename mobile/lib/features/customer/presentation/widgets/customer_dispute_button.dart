@@ -45,7 +45,7 @@ Future<bool> presentCustomerDispute(
     TopNotice.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'طلبك محفوظ. سنرسله للتاجر عند توفر الإنترنت. تابع رده من «طلباتي للتاجر».',
+          'طلبك محفوظ. سنرسله للتاجر عند توفر الإنترنت. تابع رده من «اعتراضاتي وردود المتاجر».',
         ),
       ),
     );

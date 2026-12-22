@@ -6,6 +6,7 @@ import 'package:local_auth/local_auth.dart';
 import 'package:muthbat/core/database/app_database.dart';
 import 'package:muthbat/core/security/app_lock_service.dart';
 import 'package:muthbat/core/security/biometric_auth.dart';
+import 'package:muthbat/features/auth/data/business_access_repository.dart';
 import 'package:muthbat/features/merchant/data/merchant_api_exception.dart';
 import 'package:muthbat/features/merchant/data/merchant_repository.dart';
 import 'package:muthbat/features/sync/presentation/rejected_operations_screen.dart';
@@ -184,6 +185,48 @@ void main() {
       rejectionReason('plan_feature_unavailable', code: 'PLN01'),
       contains('«خطتي»'),
     );
+  });
+
+  test('an admin may edit the store, other staff may not', () async {
+    const other = 'b1940000-0000-0000-0000-000000000003';
+    await db.saveBusiness({
+      'id': other,
+      'owner_user_id': 'someone-else',
+      'name': 'متجر آخر',
+      'business_type': 'grocery',
+      'currency_code': 'YER',
+      'is_active': 1,
+    });
+    Future<void> role(String value) => db.setSyncStateValue(
+      BusinessAccessRepository.cacheKey,
+      jsonEncode({'user_id': owner, 'business_id': other, 'role': value}),
+    );
+    final repository = MerchantRepository(requestSync: () {});
+    Future<void> save() => repository.updateBusinessProfile(
+      businessId: other,
+      name: 'اسم جديد',
+      businessType: 'grocery',
+      countryCode: 'YE',
+      city: '',
+      address: '',
+      contactPhone: '',
+      timezone: 'Asia/Aden',
+    );
+    Future<void> currencies() => repository.updateBusinessCurrencies(
+      businessId: other,
+      additionalCurrencies: const ['USD'],
+    );
+    final refused = throwsA(
+      isA<MerchantApiException>().having((e) => e.code, 'code', '42501'),
+    );
+    await role('cashier');
+    await expectLater(save(), refused);
+    await expectLater(currencies(), refused);
+    expect(await db.getPendingMutationsCount(), 0);
+    await role('admin');
+    await save();
+    await currencies();
+    expect(await db.getPendingMutationsCount(), 2);
   });
 
   test('the attempt that starts the lockout says so', () async {

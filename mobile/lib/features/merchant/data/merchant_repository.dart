@@ -11,6 +11,7 @@ import '../../../core/finance/money.dart';
 import '../../../core/finance/currency_info.dart';
 import '../../../core/validation/customer_phone.dart';
 import '../../../core/sync/sync_engine.dart';
+import '../../auth/data/business_access_repository.dart';
 import 'merchant_api_exception.dart';
 import 'business_logo.dart';
 import 'local_statement_totals.dart';
@@ -263,6 +264,7 @@ class MerchantRepository {
             'العملات المتاحة هي الريال اليمني والسعودي والدولار الأمريكي فقط.',
       );
     }
+    final canManage = await _managerCheck(businessId);
     final db = await AppDatabase.instance.database;
     final requestId = _uuid.v4();
     final now = DateTime.now().toUtc().toIso8601String();
@@ -274,6 +276,12 @@ class MerchantRepository {
         limit: 1,
       );
       if (rows.isEmpty) throw StateError('business_not_found');
+      if (!canManage(rows.first['owner_user_id'] as String?)) {
+        throw const MerchantApiException(
+          code: '42501',
+          message: 'تعديل العملات متاح لمالك المتجر ومديريه فقط.',
+        );
+      }
       final base = (rows.first['currency_code'] as String).toUpperCase();
       if (!CurrencyCatalog.allowedCodes.contains(base) ||
           requested.contains(base)) {
@@ -347,12 +355,26 @@ class MerchantRepository {
     return requested;
   }
 
+  /// Whether this account may edit the store's settings, given its owner: the
+  /// owner or an admin, as the server allows. The role is read before the
+  /// caller's transaction, which would otherwise wait on itself.
+  Future<bool Function(String? ownerId)> _managerCheck(
+    String businessId,
+  ) async {
+    final account = AppDatabase.instance.accountId;
+    if (account == null) return (_) => false;
+    final access = await BusinessAccessRepository().cached(account);
+    final admin = access?.businessId == businessId && access?.role == 'admin';
+    return (ownerId) => ownerId == account || admin;
+  }
+
   Future<void> updateBusinessLogo({
     required String businessId,
     required Uint8List bytes,
     required String extension,
   }) async {
     final normalizedBytes = await prepareBusinessLogo(bytes);
+    final canManage = await _managerCheck(businessId);
     final requestId = _uuid.v4();
     final db = await AppDatabase.instance.database;
     await db.transaction((txn) async {
@@ -364,11 +386,10 @@ class MerchantRepository {
         limit: 1,
       );
       if (businesses.isEmpty ||
-          AppDatabase.instance.accountId == null ||
-          businesses.first['owner_user_id'] != AppDatabase.instance.accountId) {
+          !canManage(businesses.first['owner_user_id'] as String?)) {
         throw const MerchantApiException(
           code: '42501',
-          message: 'تغيير الشعار متاح لمالك المتجر فقط.',
+          message: 'تغيير الشعار متاح لمالك المتجر ومديريه فقط.',
         );
       }
       final existing = await txn.query(
@@ -426,6 +447,7 @@ class MerchantRepository {
           : contactPhone.trim(),
       'timezone': timezone,
     };
+    final canManage = await _managerCheck(businessId);
     final db = await AppDatabase.instance.database;
     await db.transaction((txn) async {
       final businesses = await txn.query(
@@ -436,11 +458,10 @@ class MerchantRepository {
         limit: 1,
       );
       if (businesses.isEmpty ||
-          AppDatabase.instance.accountId == null ||
-          businesses.first['owner_user_id'] != AppDatabase.instance.accountId) {
+          !canManage(businesses.first['owner_user_id'] as String?)) {
         throw const MerchantApiException(
           code: '42501',
-          message: 'تعديل بيانات المتجر متاح للمالك فقط.',
+          message: 'تعديل بيانات المتجر متاح للمالك والمديرين فقط.',
         );
       }
       await txn.update(
