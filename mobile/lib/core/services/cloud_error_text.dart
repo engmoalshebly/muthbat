@@ -25,6 +25,9 @@ String cloudErrorText(
   for (final item in known.entries) {
     if (message.contains(item.key)) return item.value;
   }
+  if (message.contains('store_suspended')) {
+    return 'المتجر موقوف مؤقتًا من إدارة المنصة. تواصل مع الدعم.';
+  }
   if (message.contains('plan_feature_unavailable')) {
     return 'هذه الميزة غير متاحة في خطة المتجر الحالية. يمكن لمالك المتجر الترقية من «خطتي».';
   }

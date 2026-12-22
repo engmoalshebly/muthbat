@@ -29,6 +29,7 @@ import '../widgets/generate_statement_sheet.dart';
 import '../widgets/reversal_confirm_sheet.dart';
 import '../widgets/amend_entry_sheet.dart';
 import '../../../../shared/widgets/ledger_entry_items_section.dart';
+import '../../../platform_review/platform_review_widgets.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 
 class CustomerLedgerScreen extends ConsumerStatefulWidget {
@@ -735,6 +736,13 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
             ),
           );
         }
+      case 'report':
+        await showAbuseReportSheet(
+          context,
+          businessCustomerId: _customer.id,
+          workspace: 'merchant',
+          name: _customer.localDisplayName,
+        );
       case 'edit':
         _editCustomer();
       case 'archive':
@@ -804,6 +812,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
             itemBuilder: (_) => [
               _menuItem('messages', Icons.forum_outlined, 'المراسلات والطلبات'),
               _menuItem('whatsapp', AppIcons.whatsapp, 'مشاركة الملخص بواتساب'),
+              // Only someone with an account of their own can be reported.
+              if (_customer.linkStatus == 'linked')
+                _menuItem('report', Icons.flag_outlined, 'الإبلاغ عن العميل'),
               if (ref.read(merchantControllerProvider).isBusinessOwner) ...[
                 const PopupMenuDivider(height: 8),
                 _menuItem('edit', Icons.edit_outlined, 'تعديل بيانات العميل'),

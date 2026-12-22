@@ -320,6 +320,8 @@ String rejectionReason(String? serverError, {String? code}) {
     'Currencies with ledger entries':
         'لا يمكن إيقاف عملة عليها قيود مسجلة؛ بقيت العملات كما كانت.',
     'Business is not active': 'المتجر مغلق، فلا تُقبل عمليات جديدة عليه.',
+    'store_suspended':
+        'المتجر موقوف مؤقتًا، فلا تُقبل ديون جديدة. العملية محفوظة هنا؛ أعد المحاولة بعد رفع الإيقاف.',
     'Not authorized': 'لم تعد لديك صلاحية لهذه العملية في المتجر.',
   };
   for (final entry in known.entries) {

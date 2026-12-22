@@ -637,6 +637,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       'link_request' => (Icons.link_rounded, AppColors.primary),
       'support_request' ||
       'support_inbox' => (Icons.support_agent_rounded, AppColors.primary),
+      'store_suspension' => (
+        Icons.pause_circle_outline_rounded,
+        AppColors.warningStrong,
+      ),
+      'store_access' => (Icons.visibility_outlined, AppColors.primary),
+      'admin_alert' => (Icons.monitor_heart_outlined, AppColors.warningStrong),
       'business_customer' => (Icons.speed_rounded, AppColors.warningStrong),
       'ledger_entry' when title.contains('خصم') => (
         Icons.percent_rounded,
