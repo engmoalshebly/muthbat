@@ -85,6 +85,8 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
     '/account-screen',
   };
 
+  bool _opened = false;
+  bool _renewing = false;
   String? _promoting;
 
   void _confirmPromotion(String localId, String serverId, String account) {
@@ -150,6 +152,57 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
         ),
       );
 
+  /// The screen itself, or a cover over it while the account reconnects. The
+  /// covered screen stays mounted, so typed text is still there afterwards.
+  Widget _screen({bool waiting = false}) {
+    if (!waiting) _opened = true;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (_opened)
+          Offstage(
+            key: const ValueKey('screen'),
+            offstage: waiting,
+            child: ExcludeFocus(
+              excluding: waiting,
+              child: widget.builder(context),
+            ),
+          ),
+        if (waiting) KeyedSubtree(key: const ValueKey('wait'), child: _wait()),
+      ],
+    );
+  }
+
+  Widget _wait() => Scaffold(
+    appBar: AppBar(title: const Text('استعادة الاتصال')),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpace.xxl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'ما زلت مسجّل الدخول. تحتاج هذه الشاشة إلى إنترنت لتحديث '
+              'الاتصال بحسابك، وستعود تلقائيًا بعده.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _renewing ? null : _renew,
+              child: Text(_renewing ? 'جارٍ الاتصال…' : 'إعادة المحاولة'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Future<void> _renew() async {
+    setState(() => _renewing = true);
+    await ref.read(authControllerProvider.notifier).renewSession();
+    if (mounted) setState(() => _renewing = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final route = widget.settings.name;
@@ -161,6 +214,9 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
       return _blocked('الحساب السحابي غير متاح. يمكنك فتح دفتر الجهاز.');
     }
     final auth = ref.watch(authControllerProvider);
+    // Sign-in is offered only when no session is left to renew.
+    bool canRenew() =>
+        ref.read(authControllerProvider.notifier).canRenewSession;
     if (route == AppRoutes.recovery ||
         route == AppRoutes.otp ||
         route == AppRoutes.resetPassword) {
@@ -214,6 +270,7 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
       }
       if (auth.status != AuthStatus.authenticated) {
+        if (canRenew()) return _screen(waiting: true);
         return _blocked('سجّل الدخول لإكمال إعداد النشاط.', login: true);
       }
       if (!auth.businessAccessChecked ||
@@ -230,6 +287,10 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
       if (!auth.businessAccessChecked ||
           auth.activeBusinessId == null ||
           auth.businessRole == null) {
+        // Not checked is not the same as refused: the lookup may have failed.
+        if (!auth.businessAccessChecked && canRenew()) {
+          return _screen(waiting: true);
+        }
         if (_business != null) _invalidated = true;
         return _blocked(
           'تعذر تأكيد عضوية نشاط نشط. أعد الدخول لتحديث الوصول.',
@@ -249,6 +310,7 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
       }
       if (auth.businessRole != 'owner' &&
           auth.status != AuthStatus.authenticated) {
+        if (canRenew()) return _screen(waiting: true);
         return _blocked('يلزم الدخول للتحقق من عضوية النشاط.', login: true);
       }
       _role ??= auth.businessRole;
@@ -263,6 +325,7 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
       }
       if (ownerRoutes.contains(route) &&
           auth.status != AuthStatus.authenticated) {
+        if (canRenew()) return _screen(waiting: true);
         return _blocked('سجّل الدخول لإدارة النشاط.', login: true);
       }
       final args = widget.settings.arguments;
@@ -277,6 +340,6 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
         return _blocked('هذه البيانات لا تخص النشاط المفتوح.');
       }
     }
-    return widget.builder(context);
+    return _screen();
   }
 }
