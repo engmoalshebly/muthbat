@@ -38,6 +38,8 @@ import '../../../support/presentation/account_services_screen.dart';
 import '../../../subscription/data/subscription_repository.dart';
 import '../../../subscription/presentation/my_plan_screen.dart';
 import '../../../subscription/presentation/plan_gate.dart';
+import '../../../platform_review/platform_review_repository.dart';
+import '../../../platform_review/platform_review_widgets.dart';
 import '../../../shop_requests/data/shop_request_repository.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import '../../data/models/business_customer_model.dart';
@@ -74,6 +76,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   int _openShopRequestsCount = 0;
   PlanAccess _planAccess = PlanAccess.open;
 
+  /// The platform's message while the store is suspended.
+  String? _suspension;
+
   @override
   void initState() {
     super.initState();
@@ -99,12 +104,14 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             .loadDashboard(silent: true);
       }
       _refreshShopRequestsCount();
+      _refreshSuspension();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_currentTab == 2) {
         _refreshReports();
       }
       _refreshShopRequestsCount();
+      _refreshSuspension();
       _refreshPlanAccess();
       if (SupabaseConfig.cloudReady) {
         final auth = ref.read(authControllerProvider);
@@ -130,6 +137,24 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       if (mounted) setState(() => _openShopRequestsCount = count);
     } catch (_) {
       // Best-effort badge count; offline mode leaves it hidden.
+    }
+  }
+
+  Future<void> _refreshSuspension() async {
+    if (!SupabaseConfig.cloudReady || AppDatabase.instance.accountId == null) {
+      return;
+    }
+    final businessId = ref.read(merchantControllerProvider).businessId;
+    if (businessId.isEmpty) return;
+    try {
+      final message = await PlatformReviewRepository().suspensionMessage(
+        businessId,
+      );
+      if (mounted && message != _suspension) {
+        setState(() => _suspension = message);
+      }
+    } catch (_) {
+      // Not known now: the server still refuses what it must.
     }
   }
 
@@ -440,6 +465,12 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               ).animate().fadeIn(duration: 300.ms),
 
               const SizedBox(height: 10),
+              if (_suspension != null)
+                StoreSuspendedBanner(
+                  message: _suspension!,
+                  onSupport: () =>
+                      AccountServicesScreen.open(context, kind: 'support'),
+                ),
 
               // --- 2. كاروسيل الأرصدة متعددة العملات الفاخر (3 كروت: يمني، سعودي، دولار مع التمرير) ---
               _buildMultiCurrencyHeroCarousel(state)

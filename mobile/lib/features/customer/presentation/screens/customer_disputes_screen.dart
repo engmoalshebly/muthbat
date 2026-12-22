@@ -13,6 +13,7 @@ import '../../../../core/services/push_notification_service.dart';
 import '../../data/customer_disputes_repository.dart';
 import '../../data/customer_outbox.dart';
 import '../../data/customer_repository.dart';
+import '../../../platform_review/platform_review_widgets.dart';
 import '../../../../shared/widgets/dispute_timeline_section.dart';
 import '../../../../shared/widgets/account_components.dart';
 import '../../../../shared/widgets/home_components.dart';
@@ -619,12 +620,18 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
         _summary(dispute),
         _request(dispute),
         if (!open || dispute['resolution_note'] != null) _decision(dispute),
-        if (dispute['id'] != null)
+        if (dispute['id'] != null) ...[
           DisputeTimelineSection(
             // Reloads the events when the status or the conversation changes.
             key: ValueKey('${dispute['id']}-$status-${messages.length}'),
             disputeId: dispute['id'].toString(),
           ),
+          DisputeEscalationSection(
+            key: ValueKey('escalation-${dispute['id']}-$status'),
+            disputeId: dispute['id'].toString(),
+            workspace: 'customer',
+          ),
+        ],
         const SizedBox(height: 14),
         const HomeSectionTitle('المحادثة مع التاجر', inset: false),
         const SizedBox(height: 10),

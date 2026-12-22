@@ -20,6 +20,7 @@ import '../../data/customer_local_store.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../merchant/data/models/ledger_entry_item_model.dart';
+import '../../../platform_review/platform_review_widgets.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import 'customer_entry_details_screen.dart';
 import '../../data/models/customer_summary_model.dart';
@@ -424,7 +425,9 @@ class _CustomerAccountLedgerScreenState
                           const SizedBox(width: 6),
                           _tag(
                             disputed ? 'معترض عليه' : 'معكوس',
-                            disputed ? AppColors.warningStrong : AppColors.textMuted,
+                            disputed
+                                ? AppColors.warningStrong
+                                : AppColors.textMuted,
                           ),
                         ],
                       ],
@@ -581,6 +584,18 @@ class _CustomerAccountLedgerScreenState
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.file_download_outlined),
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            style: pageActionStyle,
+            tooltip: 'الإبلاغ عن المتجر',
+            onPressed: () => showAbuseReportSheet(
+              context,
+              businessCustomerId: widget.summary.businessCustomerId,
+              workspace: 'customer',
+              name: widget.summary.businessName,
+            ),
+            icon: const Icon(Icons.flag_outlined),
           ),
           const SizedBox(width: 12),
         ],

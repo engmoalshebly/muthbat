@@ -12,6 +12,7 @@ import '../../../app/theme/app_typography.dart';
 import '../../../core/services/cloud_error_text.dart';
 import '../../../core/services/file_export_service.dart';
 import '../../../shared/widgets/top_notice.dart';
+import '../../platform_review/platform_review_widgets.dart';
 import '../data/support_inbox_repository.dart';
 import 'support_inbox_screen.dart';
 
@@ -329,6 +330,8 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
             )
           else
             for (final r in _requests) _RequestTile(request: r),
+          // Reads again whenever the requests do.
+          MyReportsSection(key: ObjectKey(_requests)),
         ],
       ),
     ),

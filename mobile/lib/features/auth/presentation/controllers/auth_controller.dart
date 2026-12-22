@@ -2007,6 +2007,13 @@ class AuthController extends StateNotifier<AuthState> {
           code: AuthErrorCode.invalidCredentials,
         );
       }
+      if (e.code == 'user_banned' || msg.contains('user is banned')) {
+        return (
+          message:
+              'هذا الحساب موقوف من إدارة المنصة. بياناتك المحفوظة على الجهاز باقية. تواصل مع الدعم للاستفسار.',
+          code: AuthErrorCode.generic,
+        );
+      }
       if (msg.contains('already registered') ||
           msg.contains('already been registered')) {
         return (

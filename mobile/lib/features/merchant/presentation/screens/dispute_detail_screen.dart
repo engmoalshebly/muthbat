@@ -14,6 +14,7 @@ import '../../../../features/auth/presentation/controllers/auth_controller.dart'
 import '../../data/models/dispute_message_model.dart';
 import '../../data/models/dispute_model.dart';
 import '../controllers/merchant_controller.dart';
+import '../../../platform_review/platform_review_widgets.dart';
 import '../widgets/resolve_dispute_sheet.dart';
 import '../../../../shared/widgets/dispute_timeline_section.dart';
 import 'dart:async';
@@ -483,6 +484,11 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                     '${_dispute.id}-${_dispute.status}-${_messages.length}',
                   ),
                   disputeId: _dispute.id,
+                ),
+                DisputeEscalationSection(
+                  key: ValueKey('escalation-${_dispute.id}-${_dispute.status}'),
+                  disputeId: _dispute.id,
+                  workspace: 'merchant',
                 ),
                 const SizedBox(height: 14),
                 const HomeSectionTitle('المحادثة مع العميل', inset: false),
