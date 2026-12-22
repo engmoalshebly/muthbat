@@ -84,10 +84,22 @@ export const weekdays = ['الأحد', 'الاثنين', 'الثلاثاء', 'ا
 export const week = [6, 0, 1, 2, 3, 4, 5];
 export const dayParts = ['12–3 ص', '3–6 ص', '6–9 ص', '9–12 ص', '12–3 م', '3–6 م', '6–9 م', '9–12 م'];
 
+/** A line through a few scattered days draws a story that is not there. */
+export const drawable = (daily: number[]) => daily.filter(Boolean).length >= 4;
+
+/** Entries needed before the hours say anything about habits. */
+export const HABIT = 50;
+export const inHours = (hours: Analytics['hours']) => hours.reduce((n, h) => n + h[2], 0);
+
+/** Stores that recorded and were closed since are counted, but are not among the active ones. */
+export function workingNote(working: number, { working: active, opened }: Analytics['journey']): string {
+  const gone = working - active;
+  return `من المتاجر النشطة: ${full(active)} من ${full(opened)} (${share(active, opened)}%)${gone > 0 ? `. لم تعد نشطة: ${full(gone)}` : ''}`;
+}
+
 /** The busiest time, once there is enough to call it a habit. */
 export function busiest(hours: Analytics['hours']): string {
-  const total = hours.reduce((n, h) => n + h[2], 0);
-  if (total < 50) return '';
+  if (inHours(hours) < HABIT) return '';
   const [day, part] = hours.reduce((best, h) => (h[2] > best[2] ? h : best));
   return `الذروة: ${weekdays[day]} ${dayParts[part]}`;
 }
