@@ -340,13 +340,17 @@ export function matchStaff<T extends Listed>(staff: T[], filter: StaffFilter, se
 const shortDay = new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' });
 export const dayText = (iso: string) => shortDay.format(new Date(iso));
 
-/** «3 طلبات», «11 طلب», «طلبان»: the counted noun in its right form. */
-export function countText(n: number, one: string, two: string, few: string): string {
+/** From 11 to 99 a single noun takes «ًا», except after ة or اء, or when it has it already. */
+const counted = (noun: string) => (/\s|ة$|اء$|ًا$/.test(noun) ? noun : `${noun}ًا`);
+
+/** «طلبان», «3 طلبات», «11 طلبًا», «100 طلب»: the counted noun in its right form. A phrase gives its own `many`. */
+export function countText(n: number, one: string, two: string, few: string, many?: string): string {
   if (n === 1) return one;
   if (n === 2) return two;
   const last = n % 100;
-  // «واحد» belongs to one alone: «مشترك واحد», but «11 مشترك».
-  return `${n.toLocaleString('en-US')} ${last >= 3 && last <= 10 ? few : one.replace(/ واحدة?$/, '')}`;
+  // «واحد» belongs to one alone: «مشترك واحد», but «11 مشتركًا».
+  const noun = one.replace(/ واحدة?$/, '');
+  return `${n.toLocaleString('en-US')} ${last >= 3 && last <= 10 ? few : last > 10 ? many ?? counted(noun) : noun}`;
 }
 
 /** How long something has been waiting. */
