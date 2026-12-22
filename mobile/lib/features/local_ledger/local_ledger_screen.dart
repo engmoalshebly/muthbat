@@ -32,6 +32,8 @@ import '../../core/database/app_database.dart';
 import '../auth/presentation/controllers/auth_controller.dart';
 import '../auth/presentation/validators/auth_validators.dart';
 import 'local_ledger_store.dart';
+import '../../core/services/cloud_error_text.dart';
+import '../../core/services/network_status.dart';
 import '../../core/services/push_notification_service.dart';
 import '../auth/presentation/workspace_preference.dart';
 import '../auth/presentation/widgets/workspace_switcher.dart';
@@ -791,7 +793,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               ? 'هذا الدفتر فيه أكثر من عملة، ونقل الدفاتر متعددة العملات غير '
                     'متاح بعد. بياناتك محفوظة على جهازك ويمكنك مواصلة العمل.'
               : 'يُنشأ متجر جديد في حسابك بعملاء الدفتر وقيوده، بعد نسخة '
-                    'احتياطية مشفرة تلقائية.',
+                    'احتياطية مشفرة تلقائية. يحتاج النقل إلى إنترنت.',
           style: AppTypography.bodySmall(color: AppColors.textSecondary),
         ),
       ],
@@ -801,6 +803,9 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   /// Returns a reserved notebook to local use, only after the server
   /// confirms it never received it.
   Future<void> cancelTransfer() async {
+    // Offline the session may look expired; signing in is not what is missing.
+    if (!await NetworkStatus.isOnline()) throw StateError(_offlineText);
+    if (!mounted) return;
     final notebookId = doc!['id'] as String;
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
@@ -999,6 +1004,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                   ? (_isArabic(e.message) ? e.message : _notABackup)
                   : e is StateError
                   ? e.message.toString()
+                  : isNetworkError(e)
+                  ? _offlineText
                   : serviceMessage ??
                         'تعذر إكمال العملية. بياناتك محفوظة؛ حاول مجددًا.',
             ),
@@ -1265,6 +1272,10 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         'الاتصال بالحساب غير متاح في هذه النسخة. يمكنك مواصلة العمل محليًا.',
       );
     }
+    // Before the account form: offline it would ask someone who already has
+    // an account to create one.
+    if (!await NetworkStatus.isOnline()) throw StateError(_offlineText);
+    if (!mounted) return;
     if (!canUseCloudSession(
       Supabase.instance.client.auth.currentSession,
       AppDatabase.instance.accountId,
@@ -1341,7 +1352,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
       importVersion = await client
           .rpc('local_notebook_import_version')
           .timeout(const Duration(seconds: 15));
-    } catch (_) {
+    } catch (e) {
+      if (isNetworkError(e)) throw StateError(_offlineText);
       throw StateError(
         'خدمة نقل الدفتر لم تصبح متاحة بعد. تابع العمل محليًا واحتفظ بنسخة احتياطية.',
       );
@@ -2029,7 +2041,8 @@ class _LocalAccountScreenState extends ConsumerState<LocalAccountScreen> {
   final phone = TextEditingController();
   final password = TextEditingController();
   final code = TextEditingController();
-  bool signup = true;
+  // Someone whose account is already on this phone signs in again.
+  late bool signup = ref.read(authControllerProvider).userId == null;
   bool busy = false;
   bool otp = false;
   bool obscure = true;
@@ -2151,7 +2164,7 @@ class _LocalAccountScreenState extends ConsumerState<LocalAccountScreen> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'دفترك «${widget.businessName}» جاهزة. لا تحتاج إلى إدخال بياناتها من جديد.',
+                  'دفترك «${widget.businessName}» جاهز. لا تحتاج إلى إدخال بياناته من جديد.',
                   style: const TextStyle(color: AppColors.white),
                 ),
               ],
@@ -2316,5 +2329,9 @@ class BackupStatusCard extends StatelessWidget {
 
 const _notABackup =
     'الملف ليس نسخة احتياطية صالحة من مُثبَت، أو أنه تالف. اختر ملف النسخة الأصلي.';
+
+const _offlineText =
+    'هذه الخطوة تحتاج إلى إنترنت. دفترك محفوظ على جهازك ويعمل كالمعتاد؛ '
+    'أعد المحاولة عند عودة الاتصال.';
 
 bool _isArabic(String text) => RegExp(r'[\u0600-\u06FF]').hasMatch(text);

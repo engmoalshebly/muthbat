@@ -280,6 +280,10 @@ class _CreateLedgerEntrySheetState
       bottomNavigationBar: SafeArea(
         top: false,
         child: Container(
+          // Lifted above the keyboard, which a Scaffold does not do itself.
+          margin: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(context).bottom,
+          ),
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           decoration: const BoxDecoration(
             color: AppColors.white,

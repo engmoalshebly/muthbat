@@ -224,7 +224,9 @@ class PushNotificationService with WidgetsBindingObserver {
           opened.value = null;
           unawaited(_local.cancelAll());
         }
-      });
+        // A token refresh that fails offline arrives here as an error; the
+        // account controller already keeps the local session for it.
+      }, onError: (Object _) {});
       _initialized = true;
       WidgetsBinding.instance.addObserver(this);
       unawaited(retryPendingTokenDeletion());

@@ -11,6 +11,7 @@ import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/services/cloud_error_text.dart';
 import '../../../core/services/file_export_service.dart';
+import '../../../core/services/network_status.dart';
 import '../../../shared/widgets/top_notice.dart';
 import '../../platform_review/platform_review_widgets.dart';
 import '../data/support_inbox_repository.dart';
@@ -168,14 +169,44 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
     super.initState();
     _loadAgent();
     _load().then((_) {
-      if (!mounted || widget.initialKind == null) return;
+      // Offline the page itself says so; a form that cannot be sent would
+      // only lose what the person writes.
+      if (!mounted || _offline || widget.initialKind == null) return;
       widget.initialKind == 'data_export'
           ? _exportNow()
           : _compose(widget.initialKind!);
     });
   }
 
+  bool _offline = false;
+
+  Future<bool> _checkOnline() async {
+    final online = await NetworkStatus.isOnline();
+    if (mounted) setState(() => _offline = !online);
+    return online;
+  }
+
+  /// For a step the person asked for: says at once that it needs internet.
+  Future<bool> _requireOnline() async {
+    final online = await _checkOnline();
+    if (!online && mounted) {
+      TopNotice.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text(needsInternetText)));
+    }
+    return online && mounted;
+  }
+
   Future<void> _load() async {
+    if (!await _checkOnline()) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = _requests.isEmpty ? needsInternetText : null;
+        });
+      }
+      return;
+    }
     try {
       final rows = await _repository.list();
       if (mounted) {
@@ -189,6 +220,7 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
       if (mounted) {
         setState(() {
           _loading = false;
+          _offline = isNetworkError(e);
           _error = AccountServiceRepository.errorText(e);
         });
       }
@@ -203,6 +235,7 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
     if (_exporting) return;
     setState(() => _exporting = true);
     try {
+      if (!await _requireOnline()) return;
       final data = await _repository.exportMyData();
       final bytes = utf8.encode(
         const JsonEncoder.withIndent('  ').convert(data),
@@ -240,6 +273,7 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
       _requests.where((r) => r.kind == kind && r.isOpen).firstOrNull;
 
   Future<void> _compose(String kind) async {
+    if (!await _requireOnline() || !mounted) return;
     // A message sent while a request is open is added to that request.
     final existing = _open(kind);
     final sent = await showModalBottomSheet<bool>(
