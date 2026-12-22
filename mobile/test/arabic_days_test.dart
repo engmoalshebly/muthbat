@@ -10,4 +10,14 @@ void main() {
     expect(arabicDays(11), '11 يومًا');
     expect(arabicDays(30), '30 يومًا');
   });
+
+  test('only the due-day rule may have 0 days', () {
+    expect(ruleDays('on_due', null), 0);
+    for (final type in ['before_due', 'after_due', 'dispute_sla']) {
+      expect(ruleDays(type, 0), isNull);
+      expect(ruleDays(type, null), isNull);
+      expect(ruleDays(type, 366), isNull);
+      expect(ruleDays(type, 1), 1);
+    }
+  });
 }

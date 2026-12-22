@@ -1737,14 +1737,27 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 title: 'المحاسبة المتقدمة وميزان المراجعة',
                 subtitle:
                     'ميزان المراجعة، القيود اليومية، القيد اليدوي وإقفال الفترات',
-                onTap: () =>
-                    Navigator.pushNamed(context, AppRoutes.advancedAccounting),
+                badge: _planLock(PlanFeature.advancedAccounting),
+                onTap: _openAdvancedAccounting,
               ),
           ],
         ),
       ),
     );
   }
+
+  void _openAdvancedAccounting() => openGated(
+    context,
+    businessId: ref.read(merchantControllerProvider).businessId,
+    feature: PlanFeature.advancedAccounting,
+    canUpgrade:
+        (ref.read(authControllerProvider).businessRole ??
+            (ref.read(merchantControllerProvider).isBusinessOwner
+                ? 'owner'
+                : null)) ==
+        'owner',
+    onOpen: () => Navigator.pushNamed(context, AppRoutes.advancedAccounting),
+  );
 
   /// The signed-in member's role in this store, as the server grants it.
   String? get _role {
@@ -1799,10 +1812,12 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          _profileSettingsGroup(
+          AccountOptionGroup(
             title: 'إدارة المتجر',
             children: [
-              if (manages)
+              // The plan belongs to the owner's account; an admin would only
+              // see, and could pay for, a plan of their own.
+              if (_role == 'owner')
                 _profileSettingsTile(
                   icon: Icons.workspace_premium_outlined,
                   title: 'خطتي',
@@ -1854,16 +1869,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   title: 'المحاسبة المتقدمة وميزان المراجعة',
                   subtitle: 'دليل الحسابات، القيود اليومية، وإقفال الفترات',
                   badge: _planLock(PlanFeature.advancedAccounting),
-                  onTap: () => openGated(
-                    context,
-                    businessId: ref.read(merchantControllerProvider).businessId,
-                    feature: PlanFeature.advancedAccounting,
-                    canUpgrade: _role == 'owner',
-                    onOpen: () => Navigator.pushNamed(
-                      context,
-                      AppRoutes.advancedAccounting,
-                    ),
-                  ),
+                  onTap: _openAdvancedAccounting,
                 ),
               _profileSettingsTile(
                 icon: Icons.notifications_active_outlined,
@@ -1879,7 +1885,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          _profileSettingsGroup(
+          AccountOptionGroup(
             title: 'الحساب والحماية',
             children: [
               _profileSettingsTile(
@@ -1919,7 +1925,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          _profileSettingsGroup(
+          AccountOptionGroup(
             title: 'الدعم والمعلومات القانونية',
             children: [
               _profileSettingsTile(
@@ -1944,7 +1950,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          _profileSettingsGroup(
+          AccountOptionGroup(
             title: 'الحساب',
             children: [
               _profileSettingsTile(
@@ -1965,42 +1971,6 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _profileSettingsGroup({
-    required String title,
-    required List<Widget> children,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 4, 8),
-          child: Row(
-            children: [
-              Container(
-                width: 4,
-                height: 16,
-                decoration: BoxDecoration(
-                  color: AppColors.primary,
-                  borderRadius: BorderRadius.circular(
-                    AppDecorations.radiusTiny,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                title,
-                style: AppTypography.titleSmall(
-                  color: AppColors.textPrimary,
-                ).copyWith(fontWeight: FontWeight.w700),
-              ),
-            ],
-          ),
-        ),
-        ...children,
-      ],
     );
   }
 

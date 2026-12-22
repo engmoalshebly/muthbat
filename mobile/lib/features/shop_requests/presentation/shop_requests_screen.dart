@@ -217,7 +217,7 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
   @override
   Widget build(BuildContext context) {
     final title = widget.title ??
-        (widget.isCustomer ? 'طلباتي للمحلات' : 'طلبات العملاء');
+        (widget.isCustomer ? 'مراسلة المتاجر' : 'طلبات العملاء');
     final open = _requests.where((r) => ShopRequestStatus.isOpen(r.status));
     final waiting = _requests
         .where((r) => r.status == ShopRequestStatus.pending)

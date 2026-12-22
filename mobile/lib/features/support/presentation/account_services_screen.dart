@@ -12,6 +12,8 @@ import '../../../app/theme/app_typography.dart';
 import '../../../core/services/cloud_error_text.dart';
 import '../../../core/services/file_export_service.dart';
 import '../../../shared/widgets/top_notice.dart';
+import '../data/support_inbox_repository.dart';
+import 'support_inbox_screen.dart';
 
 class AccountServiceRequest {
   const AccountServiceRequest({
@@ -121,9 +123,15 @@ class AccountServiceRepository {
 
 /// «تواصل مع الدعم» و«صدّر بياناتي» مع متابعة حالة الطلب ورد الفريق.
 class AccountServicesScreen extends StatefulWidget {
-  const AccountServicesScreen({super.key, this.initialKind, this.repository});
+  const AccountServicesScreen({
+    super.key,
+    this.initialKind,
+    this.repository,
+    this.inbox,
+  });
   final String? initialKind;
   final AccountServiceRepository? repository;
+  final SupportInboxRepository? inbox;
 
   static Future<void> open(BuildContext context, {String? kind}) =>
       Navigator.of(context).push(
@@ -142,9 +150,22 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
   bool _loading = true;
   String? _error;
 
+  /// Members of the support team also get the way into their inbox.
+  bool _agent = false;
+
+  Future<void> _loadAgent() async {
+    try {
+      final agent = await (widget.inbox ?? SupportInboxRepository()).isAgent();
+      if (mounted) setState(() => _agent = agent);
+    } catch (_) {
+      // Not known now: the page works as for everyone else.
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _loadAgent();
     _load().then((_) {
       if (!mounted || widget.initialKind == null) return;
       widget.initialKind == 'data_export'
@@ -254,6 +275,15 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (_agent) ...[
+            _ServiceCard(
+              icon: Icons.inbox_outlined,
+              title: 'صندوق الدعم',
+              subtitle: 'لفريق الدعم: قراءة طلبات المستخدمين والرد عليها.',
+              onTap: () => SupportInboxScreen.open(context),
+            ),
+            const SizedBox(height: 10),
+          ],
           _ServiceCard(
             icon: Icons.support_agent_rounded,
             title: 'تواصل مع الدعم',

@@ -9,6 +9,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_icons.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../shared/widgets/custom_button.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../controllers/merchant_controller.dart';
 import '../widgets/business_logo_avatar.dart';
 import '../../data/merchant_api_exception.dart';
@@ -171,6 +172,10 @@ class _BusinessProfileEditScreenState
   @override
   Widget build(BuildContext context) {
     final business = ref.watch(merchantControllerProvider);
+    // The owner or an admin, as the server allows.
+    final canEdit =
+        business.isBusinessOwner ||
+        ref.watch(authControllerProvider).businessRole == 'admin';
     final logoPending =
         business.businessLogoSyncStatus != null &&
         business.businessLogoSyncStatus != 'dead_letter';
@@ -230,7 +235,7 @@ class _BusinessProfileEditScreenState
                   _uploadingLogo ||
                       _saving ||
                       logoPending ||
-                      !business.isBusinessOwner
+                      !canEdit
                   ? null
                   : _changeLogo,
               icon: const Icon(Icons.image_outlined),
@@ -315,14 +320,16 @@ class _BusinessProfileEditScreenState
             const SizedBox(height: 24),
             CustomButton(
               text: _saving ? 'جاري الحفظ...' : 'حفظ التغييرات',
-              onPressed: _saving || _uploadingLogo || !business.isBusinessOwner
+              onPressed: _saving || _uploadingLogo || !canEdit
                   ? null
                   : _save,
               icon: Icons.save_outlined,
             ),
             const SizedBox(height: 12),
             Text(
-              'يُحفظ التعديل على الجهاز فوراً، ثم تتم مزامنته مع الخادم عند توفر الإنترنت.',
+              canEdit
+                  ? 'يُحفظ التعديل على الجهاز فوراً، ثم تتم مزامنته مع الخادم عند توفر الإنترنت.'
+                  : 'تعديل بيانات المتجر متاح للمالك والمديرين فقط.',
               textAlign: TextAlign.center,
               style: AppTypography.bodySmall(color: AppColors.textMuted),
             ),

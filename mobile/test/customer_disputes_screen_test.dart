@@ -130,7 +130,7 @@ void main() {
       await tester.pumpAndSettle();
       CustomerDisputesRepository.changes.value++;
       await tester.pumpAndSettle();
-      expect(find.text('طلباتي للتاجر'), findsOneWidget);
+      expect(find.text('اعتراضاتي وردود المتاجر'), findsOneWidget);
       expect(find.text('متابعة طلبك'), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -156,7 +156,7 @@ void main() {
     expect(find.text('كل طلباتك في مكان واحد'), findsNothing);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('طلباتي للتاجر'), findsOneWidget);
+    expect(find.text('اعتراضاتي وردود المتاجر'), findsOneWidget);
     expect(find.byType(ChoiceChip), findsNothing);
     expect(tester.takeException(), isNull);
   });

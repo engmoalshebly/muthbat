@@ -9,6 +9,7 @@ import '../../../app/theme/app_icons.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/sync/sync_engine.dart';
 import '../../../core/sync/sync_policy.dart';
+import '../../auth/data/business_access_repository.dart';
 import '../../subscription/presentation/my_plan_screen.dart';
 
 /// قائمة صريحة ودائمة للأوامر التي رفضها الخادم.
@@ -26,10 +27,27 @@ class RejectedOperationsScreen extends StatefulWidget {
 class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
   late Future<List<Map<String, dynamic>>> _operations;
 
+  /// Staff can't upgrade: the plan belongs to the store's owner.
+  bool _staff = false;
+
   @override
   void initState() {
     super.initState();
     _operations = _load();
+    _loadRole();
+  }
+
+  Future<void> _loadRole() async {
+    final account = AppDatabase.instance.accountId;
+    if (account == null) return;
+    try {
+      final access = await BusinessAccessRepository().cached(account);
+      if (mounted && access != null && access.role != 'owner') {
+        setState(() => _staff = true);
+      }
+    } catch (_) {
+      // Unknown role: the button stays, and the server decides.
+    }
   }
 
   Future<List<Map<String, dynamic>>> _load() =>
@@ -98,6 +116,7 @@ class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
               separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (context, index) => _RejectedOperationCard(
                 operation: rows[index],
+                staff: _staff,
                 onRetry: _retry,
                 onDiscard: _discard,
               ),
@@ -112,11 +131,13 @@ class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
 class _RejectedOperationCard extends StatelessWidget {
   const _RejectedOperationCard({
     required this.operation,
+    required this.staff,
     required this.onRetry,
     required this.onDiscard,
   });
 
   final Map<String, dynamic> operation;
+  final bool staff;
   final Future<void> Function(String requestId) onRetry;
   final Future<void> Function(String requestId) onDiscard;
 
@@ -173,10 +194,13 @@ class _RejectedOperationCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                if (isPlanLimit) ...[
+                if (isPlanLimit && !staff) ...[
                   OutlinedButton.icon(
                     onPressed: () => MyPlanScreen.open(context),
-                    icon: const Icon(Icons.workspace_premium_outlined, size: 18),
+                    icon: const Icon(
+                      Icons.workspace_premium_outlined,
+                      size: 18,
+                    ),
                     label: const Text('ترقية الخطة'),
                   ),
                   const SizedBox(width: 8),

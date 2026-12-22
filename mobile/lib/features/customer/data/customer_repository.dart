@@ -386,7 +386,7 @@ class CustomerRepository {
   String friendlyError(Object e) {
     final raw = e.toString();
     if (raw.contains('active dispute already exists')) {
-      return 'لديك طلب سابق لهذه العملية. افتح «طلباتي للتاجر» لمتابعته.';
+      return 'لديك اعتراض سابق على هذه العملية. افتح «اعتراضاتي وردود المتاجر» لمتابعته.';
     }
     if (raw.contains('Dispute is already resolved')) {
       return 'تم إغلاق الاعتراض. حدّث الصفحة لعرض النتيجة؛ لم يُرسل الرد.';

@@ -226,7 +226,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('طلباتي للمحلات'), findsOneWidget);
+      expect(find.text('مراسلة المتاجر'), findsOneWidget);
       expect(find.text('المفتوحة (0)'), findsOneWidget);
       expect(find.text('المنتهية (0)'), findsOneWidget);
       expect(find.text('طلب جديد'), findsOneWidget);

@@ -457,8 +457,9 @@ Deno.serve(async (request) => {
                   business_id: rule.business_id,
                   dispute_id: dispute.id,
                 },
-                p_push: rule.channel === "push" &&
-                  (settings?.allow_push ?? true),
+                // The reminder switch is about customers; this alert is
+                // the store's own and follows its notification settings.
+                p_push: rule.channel === "push",
               },
             );
             if (dispatchError) throw dispatchError;

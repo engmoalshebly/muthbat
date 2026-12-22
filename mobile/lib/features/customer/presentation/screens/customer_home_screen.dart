@@ -481,7 +481,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               : Text(
                   [
                     if (failedDisputes > 0)
-                      'الاعتراضات والردود: افتح «طلباتي للتاجر» لإعادة الإرسال.',
+                      'الاعتراضات والردود: افتح «اعتراضاتي وردود المتاجر» لإعادة الإرسال.',
                     if (failedConfirms > 0)
                       'التأكيدات: أعد المحاولة من بطاقة القيد في «القيود».',
                   ].join('\n'),
@@ -1134,90 +1134,113 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             ),
           ),
           const SizedBox(height: 14),
-          _accountAction(
-            icon: Icons.person_outline_rounded,
-            title: 'الملف الشخصي للعميل',
-            subtitle: 'تعديل اسمك المستقل كعميل، المدينة، والصورة الشخصية',
-            onTap: () =>
-                PersonalProfileSheet.open(context, customerWorkspace: true),
-          ),
-          _accountAction(
-            icon: Icons.forum_outlined,
-            title: 'طلباتي للتاجر',
-            subtitle: 'عرض رد التاجر على مشكلتك',
-            onTap: _openMyDisputes,
-          ),
-          _accountAction(
-            icon: Icons.storefront_outlined,
-            title: 'طلبات المحل والمراسلة',
-            subtitle: 'إرسال طلبات للمحل ومتابعة المحادثة',
-            onTap: () => ShopRequestsScreen.openCustomer(
-              context,
-              targets: _shopTargets(ref.read(customerControllerProvider)),
-            ),
-          ),
-          _accountAction(
-            icon: Icons.dashboard_customize_outlined,
-            title: 'مساحات العمل',
-            subtitle: 'التبديل بين حساب العميل والتاجر',
-            onTap: () => Navigator.pushNamed(context, AppRoutes.workspaces),
-          ),
-          _accountAction(
-            icon: Icons.phonelink_lock_outlined,
-            title: 'قفل التطبيق',
-            subtitle: 'إدارة حماية التطبيق',
-            onTap: () =>
-                Navigator.pushNamed(context, AppRoutes.appLockSettings),
-          ),
-          _accountAction(
-            icon: Icons.notifications_active_outlined,
-            title: 'الإشعارات والتنبيهات',
-            subtitle: 'اختيار التنبيهات التي تصلك',
-            onTap: () => Navigator.of(context).push(
-              AppRoutes.accountPage(
-                builder: (_) =>
-                    const NotificationSettingsScreen(workspace: 'customer'),
+          AccountOptionGroup(
+            title: 'حساباتي لدى المتاجر',
+            children: [
+              _accountAction(
+                icon: Icons.flag_outlined,
+                title: 'اعتراضاتي وردود المتاجر',
+                subtitle: 'متابعة اعتراضاتك على العمليات وردود المتاجر عليها',
+                onTap: _openMyDisputes,
               ),
-            ),
+              _accountAction(
+                icon: Icons.forum_outlined,
+                title: 'مراسلة المتاجر',
+                subtitle: 'إرسال طلب أو رسالة لمتجر ومتابعة المحادثة',
+                onTap: () => ShopRequestsScreen.openCustomer(
+                  context,
+                  targets: _shopTargets(ref.read(customerControllerProvider)),
+                ),
+              ),
+              _accountAction(
+                icon: Icons.notifications_active_outlined,
+                title: 'الإشعارات والتنبيهات',
+                subtitle: 'اختيار التنبيهات التي تصلك',
+                onTap: () => Navigator.of(context).push(
+                  AppRoutes.accountPage(
+                    builder: (_) =>
+                        const NotificationSettingsScreen(workspace: 'customer'),
+                  ),
+                ),
+              ),
+            ],
           ),
-          _accountAction(
-            icon: Icons.lock_reset_rounded,
-            title: 'تغيير كلمة المرور',
-            subtitle: 'تحديث كلمة مرور حسابك',
-            onTap: () => Navigator.pushNamed(context, AppRoutes.changePassword),
+          const SizedBox(height: 12),
+          AccountOptionGroup(
+            title: 'الحساب والحماية',
+            children: [
+              _accountAction(
+                icon: Icons.person_outline_rounded,
+                title: 'الملف الشخصي للعميل',
+                subtitle: 'تعديل اسمك المستقل كعميل، المدينة، والصورة الشخصية',
+                onTap: () =>
+                    PersonalProfileSheet.open(context, customerWorkspace: true),
+              ),
+              _accountAction(
+                icon: Icons.phonelink_lock_outlined,
+                title: 'قفل التطبيق والبصمة',
+                subtitle: 'إدارة حماية التطبيق',
+                onTap: () =>
+                    Navigator.pushNamed(context, AppRoutes.appLockSettings),
+              ),
+              _accountAction(
+                icon: Icons.lock_reset_rounded,
+                title: 'تغيير كلمة المرور',
+                subtitle: 'تحديث كلمة مرور حسابك',
+                onTap: () => Navigator.pushNamed(context, AppRoutes.changePassword),
+              ),
+              _accountAction(
+                icon: Icons.dashboard_customize_outlined,
+                title: 'مساحات العمل',
+                subtitle: 'التبديل بين حساب العميل والتاجر',
+                onTap: () => Navigator.pushNamed(context, AppRoutes.workspaces),
+              ),
+            ],
           ),
-          _accountAction(
-            icon: Icons.support_agent_rounded,
-            title: 'التواصل مع الدعم',
-            subtitle: 'المساعدة الفنية والاستفسارات',
-            onTap: () => openSupportSheet(context),
+          const SizedBox(height: 12),
+          AccountOptionGroup(
+            title: 'الدعم والمعلومات القانونية',
+            children: [
+              _accountAction(
+                icon: Icons.support_agent_rounded,
+                title: 'التواصل مع الدعم',
+                subtitle: 'المساعدة الفنية والاستفسارات',
+                onTap: () => openSupportSheet(context),
+              ),
+              _accountAction(
+                icon: Icons.confirmation_number_outlined,
+                title: 'طلبات الدعم وتصدير البيانات',
+                subtitle:
+                    'إرسال تذكرة دعم ومتابعة الرد، وتنزيل نسخة من بياناتك فورًا',
+                onTap: () => AccountServicesScreen.open(context),
+              ),
+              _accountAction(
+                icon: Icons.privacy_tip_outlined,
+                title: 'سياسة الخصوصية وشروط الاستخدام',
+                subtitle: 'حماية البيانات وضوابط استخدام المنصة',
+                onTap: () => openLegalAndPrivacySheet(context),
+              ),
+            ],
           ),
-          _accountAction(
-            icon: Icons.confirmation_number_outlined,
-            title: 'طلبات الدعم وتصدير البيانات',
-            subtitle:
-                'إرسال تذكرة دعم ومتابعة الرد، وتنزيل نسخة من بياناتك فورًا',
-            onTap: () => AccountServicesScreen.open(context),
-          ),
-          _accountAction(
-            icon: Icons.privacy_tip_outlined,
-            title: 'سياسة الخصوصية وشروط الاستخدام',
-            subtitle: 'حماية البيانات وضوابط استخدام المنصة',
-            onTap: () => openLegalAndPrivacySheet(context),
-          ),
-          _accountAction(
-            icon: Icons.logout_rounded,
-            title: 'تسجيل الخروج',
-            subtitle: 'الخروج من الحساب الحالي',
-            destructive: true,
-            onTap: () => confirmAccountSignOut(context, ref),
-          ),
-          _accountAction(
-            icon: Icons.delete_forever_outlined,
-            title: 'حذف الحساب',
-            subtitle: 'حذف حسابك وبياناتك نهائيًا',
-            destructive: true,
-            onTap: () => confirmAccountDeletion(context, ref),
+          const SizedBox(height: 12),
+          AccountOptionGroup(
+            title: 'الحساب',
+            children: [
+              _accountAction(
+                icon: Icons.logout_rounded,
+                title: 'تسجيل الخروج',
+                subtitle: 'الخروج من الحساب الحالي',
+                destructive: true,
+                onTap: () => confirmAccountSignOut(context, ref),
+              ),
+              _accountAction(
+                icon: Icons.delete_forever_outlined,
+                title: 'حذف الحساب',
+                subtitle: 'حذف حسابك وبياناتك نهائيًا',
+                destructive: true,
+                onTap: () => confirmAccountDeletion(context, ref),
+              ),
+            ],
           ),
         ],
       ),
