@@ -64,6 +64,18 @@ class _CreateLedgerEntrySheetState
   final List<_ItemDraftRow> _itemRows = [];
   String? _itemsError;
 
+  /// Why the last attempt to save was refused, such as the credit limit.
+  /// Stays above the save button until the amount or currency changes.
+  String? _saveError;
+
+  String _refusedAmount = '';
+
+  void _onAmountChanged() {
+    // The controller also reports cursor moves, which must not hide the reason.
+    if (_saveError == null || _amountController.text == _refusedAmount) return;
+    setState(() => _saveError = null);
+  }
+
   CurrencyInfo _currencyInfo(String code) => CurrencyCatalog.forCode(
     code,
     ref.read(merchantControllerProvider).currencies,
@@ -73,6 +85,7 @@ class _CreateLedgerEntrySheetState
   void initState() {
     super.initState();
     _entryType = widget.initialType;
+    _amountController.addListener(_onAmountChanged);
     final dashboardCurrency = ref
         .read(merchantControllerProvider)
         .currencyCode
@@ -179,13 +192,27 @@ class _CreateLedgerEntrySheetState
       if (items == null) return;
       _syncAmountFromItems();
     }
-    if (!_formKey.currentState!.validate()) return;
+    final invalid = _formKey.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      // The field may be scrolled away or under the keyboard; without this
+      // the button seems to do nothing.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await Scrollable.ensureVisible(
+        invalid.first.context,
+        alignment: 0.2,
+        duration: const Duration(milliseconds: 200),
+      );
+      return;
+    }
 
     final money = Money.fromCurrencyText(
       _amountController.text.trim(),
       decimalScale: _currencyInfo(_selectedCurrency).decimalScale,
     );
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _saveError = null;
+    });
     final amount = money.toDouble();
     final desc = _descController.text.trim();
     final dueDateStr = _dueDate?.toIso8601String().split('T')[0];
@@ -215,7 +242,15 @@ class _CreateLedgerEntrySheetState
         );
 
     if (mounted) {
-      setState(() => _isSubmitting = false);
+      setState(() {
+        _isSubmitting = false;
+        if (!success) {
+          _refusedAmount = _amountController.text;
+          _saveError =
+              ref.read(merchantControllerProvider).lastError ??
+              'لم تُحفظ العملية. حاول مرة أخرى.';
+        }
+      });
       if (success) {
         Navigator.pop(context, true);
         final currSymbol = _currencyInfo(_selectedCurrency).symbol;
@@ -289,39 +324,79 @@ class _CreateLedgerEntrySheetState
             color: AppColors.white,
             border: Border(top: BorderSide(color: AppColors.borderLight)),
           ),
-          child: FilledButton.icon(
-            onPressed: _isSubmitting ? null : _handleSubmit,
-            style: FilledButton.styleFrom(
-              backgroundColor: accent,
-              foregroundColor: AppColors.white,
-              minimumSize: const Size.fromHeight(48),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(
-                  AppDecorations.radiusControl,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_saveError != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.error.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusMedium,
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          color: AppColors.error,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _saveError!,
+                            style: const TextStyle(
+                              color: AppColors.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              FilledButton.icon(
+                onPressed: _isSubmitting ? null : _handleSubmit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: AppColors.white,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
+                  ),
+                ),
+                icon: _isSubmitting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.white,
+                        ),
+                      )
+                    : const Icon(Icons.check_rounded, size: 22),
+                label: Text(
+                  _isSubmitting
+                      ? 'جارٍ الحفظ…'
+                      : isDebt
+                      ? 'حفظ الدين'
+                      : 'حفظ السداد',
+                  style: const TextStyle(
+                    fontSize: AppTypeSize.action,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-            icon: _isSubmitting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColors.white,
-                    ),
-                  )
-                : const Icon(Icons.check_rounded, size: 22),
-            label: Text(
-              _isSubmitting
-                  ? 'جارٍ الحفظ…'
-                  : isDebt
-                  ? 'حفظ الدين'
-                  : 'حفظ السداد',
-              style: const TextStyle(
-                fontSize: AppTypeSize.action,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            ],
           ),
         ),
       ),
@@ -557,6 +632,7 @@ class _CreateLedgerEntrySheetState
     selectedColor: _entryType == 'debt' ? AppColors.debtRed : AppColors.primary,
     onSelected: (value) => setState(() {
       _entryType = value;
+      _saveError = null;
       _selectedCategory = _entryType == 'debt' ? 'goods' : 'cash';
     }),
   );
@@ -604,6 +680,7 @@ class _CreateLedgerEntrySheetState
       initialValue: _selectedCurrency,
       onSelected: (value) => setState(() {
         _selectedCurrency = value;
+        _saveError = null;
         _syncAmountFromItems();
       }),
       itemBuilder: (_) => [

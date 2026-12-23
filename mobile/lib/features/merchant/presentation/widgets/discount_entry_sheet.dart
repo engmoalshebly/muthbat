@@ -93,8 +93,11 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
         );
       } else {
         TopNotice.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('حدث خطأ أثناء تسجيل الخصم. حاول مرة أخرى.'),
+          SnackBar(
+            content: Text(
+              ref.read(merchantControllerProvider).lastError ??
+                  'حدث خطأ أثناء تسجيل الخصم. حاول مرة أخرى.',
+            ),
             backgroundColor: AppColors.error,
             behavior: SnackBarBehavior.floating,
           ),
@@ -114,7 +117,9 @@ class _DiscountEntrySheetState extends ConsumerState<DiscountEntrySheet> {
       ),
       decoration: const BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppDecorations.radiusSheet),
+        ),
       ),
       child: Form(
         key: _formKey,

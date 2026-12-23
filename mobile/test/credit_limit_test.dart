@@ -76,7 +76,16 @@ void main() {
       expect(await store.getPendingMutations(), isEmpty);
 
       await entry('debt', 4000);
-      await expectLater(entry('debt', 1001), overLimit());
+      await expectLater(
+        entry('debt', 1001),
+        throwsA(
+          isA<MerchantApiException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('عليه الآن 4000'), contains('المتاح الآن 1000')),
+          ),
+        ),
+      );
       await entry('payment', 500);
       await entry('debt', 1500);
       await expectLater(entry('debt', 1), overLimit());
@@ -141,6 +150,7 @@ void main() {
     Future<List<CustomerEdit?>> open(
       WidgetTester tester, {
       double? limit = 5000,
+      Map<String, double> balances = const {},
     }) async {
       final results = <CustomerEdit?>[];
       final customer = BusinessCustomerModel.fromMap({
@@ -151,7 +161,7 @@ void main() {
         'link_status': 'unlinked',
         'created_at': '2026-12-23T00:00:00Z',
         'updated_at': '2026-12-23T00:00:00Z',
-      }, const {});
+      }, balances);
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
@@ -196,6 +206,25 @@ void main() {
       await open(tester);
       expect(tester.takeException(), isNull);
       expect(find.text('حفظ').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('warns when the limit is not above what is owed', (
+      tester,
+    ) async {
+      final results = await open(tester, balances: {'YER': 4500, 'SAR': 20});
+      final warning = find.textContaining('لن يُقبل عليه دين جديد');
+      expect(warning, findsNothing);
+      await tester.enterText(field, '1000');
+      await tester.pump();
+      expect(warning, findsOneWidget);
+      expect(find.textContaining('4,500'), findsOneWidget);
+      await tester.enterText(field, '10000');
+      await tester.pump();
+      expect(warning, findsNothing);
+      await tester.enterText(field, '1000');
+      await tester.pump();
+      await save(tester);
+      expect(results.single!.creditLimit, 1000, reason: 'still allowed');
     });
 
     testWidgets('an empty limit means none', (tester) async {

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../../../core/finance/amount_input_formatter.dart';
+import '../../../../core/finance/currency_info.dart';
 import '../../../auth/presentation/validators/auth_validators.dart';
 import '../../data/models/business_customer_model.dart';
 
@@ -54,6 +56,28 @@ class _EditCustomerDialogState extends State<EditCustomerDialog> {
     super.dispose();
   }
 
+  /// What the customer owes, most first, such as "4,500 ر.ي".
+  late final _owed =
+      widget.customer.currencyBalances.entries
+          .where((entry) => entry.value > 0)
+          .toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+
+  String _owedText(MapEntry<String, double> entry) =>
+      '${NumberFormat('#,##0.##', 'en').format(entry.value)} '
+      '${CurrencyCatalog.forCode(entry.key).symbol}';
+
+  /// The limit is the most the customer may owe in all, not an amount added
+  /// to what they owe. A lower one is allowed, and stops new debts.
+  String? get _belowBalance {
+    final limit = _amount(_limit.text);
+    if (limit == null) return null;
+    final over = _owed.where((entry) => entry.value >= limit);
+    if (over.isEmpty) return null;
+    return 'على العميل الآن ${over.map(_owedText).join(' و')}. '
+        'بهذا الحد لن يُقبل عليه دين جديد حتى يسدد.';
+  }
+
   void _save() {
     if (!_formKey.currentState!.validate()) return;
     Navigator.pop<CustomerEdit>(context, (
@@ -79,6 +103,7 @@ class _EditCustomerDialogState extends State<EditCustomerDialog> {
             ),
             TextFormField(
               controller: _limit,
+              onChanged: (_) => setState(() {}),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -86,7 +111,8 @@ class _EditCustomerDialogState extends State<EditCustomerDialog> {
               decoration: const InputDecoration(
                 labelText: 'الحد الائتماني',
                 helperText:
-                    'يُطبّق على رصيد كل عملة على حدة. اتركه فارغًا إن لم ترد حدًا.',
+                    'أقصى مبلغ إجمالي يمكن أن يكون على العميل في كل عملة. '
+                    'اتركه فارغًا إن لم ترد حدًا.',
                 helperMaxLines: 3,
               ),
               validator: (value) {
@@ -98,6 +124,20 @@ class _EditCustomerDialogState extends State<EditCustomerDialog> {
                     : null;
               },
             ),
+            if (_belowBalance case final warning?)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    warning,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
             TextFormField(
               controller: _note,
               maxLines: 3,

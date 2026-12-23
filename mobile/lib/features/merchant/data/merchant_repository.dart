@@ -962,6 +962,7 @@ class MerchantRepository {
         code: 'credit_limit_exceeded',
         message:
             'هذا الدين يتجاوز الحد الائتماني للعميل (${show(limit)}). '
+            '${snapshot.balanceMinor > 0 ? 'عليه الآن ${show(snapshot.balanceMinor)}. ' : ''}'
             '${room > 0 ? 'المتاح الآن ${show(room)}.' : 'لا يوجد رصيد ائتماني متاح.'} '
             'ارفع الحد من ملف العميل أو سجّل مبلغًا أقل.',
       );
