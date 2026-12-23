@@ -46,6 +46,21 @@ class AppDatabase {
     return db is Database ? db.transaction((txn) => action(txn)) : action(db);
   }
 
+  /// A customer added on this device gets the server's id at the first sync.
+  /// A screen opened before that still holds the `cust-*` id: without this,
+  /// its next entry finds no customer, so no credit limit either, and is
+  /// saved under an id no customer has.
+  Future<String> _currentCustomerId(DatabaseExecutor db, String id) async {
+    final rows = await db.query(
+      'local_id_map',
+      columns: ['server_id'],
+      where: "local_id = ? AND entity_type = 'business_customer'",
+      whereArgs: [id],
+      limit: 1,
+    );
+    return rows.isEmpty ? id : rows.single['server_id'] as String;
+  }
+
   Future<void> queueCustomerProfileChange(
     String customerId,
     Map<String, dynamic> changes,
@@ -53,6 +68,13 @@ class AppDatabase {
   ) async {
     final db = await database;
     await db.transaction((txn) async {
+      final currentId = await _currentCustomerId(txn, customerId);
+      if (currentId != customerId) {
+        payload = Map<String, dynamic>.from(
+          replaceReconciledIdDeep(payload, customerId, currentId) as Map,
+        );
+        customerId = currentId;
+      }
       final rows = await txn.query(
         'local_business_customers',
         where: 'id=?',
@@ -1917,6 +1939,14 @@ class AppDatabase {
   }) async {
     final db = await database;
     await db.transaction((txn) async {
+      final givenId = entry['business_customer_id'] as String;
+      final currentId = await _currentCustomerId(txn, givenId);
+      if (currentId != givenId) {
+        entry = {...entry, 'business_customer_id': currentId};
+        payload = Map<String, dynamic>.from(
+          replaceReconciledIdDeep(payload, givenId, currentId) as Map,
+        );
+      }
       final customer = await txn.query(
         'local_business_customers',
         columns: ['is_archived'],
@@ -2579,6 +2609,7 @@ class AppDatabase {
     String currencyCode,
   ) async {
     final db = await database;
+    businessCustomerId = await _currentCustomerId(db, businessCustomerId);
     final balances = await db.query(
       'local_customer_currency_balances',
       columns: ['current_balance', 'current_balance_minor'],

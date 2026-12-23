@@ -25,6 +25,7 @@ import '../../data/models/ledger_entry_model.dart';
 import '../controllers/merchant_controller.dart';
 import '../widgets/create_ledger_entry_sheet.dart';
 import '../widgets/discount_entry_sheet.dart';
+import '../widgets/edit_customer_dialog.dart';
 import '../widgets/generate_statement_sheet.dart';
 import '../widgets/reversal_confirm_sheet.dart';
 import '../widgets/amend_entry_sheet.dart';
@@ -321,47 +322,15 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   }
 
   Future<void> _editCustomer() async {
-    final name = TextEditingController(text: _customer.localDisplayName);
-    final note = TextEditingController(text: _customer.localNote ?? '');
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('تحرير بيانات العميل'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: name,
-              decoration: const InputDecoration(labelText: 'الاسم'),
-            ),
-            TextField(
-              controller: note,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'ملاحظة داخلية'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, name.text.trim().length >= 2),
-            child: const Text('حفظ'),
-          ),
-        ],
-      ),
-    );
-    if (accepted != true || !mounted) return;
+    final edit = await EditCustomerDialog.open(context, _customer);
+    if (edit == null || !mounted) return;
     final ok = await ref
         .read(merchantControllerProvider.notifier)
         .updateCustomer(
           customerId: _customer.id,
-          displayName: name.text,
-          note: note.text,
-          creditLimit: _customer.creditLimit,
+          displayName: edit.name,
+          note: edit.note,
+          creditLimit: edit.creditLimit,
           defaultDueDays: _customer.defaultDueDays,
         );
     if (!mounted) return;
