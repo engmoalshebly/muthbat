@@ -32,6 +32,7 @@ class SyncStatusBanner extends StatelessWidget {
         IconData icon;
         String text;
         VoidCallback? onTap;
+        void syncNow() => SyncEngine.instance.triggerSync(retryNow: true);
 
         switch (progress.state) {
           case SyncState.syncing:
@@ -54,9 +55,13 @@ class SyncStatusBanner extends StatelessWidget {
             icon = Icons.error_outline_rounded;
             text = progress.lastMessage ?? 'تعذرت المزامنة — حاول مرة أخرى';
             onTap = progress.deadLetterCount > 0
-                ? () =>
-                      Navigator.pushNamed(context, AppRoutes.rejectedOperations)
-                : () => SyncEngine.instance.triggerSync();
+                ? () {
+                    // A refused operation must not keep the others from
+                    // being sent.
+                    syncNow();
+                    Navigator.pushNamed(context, AppRoutes.rejectedOperations);
+                  }
+                : syncNow;
             break;
           case SyncState.synced:
             if (pending > 0) {
@@ -65,7 +70,7 @@ class SyncStatusBanner extends StatelessWidget {
               icon = Icons.hourglass_top_rounded;
               text =
                   '$pending عملية بانتظار المزامنة — الأرصدة المتأثرة غير موثقة بعد';
-              onTap = onReviewTap ?? () => SyncEngine.instance.triggerSync();
+              onTap = onReviewTap ?? syncNow;
             } else {
               bgColor = AppColors.successLight;
               fgColor = AppColors.success;
@@ -80,7 +85,7 @@ class SyncStatusBanner extends StatelessWidget {
               icon = Icons.hourglass_top_rounded;
               text =
                   '$pending عملية بانتظار المزامنة — الأرصدة المتأثرة غير موثقة بعد';
-              onTap = onReviewTap ?? () => SyncEngine.instance.triggerSync();
+              onTap = onReviewTap ?? syncNow;
             } else {
               return const SizedBox.shrink();
             }
@@ -99,7 +104,7 @@ class SyncStatusBanner extends StatelessWidget {
           text =
               '$pending عملية لم تُرفع $since وهي محفوظة على هذا الجهاز فقط — '
               'اتصل بالإنترنت واضغط هنا للمزامنة';
-          onTap = () => SyncEngine.instance.triggerSync();
+          onTap = syncNow;
         }
 
         return Material(

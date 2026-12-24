@@ -11,6 +11,7 @@ class DirectoryRepository extends MerchantRepository {
   @override
   Future<List<BusinessCustomerModel>> getCustomers(
     String businessId, {
+    bool archived = false,
     String? searchQuery,
     int? limit,
     int offset = 0,

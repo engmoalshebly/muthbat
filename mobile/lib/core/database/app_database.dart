@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:path/path.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:uuid/uuid.dart';
@@ -141,6 +142,27 @@ class AppDatabase {
         );
       }
     });
+  }
+
+  /// Whether the newest queued command that archives or restores this customer
+  /// is an 'archive' or a 'restore'; null when neither is queued.
+  Future<String?> _queuedArchiveAction(
+    DatabaseExecutor db,
+    String customerId,
+  ) async {
+    final rows = await db.query(
+      'offline_mutations_queue',
+      columns: ['payload_json'],
+      where: 'local_ref_id=? AND command_type=?',
+      whereArgs: [customerId, customerProfileCommand],
+      orderBy: 'id DESC',
+    );
+    for (final row in rows) {
+      final action =
+          (jsonDecode(row['payload_json'] as String) as Map)['p_action'];
+      if (action == 'archive' || action == 'restore') return action as String;
+    }
+    return null;
   }
 
   Future<bool> hasEarlierCustomerWork(String customerId, int queueId) async {
@@ -1504,12 +1526,14 @@ class AppDatabase {
 
   Future<List<Map<String, dynamic>>> getBusinessCustomers(
     String businessId, {
+    bool archived = false,
     String? searchQuery,
     int? limit,
     int offset = 0,
   }) async {
     final db = await database;
-    String whereClause = 'business_id = ? AND is_archived = 0';
+    String whereClause =
+        'business_id = ? AND is_archived = ${archived ? 1 : 0}';
     List<dynamic> whereArgs = [businessId];
 
     if (searchQuery != null && searchQuery.trim().isNotEmpty) {
@@ -1578,7 +1602,10 @@ class AppDatabase {
             ? Map<String, dynamic>.from(existing.first)
             : Map<String, dynamic>.from(customer);
         row['link_status'] = customer['link_status'] ?? row['link_status'];
-        if (profileCommands.isEmpty || customer['is_archived'] == 1) {
+        // The server still says "archived" until a queued restore reaches it.
+        if (profileCommands.isEmpty ||
+            (customer['is_archived'] == 1 &&
+                await _queuedArchiveAction(txn, id) != 'restore')) {
           row['is_archived'] = customer['is_archived'] ?? row['is_archived'];
         }
         // Phone is private directory data, absent from the public customer
@@ -2231,12 +2258,21 @@ class AppDatabase {
 
   /// كتابة قيد قادم من السيرفر (Server-wins، append-only) مع حماية
   /// القيود التفاؤلية المعلقة (نفس client_request_id بحالة pending).
+  ///
+  /// The server row does not name the entry's document, so this device's copy
+  /// is carried over. A caller writing many rows passes [localAttachments]
+  /// from [_localAttachments] instead of having it read for every row.
   Future<void> upsertLedgerEntryFromServer(
     Map<String, dynamic> row, {
     DatabaseExecutor? executor,
+    Map<String, String>? localAttachments,
   }) async {
     final db = executor ?? await database;
     final crid = row['client_request_id'] as String?;
+    localAttachments ??= await _localAttachments(
+      db,
+      row['business_id'] as String?,
+    );
 
     // A server row confirms acceptance even if the command response was lost.
     await db.insert('local_ledger_entries', {
@@ -2257,7 +2293,11 @@ class AppDatabase {
       'payment_method': row['payment_method'] ?? 'cash',
       'reference_number': row['reference_number'],
       'bank_or_agent_name': row['bank_or_agent_name'],
-      'attachment_path': row['attachment_path'] ?? row['attachment_url'],
+      'attachment_path':
+          row['attachment_path'] ??
+          row['attachment_url'] ??
+          localAttachments[row['id']] ??
+          localAttachments[crid],
       'description': row['description'] ?? '',
       'occurred_at': row['occurred_at'],
       'due_date': row['due_date'],
@@ -2271,6 +2311,68 @@ class AppDatabase {
       'sync_status': 'synced',
       'created_at': row['created_at'],
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// This device's copies of entry documents, by entry id and by request id:
+  /// an entry whose acceptance was not confirmed yet still has a local id.
+  Future<Map<String, String>> _localAttachments(
+    DatabaseExecutor db,
+    String? businessId,
+  ) async {
+    final rows = await db.query(
+      'local_ledger_entries',
+      columns: ['id', 'client_request_id', 'attachment_path'],
+      where: 'business_id = ? AND attachment_path IS NOT NULL',
+      whereArgs: [businessId],
+    );
+    return {
+      for (final row in rows)
+        for (final key in [row['id'], row['client_request_id']])
+          if (key is String) key: row['attachment_path'] as String,
+    };
+  }
+
+  Future<String?> getEntryAttachmentPath(String entryId) async {
+    final db = await database;
+    final rows = await db.query(
+      'local_ledger_entries',
+      columns: ['attachment_path'],
+      where: 'id = ?',
+      whereArgs: [entryId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.single['attachment_path'] as String?;
+  }
+
+  /// Keeps a document downloaded from the server as this entry's local copy.
+  Future<String> saveDownloadedAttachment({
+    required String entryId,
+    required Uint8List bytes,
+    required String fileExtension,
+  }) async {
+    final userId = _accountId;
+    if (userId == null) throw StateError('لا يوجد حساب مفتوح.');
+    final directory = await _attachmentsDirectory(userId);
+    await directory.create(recursive: true);
+    final target = join(directory.path, '${_uuid.v4()}$fileExtension');
+    _attachmentsBeingSaved.add(target);
+    try {
+      await File(target).writeAsBytes(bytes, flush: true);
+      final db = await database;
+      await db.update(
+        'local_ledger_entries',
+        {'attachment_path': target},
+        where: 'id = ?',
+        whereArgs: [entryId],
+      );
+      return target;
+    } catch (_) {
+      final file = File(target);
+      if (await file.exists()) await file.delete();
+      rethrow;
+    } finally {
+      _attachmentsBeingSaved.remove(target);
+    }
   }
 
   Future<void> markLedgerEntrySynced(String clientRequestId) async {
@@ -2327,8 +2429,19 @@ class AppDatabase {
   }
 
   /// العناصر المستحقة للإرسال الآن: pending أو failed انقضت مهلة backoff لها.
-  Future<List<Map<String, dynamic>>> getDueMutations(DateTime now) async {
+  /// مع [includeWaiting] تُضم أيضًا عناصر failed التي لم تنقضِ مهلتها.
+  Future<List<Map<String, dynamic>>> getDueMutations(
+    DateTime now, {
+    bool includeWaiting = false,
+  }) async {
     final db = await database;
+    if (includeWaiting) {
+      return db.query(
+        'offline_mutations_queue',
+        where: "status IN ('pending', 'failed')",
+        orderBy: 'id ASC',
+      );
+    }
     return await db.query(
       'offline_mutations_queue',
       where:
@@ -2840,6 +2953,33 @@ class AppDatabase {
     }
   }
 
+  /// Undoes [_blockMutationDescendants]: the waiting work can be sent again.
+  Future<void> _releaseMutationDescendants(
+    DatabaseExecutor txn,
+    String clientRequestId,
+  ) async {
+    for (final child in await _mutationDescendants(txn, clientRequestId)) {
+      await txn.update(
+        'offline_mutations_queue',
+        {
+          'status': 'pending',
+          'attempt_count': 0,
+          'last_error': null,
+          'last_error_code': null,
+          'next_retry_at': null,
+        },
+        where: "client_request_id=? AND last_error_code='dependency_failed'",
+        whereArgs: [child],
+      );
+      await txn.update(
+        'local_ledger_entries',
+        {'sync_status': 'pending_insert'},
+        where: "client_request_id=? AND sync_status='blocked'",
+        whereArgs: [child],
+      );
+    }
+  }
+
   Future<void> _setDirectoryFailure(
     DatabaseExecutor db,
     String requestId,
@@ -2920,27 +3060,7 @@ class AppDatabase {
         if (parent == null) break;
         root = parent;
       }
-      final descendants = await _mutationDescendants(txn, root);
-      for (final child in descendants) {
-        await txn.update(
-          'offline_mutations_queue',
-          {
-            'status': 'pending',
-            'attempt_count': 0,
-            'last_error': null,
-            'last_error_code': null,
-            'next_retry_at': null,
-          },
-          where: "client_request_id=? AND last_error_code='dependency_failed'",
-          whereArgs: [child],
-        );
-        await txn.update(
-          'local_ledger_entries',
-          {'sync_status': 'pending_insert'},
-          where: "client_request_id=? AND sync_status='blocked'",
-          whereArgs: [child],
-        );
-      }
+      await _releaseMutationDescendants(txn, root);
       clientRequestId = root;
       await txn.update(
         'offline_mutations_queue',
@@ -2975,7 +3095,8 @@ class AppDatabase {
 
   /// تجاهل عنصر dead_letter بقرار صريح من المستخدم.
   ///
-  /// الأوامر غير المالية يُحذف طلبها فقط. القيد المالي الذي رفضه الخادم نهائيًا
+  /// الأوامر غير المالية يُحذف طلبها فقط. تعديل العميل المرفوض تعود معه بيانات
+  /// الخادم وتُرسل القيود التي كانت تنتظره. القيد المالي الذي رفضه الخادم نهائيًا
   /// يُسحب من هذا الجهاز: يُحذف القيد التفاؤلي ويُعكس أثره على الرصيد المحلي
   /// وتُزال العمليات التابعة له. الخادم يبقى المرجع؛ إن كان قد قبل القيد فعلًا
   /// فستعيده المزامنة التالية.
@@ -2999,16 +3120,21 @@ class AppDatabase {
         );
         return;
       }
-      if (!isFinancialSyncCommand(command)) {
+      if (!isFinancialSyncCommand(command) &&
+          command != customerProfileCommand) {
         throw StateError('نوع العملية غير معروف ولا يمكن حذفه بأمان.');
       }
       if (mutation['status'] != 'dead_letter') {
-        throw StateError('لا يمكن تجاهل عملية مالية ما زالت قيد المزامنة.');
+        throw StateError('لا يمكن تجاهل عملية ما زالت قيد المزامنة.');
       }
       if (mutation['last_error_code'] == 'dependency_failed') {
         throw StateError(
           'هذه العملية تنتظر عملية سابقة؛ عالج العملية الأصلية أولًا.',
         );
+      }
+      if (command == customerProfileCommand) {
+        await _discardCustomerProfileChange(txn, mutation);
+        return;
       }
       final requests = [
         ...await _mutationDescendants(txn, clientRequestId),
@@ -3029,6 +3155,59 @@ class AppDatabase {
         );
       }
     });
+  }
+
+  /// Drops a customer edit the server refused. The debts recorded after it are
+  /// valid on their own, so they are released and sent, not deleted with it.
+  Future<void> _discardCustomerProfileChange(
+    Transaction txn,
+    Map<String, Object?> mutation,
+  ) async {
+    final requestId = mutation['client_request_id'] as String;
+    final customerId = mutation['local_ref_id'] as String;
+    final action =
+        (jsonDecode(mutation['payload_json'] as String) as Map)['p_action'];
+    await _releaseMutationDescendants(txn, requestId);
+    await txn.delete(
+      'offline_mutations_queue',
+      where: 'client_request_id = ?',
+      whereArgs: [requestId],
+    );
+    final customers = await txn.query(
+      'local_business_customers',
+      columns: ['business_id'],
+      where: 'id = ?',
+      whereArgs: [customerId],
+      limit: 1,
+    );
+    if (customers.isEmpty) return;
+    final laterChanges = await txn.query(
+      'offline_mutations_queue',
+      columns: ['id'],
+      where: 'local_ref_id = ? AND command_type = ?',
+      whereArgs: [customerId, customerProfileCommand],
+      limit: 1,
+    );
+    // A later archive or restore still decides where the customer is listed.
+    final undoArchive =
+        (action == 'archive' || action == 'restore') &&
+        await _queuedArchiveAction(txn, customerId) == null;
+    await txn.update(
+      'local_business_customers',
+      {
+        'sync_status': laterChanges.isEmpty ? 'synced' : 'pending_update',
+        if (undoArchive) 'is_archived': action == 'archive' ? 0 : 1,
+      },
+      where: 'id = ?',
+      whereArgs: [customerId],
+    );
+    // Nothing changed for this customer on the server, so a changes-only
+    // download would leave the refused values on this device.
+    await txn.delete(
+      'local_sync_state',
+      where: 'key = ?',
+      whereArgs: [fullSnapshotKey(customers.single['business_id'] as String)],
+    );
   }
 
   /// Removes an unsynced optimistic entry. A rejected (dead_letter) entry was
@@ -3340,11 +3519,16 @@ class AppDatabase {
           .where((r) => r['kind'] == 'entry')
           .map((r) => Map<String, dynamic>.from(r['payload'] as Map))
           .toList();
+      final attachments = await _localAttachments(txn, businessId);
       for (final row in entries) {
         if (row['business_id'] != businessId) {
           throw StateError('Snapshot business mismatch');
         }
-        await upsertLedgerEntryFromServer(row, executor: txn);
+        await upsertLedgerEntryFromServer(
+          row,
+          executor: txn,
+          localAttachments: attachments,
+        );
       }
       final states = items
           .where((r) => r['kind'] == 'state')

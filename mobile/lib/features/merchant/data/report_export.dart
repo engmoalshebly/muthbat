@@ -234,6 +234,8 @@ Future<Uint8List> buildReportPdf(ReportExportData d, ReportLevel level) async {
   }
 
   doc.addPage(
+    // Only a guard against endless layout; a page always holds several rows.
+    maxPages: 200 + d.balances.length + d.entries.length,
     issuer: businessName,
     issuerDetail: 'تقرير صادر من دفتر المتجر',
     title: 'التقرير المالي',

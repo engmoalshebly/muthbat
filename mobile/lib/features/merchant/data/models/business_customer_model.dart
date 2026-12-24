@@ -40,6 +40,12 @@ class BusinessCustomerModel {
     this.updatedAt,
   });
 
+  /// The balance in [currency]. A customer saved before balances were kept per
+  /// currency only has one in the store's base currency.
+  double balanceIn(String currency, {required String baseCurrency}) =>
+      currencyBalances[currency] ??
+      (currency == baseCurrency ? currentBalance : 0.0);
+
   BusinessCustomerModel copyWith({
     Map<String, double>? currencyBalances,
     double? currentBalance,

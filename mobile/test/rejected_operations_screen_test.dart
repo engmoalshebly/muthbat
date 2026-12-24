@@ -39,4 +39,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('قيد مالي مرفوض'), findsOneWidget);
   });
+
+  testWidgets(
+    'a refused customer edit can be dropped, its waiting debt cannot',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RejectedOperationsScreen(
+            loadOperations: () async => [
+              {
+                'client_request_id': 'a4888888-8888-4888-8888-888888888881',
+                'command_type': 'mutate_customer_profile',
+                'payload_json': '{"p_action":"update"}',
+                'last_error': 'Owner permission required',
+                'last_error_code': '42501',
+                'dependent_count': 1,
+              },
+              {
+                'client_request_id': 'a4888888-8888-4888-8888-888888888882',
+                'command_type': 'create_ledger_entry',
+                'payload_json': '{"p_amount":"10"}',
+                'last_error': 'x',
+                'last_error_code': 'dependency_failed',
+              },
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('تعديل بيانات عميل مرفوض'), findsOneWidget);
+      expect(find.text('هذا التعديل متاح لمالك المتجر فقط.'), findsOneWidget);
+      expect(find.text('حذف من هذا الجهاز'), findsNothing);
+      await tester.tap(find.text('تجاهل التعديل'));
+      await tester.pumpAndSettle();
+      expect(find.text('تجاهل تعديل العميل المرفوض؟'), findsOneWidget);
+      expect(
+        find.textContaining('حد الائتمان المسجل على الخادم'),
+        findsOneWidget,
+      );
+    },
+  );
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../finance/currency_info.dart';
@@ -14,7 +15,23 @@ class StatementSharingService {
     required String businessName,
     required BusinessCustomerModel customer,
     required LedgerEntryModel entry,
-  }) async {
+  }) => _launchWhatsApp(
+    phone: customer.phone,
+    message: receiptMessage(
+      businessName: businessName,
+      customer: customer,
+      entry: entry,
+    ),
+  );
+
+  /// The receipt's text. The balance is the one in the entry's own currency:
+  /// a customer can owe riyals and dollars at the same time.
+  @visibleForTesting
+  static String receiptMessage({
+    required String businessName,
+    required BusinessCustomerModel customer,
+    required LedgerEntryModel entry,
+  }) {
     final currencySymbol = _currencySymbol(entry.currencyCode);
     final entryTypeTitle = entry.direction == 'debit'
         ? '🔴 قيد دين جديد (عليك)'
@@ -23,6 +40,11 @@ class StatementSharingService {
       DateTime.tryParse(entry.occurredAt)?.toLocal() ?? DateTime.now(),
     );
     final numberFormat = NumberFormat('#,##0.##', 'ar');
+    // Without any per-currency balance the amount's currency is unknown, so no
+    // balance is stated at all.
+    final balance = customer.currencyBalances.isEmpty
+        ? null
+        : customer.currencyBalances[entry.currencyCode.toUpperCase()] ?? 0;
 
     final message = StringBuffer()
       ..writeln('📋 *سند مالي موثق — تطبيق مُثبَت*')
@@ -35,18 +57,17 @@ class StatementSharingService {
       )
       ..writeln('📝 *البيان:* ${entry.description.trim()}')
       ..writeln('📅 *التاريخ والوقت:* $formattedDate')
-      ..writeln('━━━━━━━━━━━━━━━━━━━━')
-      ..writeln('📊 *الرصيد الإجمالي الحالي:*')
-      ..writeln(
-        '👉 *${numberFormat.format(customer.currentBalance.abs())} $currencySymbol* ${_balanceLabel(customer.currentBalance)}',
-      )
-      ..writeln('━━━━━━━━━━━━━━━━━━━━')
-      ..writeln('🔒 _سند مالي مؤمن إلكترونياً وغير قابل للتعديل_');
-
-    return await _launchWhatsApp(
-      phone: customer.phone,
-      message: message.toString(),
-    );
+      ..writeln('━━━━━━━━━━━━━━━━━━━━');
+    if (balance != null) {
+      message
+        ..writeln('📊 *الرصيد الحالي بهذه العملة:*')
+        ..writeln(
+          '👉 *${numberFormat.format(balance.abs())} $currencySymbol* ${_balanceLabel(balance)}',
+        )
+        ..writeln('━━━━━━━━━━━━━━━━━━━━');
+    }
+    message.writeln('🔒 _سند مالي مؤمن إلكترونياً وغير قابل للتعديل_');
+    return message.toString();
   }
 
   /// صياغة ومشاركة ملخص كشف حساب شامل للعميل عبر واتساب

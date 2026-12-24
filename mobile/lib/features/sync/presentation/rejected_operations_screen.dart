@@ -58,7 +58,7 @@ class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
 
   Future<void> _retry(String requestId) async {
     await AppDatabase.instance.retryDeadLetterMutation(requestId);
-    await SyncEngine.instance.triggerSync();
+    await SyncEngine.instance.triggerSync(retryNow: true);
     if (mounted) _refresh();
   }
 
@@ -66,7 +66,7 @@ class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
     try {
       await AppDatabase.instance.discardDeadLetterMutation(requestId);
       // Blocked operations that depended on other work can now proceed.
-      await SyncEngine.instance.triggerSync();
+      await SyncEngine.instance.triggerSync(retryNow: true);
     } on StateError catch (error) {
       if (mounted) {
         TopNotice.of(
@@ -167,7 +167,7 @@ class _RejectedOperationCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    _label(command),
+                    _label(command, payload),
                     style: const TextStyle(fontWeight: FontWeight.w500),
                   ),
                 ),
@@ -220,6 +220,17 @@ class _RejectedOperationCard extends StatelessWidget {
                       dependents: dependents.toInt(),
                     ),
                     child: const Text('حذف من هذا الجهاز'),
+                  )
+                else if (command == customerProfileCommand &&
+                    code != 'dependency_failed')
+                  TextButton(
+                    onPressed: () => _confirmDiscardCustomerChange(
+                      context,
+                      requestId,
+                      isRestore: payload['p_action'] == 'restore',
+                      dependents: dependents.toInt(),
+                    ),
+                    child: const Text('تجاهل التعديل'),
                   ),
                 FilledButton.icon(
                   onPressed: () => onRetry(requestId),
@@ -278,6 +289,44 @@ class _RejectedOperationCard extends StatelessWidget {
     if (confirmed == true) await onDiscard(requestId);
   }
 
+  Future<void> _confirmDiscardCustomerChange(
+    BuildContext context,
+    String requestId, {
+    required bool isRestore,
+    required int dependents,
+  }) async {
+    // The server takes no entries for a customer it still has as archived.
+    final waiting = dependents == 0
+        ? ''
+        : isRestore
+        ? ' ولن يقبل الخادم القيود المسجلة بعد الاستعادة ما دام العميل '
+              'مؤرشفًا؛ إن أردت حفظها فاستخدم «إعادة المحاولة» بدلًا من التجاهل.'
+        : ' وستُرسل القيود التي كانت تنتظر هذا التعديل، '
+              'ويطبَّق عليها حد الائتمان المسجل على الخادم.';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تجاهل تعديل العميل المرفوض؟'),
+        content: Text(
+          isRestore
+              ? 'سيبقى العميل ضمن «العملاء المؤرشفون».$waiting'
+              : 'ستعود بيانات العميل كما هي على الخادم عند أول اتصال.$waiting',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('تجاهل التعديل'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await onDiscard(requestId);
+  }
+
   static Map<String, dynamic> _payload(dynamic raw) {
     try {
       return jsonDecode(raw as String) as Map<String, dynamic>;
@@ -286,16 +335,21 @@ class _RejectedOperationCard extends StatelessWidget {
     }
   }
 
-  static String _label(String command) => switch (command) {
-    'add_dispute_message' => 'رد على اعتراض بانتظار الإرسال',
-    'update_business_profile' => 'تحديث بيانات المؤسسة',
-    'mutate_customer_profile' => 'تعديل بيانات العميل أو أرشفته',
-    'create_ledger_entry' => 'قيد مالي مرفوض',
-    'apply_customer_discount' => 'خصم مرفوض',
-    'reverse_ledger_entry' => 'عكس قيد مرفوض',
-    'customer_directory' => 'إضافة عميل مرفوضة',
-    _ => 'عملية مرفوضة ($command)',
-  };
+  static String _label(String command, Map<String, dynamic> payload) =>
+      switch (command) {
+        'add_dispute_message' => 'رد على اعتراض بانتظار الإرسال',
+        'update_business_profile' => 'تحديث بيانات المؤسسة',
+        customerProfileCommand => switch (payload['p_action']) {
+          'archive' => 'أرشفة عميل مرفوضة',
+          'restore' => 'استعادة عميل مؤرشف مرفوضة',
+          _ => 'تعديل بيانات عميل مرفوض',
+        },
+        'create_ledger_entry' => 'قيد مالي مرفوض',
+        'apply_customer_discount' => 'خصم مرفوض',
+        'reverse_ledger_entry' => 'عكس قيد مرفوض',
+        'customer_directory' => 'إضافة عميل مرفوضة',
+        _ => 'عملية مرفوضة ($command)',
+      };
 }
 
 /// Whether the server refused the operation because of the store's plan.
@@ -323,6 +377,7 @@ String rejectionReason(String? serverError, {String? code}) {
     'store_suspended':
         'المتجر موقوف مؤقتًا، فلا تُقبل ديون جديدة. العملية محفوظة هنا؛ أعد المحاولة بعد رفع الإيقاف.',
     'Not authorized': 'لم تعد لديك صلاحية لهذه العملية في المتجر.',
+    'Owner permission required': 'هذا التعديل متاح لمالك المتجر فقط.',
   };
   for (final entry in known.entries) {
     if (text.contains(entry.key)) return entry.value;
