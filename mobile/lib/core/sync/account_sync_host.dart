@@ -4,9 +4,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../database/app_database.dart';
+import '../database/pending_settings.dart';
 import '../config/supabase_config.dart';
 import '../security/cloud_session.dart';
 import '../services/push_notification_service.dart';
+import 'settings_sync.dart';
+import 'saved_pages_refresh.dart';
 import '../../features/auth/presentation/controllers/auth_controller.dart';
 import '../../features/customer/data/customer_repository.dart';
 import '../../features/customer/data/customer_disputes_repository.dart';
@@ -86,6 +89,13 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
           }
         }(),
         () async {
+          final before = PendingSettings.changes.value;
+          await SettingsSync.flush(owner);
+          if (current() && before != PendingSettings.changes.value) {
+            await ref.read(authControllerProvider.notifier).showSavedProfile();
+          }
+        }(),
+        () async {
           try {
             final repo = CustomerRepository();
             await repo.flushOutbox();
@@ -122,6 +132,17 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
           _last = DateTime.now();
         }
       }
+      if (!current()) return;
+      // Settings pages open offline with their last answer; read them once in
+      // a while so a page never opened before has one too.
+      final auth = ref.read(authControllerProvider);
+      await SavedPagesRefresh.run(
+        owner,
+        client,
+        businessId: auth.activeBusinessId,
+        role: auth.businessRole,
+        isCurrent: current,
+      );
     } catch (e) {
       debugPrint('[AccountSync] deferred: $e');
     } finally {

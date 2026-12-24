@@ -1,7 +1,6 @@
 import 'dart:async';
 import '../../../../core/formatting/arabic_elapsed.dart';
 import '../../../local_ledger/local_ledger_store.dart';
-import '../../../../core/services/cloud_error_text.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/services/user_avatar_service.dart';
 import '../../../../core/services/user_consent_service.dart';
@@ -15,6 +14,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 
 import '../../../../core/database/app_database.dart';
+import '../../../../core/database/pending_settings.dart';
+import '../../../../core/sync/settings_sync.dart';
 import '../../../../core/config/env.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/security/secure_auth_storage.dart';
@@ -279,6 +280,10 @@ class AuthController extends StateNotifier<AuthState> {
         businessRole: cachedAccess?.role,
         businessAccessChecked: true,
         displayName: profile['display_name'] as String?,
+        city: profile['city'] as String?,
+        customerDisplayName: profile['customer_display_name'] as String?,
+        customerCity: profile['customer_city'] as String?,
+        avatarPath: profile['avatar_path'] as String?,
         phoneNumber: profile['phone'] as String?,
       );
       return true;
@@ -297,6 +302,10 @@ class AuthController extends StateNotifier<AuthState> {
       businessAccessChecked: true,
       // Keep the person's identity separate from the selected shop name.
       displayName: profile?['display_name'] as String? ?? 'حسابي',
+      city: profile?['city'] as String?,
+      customerDisplayName: profile?['customer_display_name'] as String?,
+      customerCity: profile?['customer_city'] as String?,
+      avatarPath: profile?['avatar_path'] as String?,
       phoneNumber: profile?['phone'] as String?,
     );
     return true;
@@ -683,6 +692,7 @@ class AuthController extends StateNotifier<AuthState> {
     }
 
     state = state.copyWith(status: AuthStatus.loading, errorMessage: null);
+    var created = false;
 
     try {
       final res = await Supabase.instance.client.functions
@@ -715,18 +725,9 @@ class AuthController extends StateNotifier<AuthState> {
       }
 
       // تسجيل الدخول بكلمة السر لإنشاء وتفعيل جلسة GoTrue الرسمية.
+      created = true;
       if (state.pendingPassword != null && state.pendingPassword!.isNotEmpty) {
-        try {
-          await _signInWithPhoneOrEmail(phone, state.pendingPassword!);
-        } catch (signInErr) {
-          debugPrint('[AuthController] GoTrue signIn error: $signInErr');
-          state = state.copyWith(
-            status: AuthStatus.error,
-            errorMessage:
-                'تم إنشاء الحساب، لكن تعذر فتح الجلسة. سجّل الدخول مرة أخرى.',
-          );
-          return false;
-        }
+        await _signInWithPhoneOrEmail(phone, state.pendingPassword!);
       }
 
       if (_auth.currentUser != null) {
@@ -748,6 +749,17 @@ class AuthController extends StateNotifier<AuthState> {
       return true;
     } catch (e) {
       debugPrint('[AuthController] verifySignupOtp error: $e');
+      if (created) {
+        // The code is used up and the account exists: asking for the code
+        // again could never work.
+        state = state.copyWith(
+          status: AuthStatus.error,
+          errorMessage:
+              'لم يكتمل فتح الحساب على هذا الجهاز. سجّل الدخول برقمك وكلمة المرور التي اخترتها.',
+          errorCode: AuthErrorCode.signInNeeded,
+        );
+        return false;
+      }
       final mapped = classifyAuthError(
         e,
         fallback:
@@ -1353,6 +1365,7 @@ class AuthController extends StateNotifier<AuthState> {
       final code = details is Map && details['error'] is Map
           ? details['error']['code']
           : null;
+      if (e is FunctionsFetchException) return AccountDeletionResult.offline;
       if (code == 'wrong_password') return AccountDeletionResult.wrongPassword;
       if (code == 'business_has_open_accounts') {
         return AccountDeletionResult.openCustomerAccounts;
@@ -1653,61 +1666,33 @@ class AuthController extends StateNotifier<AuthState> {
   Future<String?> updateCustomerProfile({
     required String customerDisplayName,
     String? customerCity,
-  }) async {
-    final userId = state.userId ?? _auth.currentUser?.id;
-    if (userId == null) return 'يلزم تسجيل الدخول أولًا.';
-    final trimmedName = customerDisplayName.trim();
-    final trimmedCity = (customerCity ?? '').trim();
-    if (trimmedName.length < 2 || trimmedName.length > 120) {
-      return 'الاسم يجب أن يكون بين حرفين و120 حرفًا.';
-    }
-    if (trimmedCity.length > 120) {
-      return 'اسم المدينة يجب ألا يتجاوز 120 حرفًا.';
-    }
-    try {
-      final cityVal = trimmedCity.isEmpty ? null : trimmedCity;
-      await Supabase.instance.client
-          .from('profiles')
-          .update({
-            'customer_display_name': trimmedName,
-            'customer_city': cityVal,
-          })
-          .eq('id', userId)
-          .timeout(const Duration(seconds: 15));
-      if (AppDatabase.instance.accountId == userId) {
-        final existing = await AppDatabase.instance.getProfile(userId) ?? {};
-        await AppDatabase.instance.saveProfile({
-          'id': userId,
-          'display_name':
-              existing['display_name'] ?? state.displayName ?? 'مستخدم',
-          'avatar_path': existing['avatar_path'] ?? state.avatarPath,
-          'city': existing['city'] ?? state.city,
-          'customer_display_name': trimmedName,
-          'customer_city': cityVal,
-          'user_type': existing['user_type'] ?? state.userType,
-          'phone': existing['phone'] ?? state.phoneNumber,
-          'updated_at': DateTime.now().toIso8601String(),
-        });
-      }
-      state = state.copyWith(
-        customerDisplayName: trimmedName,
-        customerCity: cityVal,
-        clearCustomerCity: cityVal == null,
-      );
-      return null;
-    } catch (e) {
-      return cloudErrorText(e);
-    }
-  }
+  }) => _updateProfile(
+    name: customerDisplayName,
+    nameColumn: 'customer_display_name',
+    city: customerCity,
+    cityColumn: 'customer_city',
+  );
 
   /// تحديث الاسم والمدينة الشخصيين للحساب (مساحة التاجر).
   Future<String?> updateMerchantPersonalProfile({
     required String displayName,
     String? city,
+  }) => _updateProfile(
+    name: displayName,
+    nameColumn: 'display_name',
+    city: city,
+    cityColumn: 'city',
+  );
+
+  /// Saved on this device at once and sent when there is internet. Returns a
+  /// message only when the change itself is not accepted.
+  Future<String?> _updateProfile({
+    required String name,
+    required String nameColumn,
+    required String? city,
+    required String cityColumn,
   }) async {
-    final userId = state.userId ?? _auth.currentUser?.id;
-    if (userId == null) return 'يلزم تسجيل الدخول أولًا.';
-    final trimmedName = displayName.trim();
+    final trimmedName = name.trim();
     final trimmedCity = (city ?? '').trim();
     if (trimmedName.length < 2 || trimmedName.length > 120) {
       return 'الاسم يجب أن يكون بين حرفين و120 حرفًا.';
@@ -1715,70 +1700,97 @@ class AuthController extends StateNotifier<AuthState> {
     if (trimmedCity.length > 120) {
       return 'اسم المدينة يجب ألا يتجاوز 120 حرفًا.';
     }
+    return _saveProfileFields(SettingsSync.profileKey, {
+      nameColumn: trimmedName,
+      cityColumn: trimmedCity.isEmpty ? null : trimmedCity,
+    });
+  }
+
+  Future<String?> _saveProfileFields(
+    String key,
+    Map<String, dynamic> fields,
+  ) async {
+    final owner = state.userId;
+    final db = AppDatabase.instance;
+    if (owner == null || db.accountId != owner) {
+      return 'يلزم تسجيل الدخول أولًا.';
+    }
     try {
-      final cityVal = trimmedCity.isEmpty ? null : trimmedCity;
-      await Supabase.instance.client
-          .from('profiles')
-          .update({'display_name': trimmedName, 'city': cityVal})
-          .eq('id', userId)
-          .timeout(const Duration(seconds: 15));
-      if (AppDatabase.instance.accountId == userId) {
-        final existing = await AppDatabase.instance.getProfile(userId) ?? {};
-        await AppDatabase.instance.saveProfile({
-          'id': userId,
-          'display_name': trimmedName,
-          'avatar_path': existing['avatar_path'] ?? state.avatarPath,
-          'city': cityVal,
-          'customer_display_name':
-              existing['customer_display_name'] ?? state.customerDisplayName,
-          'customer_city': existing['customer_city'] ?? state.customerCity,
-          'user_type': existing['user_type'] ?? state.userType,
-          'phone': existing['phone'] ?? state.phoneNumber,
-          'updated_at': DateTime.now().toIso8601String(),
+      final saved = await db.getProfile(owner);
+      if (saved == null) {
+        await db.saveProfile({
+          'id': owner,
+          'display_name': state.displayName ?? 'مستخدم',
+          'user_type': state.userType,
+          'phone': state.phoneNumber,
         });
       }
-      state = state.copyWith(
-        displayName: trimmedName,
-        city: cityVal,
-        clearCity: cityVal == null,
+      // Kept for sending before it shows, so it is never only on screen.
+      final sending = SettingsSync.saveAndSend(
+        owner,
+        key,
+        fields,
+        previous: {
+          for (final column in fields.keys)
+            column:
+                saved?[column] ??
+                (column == 'display_name' ? state.displayName : null),
+        },
+        saved: () async {
+          await db.updateProfileFields(owner, fields);
+          await showSavedProfile();
+        },
       );
-      return null;
+      final refusal = await sending;
+      if (refusal != null) {
+        await showSavedProfile();
+        // Told right here, so it is not repeated on the next opening.
+        await const PendingSettings().forget(owner, key);
+      }
+      return refusal;
     } catch (e) {
-      return cloudErrorText(e);
+      debugPrint('[AuthController] profile save failed: $e');
+      return 'تعذر الحفظ على هذا الجهاز. أعد المحاولة.';
     }
   }
 
-  /// رفع وتحديث الصورة الشخصية للمستخدم في مخزن `avatars`.
+  /// Shows the profile as saved on this device, e.g. after a waiting change
+  /// was sent or refused.
+  Future<void> showSavedProfile() async {
+    final owner = state.userId;
+    if (owner == null || AppDatabase.instance.accountId != owner) return;
+    final saved = await AppDatabase.instance.getProfile(owner);
+    if (saved == null || !mounted || state.userId != owner) return;
+    state = state.copyWith(
+      displayName: saved['display_name'] as String?,
+      city: saved['city'] as String?,
+      clearCity: saved['city'] == null,
+      customerDisplayName: saved['customer_display_name'] as String?,
+      customerCity: saved['customer_city'] as String?,
+      clearCustomerCity: saved['customer_city'] == null,
+      avatarPath: saved['avatar_path'] as String?,
+      errorMessage: state.errorMessage,
+      errorCode: state.errorCode,
+    );
+  }
+
+  /// الصورة الشخصية: تُحفظ على الجهاز فورًا وتُرفع إلى مخزن `avatars` عند الاتصال.
   Future<String?> updateAvatar(Uint8List bytes, String extension) async {
-    final userId = state.userId ?? _auth.currentUser?.id;
+    final userId = state.userId;
     if (userId == null) return 'يلزم تسجيل الدخول أولًا.';
+    final String path;
     try {
-      final path = await UserAvatarService.uploadAvatar(
+      path = await UserAvatarService.savePicked(
         userId: userId,
         bytes: bytes,
         extension: extension,
       );
-      if (AppDatabase.instance.accountId == userId) {
-        final existing = await AppDatabase.instance.getProfile(userId) ?? {};
-        await AppDatabase.instance.saveProfile({
-          'id': userId,
-          'display_name':
-              existing['display_name'] ?? state.displayName ?? 'مستخدم',
-          'avatar_path': path,
-          'city': existing['city'] ?? state.city,
-          'customer_display_name':
-              existing['customer_display_name'] ?? state.customerDisplayName,
-          'customer_city': existing['customer_city'] ?? state.customerCity,
-          'user_type': existing['user_type'] ?? state.userType,
-          'phone': existing['phone'] ?? state.phoneNumber,
-          'updated_at': DateTime.now().toIso8601String(),
-        });
-      }
-      state = state.copyWith(avatarPath: path);
-      return null;
-    } catch (e) {
-      return cloudErrorText(e);
+    } on StateError catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'تعذر حفظ الصورة. اختر صورة أخرى.';
     }
+    return _saveProfileFields(SettingsSync.avatarKey, {'avatar_path': path});
   }
 
   /// Select the exact imported workspace only after server membership checks.
@@ -1883,14 +1895,35 @@ class AuthController extends StateNotifier<AuthState> {
 
     Future<void> refreshProfile() async {
       try {
-        final row = await Supabase.instance.client
-            .from('profiles')
-            .select(
-              'display_name, city, customer_display_name, customer_city, avatar_path, user_type',
-            )
-            .eq('id', user.id)
-            .maybeSingle()
-            .timeout(const Duration(seconds: 8));
+        Map<String, dynamic>? row;
+        for (var attempt = 0; attempt < 3; attempt++) {
+          final edits = PendingSettings.changes.value;
+          row = await Supabase.instance.client
+              .from('profiles')
+              .select(
+                'display_name, city, customer_display_name, customer_city, avatar_path, user_type',
+              )
+              .eq('id', user.id)
+              .maybeSingle()
+              .timeout(const Duration(seconds: 8));
+          if (!current() || AppDatabase.instance.accountId != user.id) return;
+          if (row != null) {
+            // A change made on this device wins until the server has it.
+            const store = PendingSettings();
+            for (final key in const [
+              SettingsSync.profileKey,
+              SettingsSync.avatarKey,
+            ]) {
+              final waiting = await store.read(user.id, key);
+              if (waiting != null && !waiting.refused) {
+                row = {...row!, ...waiting.fields};
+              }
+            }
+          }
+          // Read again when a change was saved or sent during the request:
+          // the answer may predate it.
+          if (edits == PendingSettings.changes.value) break;
+        }
         if (!current() || AppDatabase.instance.accountId != user.id) return;
         if (row != null) {
           displayName = row['display_name'] as String?;
@@ -1981,6 +2014,16 @@ class AuthController extends StateNotifier<AuthState> {
         AppDatabase.instance.accountId != user.id) {
       return;
     }
+    // Edited while the access check was still running.
+    final latest = await AppDatabase.instance.getProfile(user.id);
+    if (latest != null) {
+      final savedName = latest['display_name'] as String?;
+      if (savedName != 'مستخدم') displayName = savedName ?? displayName;
+      city = latest['city'] as String?;
+      customerDisplayName = latest['customer_display_name'] as String?;
+      customerCity = latest['customer_city'] as String?;
+      avatarPath = latest['avatar_path'] as String?;
+    }
     await AppDatabase.instance.saveProfile({
       'id': user.id,
       'display_name': displayName ?? 'مستخدم',
@@ -2001,9 +2044,11 @@ class AuthController extends StateNotifier<AuthState> {
       userId: user.id,
       phoneNumber: user.phone ?? state.phoneNumber,
       displayName: displayName ?? state.displayName,
-      city: city ?? state.city,
+      city: city,
+      clearCity: city == null,
       customerDisplayName: customerDisplayName ?? state.customerDisplayName,
-      customerCity: customerCity ?? state.customerCity,
+      customerCity: customerCity,
+      clearCustomerCity: customerCity == null,
       avatarPath: avatarPath ?? state.avatarPath,
       userType: userType,
       requiresBusinessSetup: requiresBusinessSetup,

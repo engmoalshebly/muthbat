@@ -3,6 +3,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/app_decorations.dart';
 import 'home_components.dart';
+import 'offline_note.dart';
 
 /// Whose settings these are: the same green card as the balance on the home
 /// page, with the picture, the name and a few figures.
@@ -136,7 +137,12 @@ class AccountOption extends StatelessWidget {
     this.destructive = false,
     this.leading,
     this.badge,
+    this.note,
   }) : _info = false;
+
+  static const needsInternet = 'يحتاج إنترنت';
+  static const sendingNeedsInternet = 'الإرسال يحتاج إنترنت';
+  static const opensSaved = 'القراءة دون إنترنت، والتسجيل يحتاج إنترنت';
 
   /// A fact to read, such as a balance: no chevron and nothing to open.
   const AccountOption.info({
@@ -148,6 +154,7 @@ class AccountOption extends StatelessWidget {
        destructive = false,
        leading = null,
        badge = null,
+       note = null,
        _info = true;
 
   final String title, subtitle;
@@ -157,6 +164,9 @@ class AccountOption extends StatelessWidget {
 
   /// Shown before the chevron, e.g. a lock with the plan that opens it.
   final Widget? badge;
+
+  /// A quiet last line, e.g. [needsInternet].
+  final String? note;
 
   /// Replaces the icon box, e.g. with the person's own photo.
   final Widget? leading;
@@ -208,10 +218,22 @@ class AccountOption extends StatelessWidget {
           color: destructive ? color : AppColors.textPrimary,
         ),
       ),
-      subtitle: Text(
-        subtitle,
-        style: AppTypography.caption(color: AppColors.textMuted),
-      ),
+      subtitle: note == null
+          ? Text(
+              subtitle,
+              style: AppTypography.caption(color: AppColors.textMuted),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  subtitle,
+                  style: AppTypography.caption(color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 2),
+                OfflineNote(note!, padding: EdgeInsets.zero),
+              ],
+            ),
       trailing: _info
           ? null
           : badge == null

@@ -1398,6 +1398,21 @@ class AppDatabase {
     );
   }
 
+  /// Changes only [fields] of the saved profile, leaving the rest as it is.
+  Future<void> updateProfileFields(
+    String userId,
+    Map<String, dynamic> fields,
+  ) async {
+    if (fields.isEmpty) return;
+    final db = await database;
+    await db.update(
+      'local_profiles',
+      {...fields, 'updated_at': DateTime.now().toIso8601String()},
+      where: 'id = ?',
+      whereArgs: [userId],
+    );
+  }
+
   Future<Map<String, dynamic>?> getProfile(String userId) async {
     final db = await database;
     final results = await db.query(

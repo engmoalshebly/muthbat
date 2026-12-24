@@ -12,9 +12,11 @@ import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../../shared/widgets/account_components.dart';
 import '../../../../shared/widgets/home_components.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../../core/security/cloud_session.dart';
 import '../../../../core/services/cloud_error_text.dart';
 import '../../data/customer_ledger_pdf.dart';
 import '../../../../shared/widgets/top_notice.dart';
+import '../../../../shared/widgets/offline_note.dart';
 import '../../data/customer_repository.dart';
 import '../../data/customer_cache.dart';
 import '../../data/customer_local_store.dart';
@@ -259,12 +261,15 @@ class _CustomerAccountLedgerScreenState
         });
       } catch (_) {}
     } catch (e) {
+      final signIn = await needsSignIn(e);
       if (_current) {
         setState(() {
-          _offline = isOfflineError(e);
+          _offline = isWaitingForConnection(e);
           // An account without entries is complete as it is.
           _error = !_offline
               ? _repository.friendlyError(e)
+              : signIn
+              ? OfflineNote.signIn
               : _rows.isNotEmpty
               ? 'نعرض آخر حركات محفوظة. يكتمل الكشف تلقائيًا عند الاتصال.'
               : widget.summary.entryCount == 0

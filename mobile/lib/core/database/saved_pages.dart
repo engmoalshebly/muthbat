@@ -1,0 +1,43 @@
+import 'package:flutter/foundation.dart';
+
+import '../../features/customer/data/customer_cache.dart';
+import 'app_database.dart';
+
+/// The last server answer of a page, kept in the account's encrypted database
+/// so the page still opens without internet. Never a source of permissions.
+class SavedPages {
+  SavedPages._();
+
+  static final _cache = CustomerCache();
+
+  static Future<Map<String, dynamic>?> read(String key) async {
+    final owner = AppDatabase.instance.accountId;
+    if (owner == null) return null;
+    try {
+      return await _cache.read(owner, 'page:$key');
+    } catch (e) {
+      debugPrint('[SavedPages] read $key: ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  /// [owner] is the account the answer was requested for; it is dropped when
+  /// another account is open by now.
+  static Future<void> write(
+    String? owner,
+    String key,
+    Map<String, dynamic> value,
+  ) async {
+    if (owner == null) return;
+    try {
+      await _cache.write(owner, 'page:$key', value);
+    } catch (e) {
+      debugPrint('[SavedPages] write $key: ${e.runtimeType}');
+    }
+  }
+
+  static List<Map<String, dynamic>> rows(Object? value) => [
+    for (final row in (value as List? ?? const []))
+      Map<String, dynamic>.from(row as Map),
+  ];
+}

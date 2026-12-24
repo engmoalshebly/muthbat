@@ -5,6 +5,8 @@ import 'package:uuid/uuid.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/services/cloud_error_text.dart';
+import '../../../shared/widgets/offline_note.dart';
 import '../data/subscription_repository.dart';
 
 /// Asks for an activation code and redeems it. Pops with the result on
@@ -60,7 +62,11 @@ class _RedeemCodeSheetState extends State<RedeemCodeSheet> {
         setState(() => _error = result.errorText);
       }
     } catch (e) {
-      if (mounted) setState(() => _error = SubscriptionRepository.errorText(e));
+      if (mounted && isWaitingForConnection(e)) {
+        showConnectionWait(context, e);
+      } else if (mounted) {
+        setState(() => _error = SubscriptionRepository.errorText(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -214,7 +220,11 @@ class _PayByWalletSheetState extends State<PayByWalletSheet> {
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
-      if (mounted) setState(() => _error = SubscriptionRepository.errorText(e));
+      if (mounted && isWaitingForConnection(e)) {
+        showConnectionWait(context, e);
+      } else if (mounted) {
+        setState(() => _error = SubscriptionRepository.errorText(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

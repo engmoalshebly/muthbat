@@ -85,8 +85,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     }
 
     if (success && mounted) {
-      final userType = ref.read(authControllerProvider).userType;
-      if (userType == 'customer') {
+      final auth = ref.read(authControllerProvider);
+      if (auth.userType == 'customer') {
         Navigator.pushNamedAndRemoveUntil(
           context,
           AppRoutes.customerHome,
@@ -95,7 +95,9 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
       } else {
         Navigator.pushNamedAndRemoveUntil(
           context,
-          AppRoutes.merchantHome,
+          auth.requiresBusinessSetup
+              ? AppRoutes.businessSetup
+              : AppRoutes.merchantHome,
           (r) => false,
         );
       }
@@ -107,103 +109,108 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     final authState = ref.watch(authControllerProvider);
     final isLoading = authState.status == AuthStatus.loading;
 
-    return CompactAuthLayout(
-      title: 'كلمة مرور جديدة',
-      subtitle:
-          'اختر كلمة مرور قوية من 8 أحرف على الأقل. يُتحقق من رمز الاسترداد عند الحفظ، فاستخدم أحدث رمز قبل انتهاء صلاحيته.',
-      icon: Icons.password_rounded,
-      children: [
-        TextField(
-          controller: _passwordController,
-          enabled: !isLoading,
-          obscureText: _obscurePassword,
-          autofillHints: const [AutofillHints.newPassword],
-          textInputAction: TextInputAction.next,
-          onChanged: (_) {
-            if (_passwordError != null) {
-              setState(() => _passwordError = null);
-            }
-          },
-          decoration: compactAuthDecoration(
-            'كلمة المرور الجديدة',
-            error: _passwordError,
-            icon: Icons.lock_outline_rounded,
-            suffix: IconButton(
-              tooltip: 'إظهار أو إخفاء كلمة المرور',
-              icon: Icon(
-                _obscurePassword
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-              ),
-              onPressed: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _confirmPasswordController,
-          enabled: !isLoading,
-          obscureText: _obscureConfirmPassword,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) {
-            if (!isLoading) _handleReset();
-          },
-          onChanged: (_) {
-            if (_confirmPasswordError != null) {
-              setState(() => _confirmPasswordError = null);
-            }
-          },
-          decoration: compactAuthDecoration(
-            'تأكيد كلمة المرور',
-            error: _confirmPasswordError,
-            icon: Icons.lock_reset_rounded,
-            suffix: IconButton(
-              tooltip: 'إظهار أو إخفاء تأكيد كلمة المرور',
-              icon: Icon(
-                _obscureConfirmPassword
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-              ),
-              onPressed: () => setState(
-                () => _obscureConfirmPassword = !_obscureConfirmPassword,
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: CompactAuthLayout(
+        title: 'كلمة مرور جديدة',
+        subtitle:
+            'اختر كلمة مرور قوية من 8 أحرف على الأقل. يُتحقق من رمز الاسترداد عند الحفظ، فاستخدم أحدث رمز قبل انتهاء صلاحيته.',
+        icon: Icons.password_rounded,
+        children: [
+          TextField(
+            controller: _passwordController,
+            enabled: !isLoading,
+            obscureText: _obscurePassword,
+            autofillHints: const [AutofillHints.newPassword],
+            textInputAction: TextInputAction.next,
+            onChanged: (_) {
+              if (_passwordError != null) {
+                setState(() => _passwordError = null);
+              }
+            },
+            decoration: compactAuthDecoration(
+              'كلمة المرور الجديدة',
+              error: _passwordError,
+              icon: Icons.lock_outline_rounded,
+              suffix: IconButton(
+                tooltip: 'إظهار أو إخفاء كلمة المرور',
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
               ),
             ),
           ),
-        ),
-        if (authState.errorMessage != null) ...[
           const SizedBox(height: 12),
-          AuthMessageBanner(
-            message: authState.errorMessage!,
-            errorCode: authState.errorCode,
-            actions: authState.errorCode == AuthErrorCode.recoveryUnavailable
-                ? [
-                    AuthBannerAction(
-                      label: 'إنشاء حساب جديد',
-                      icon: Icons.person_add_alt_1_rounded,
-                      onPressed: () {
-                        ref.read(authControllerProvider.notifier).clearError();
-                        Navigator.pushNamedAndRemoveUntil(
-                          context,
-                          AppRoutes.register,
-                          (r) => false,
-                        );
-                      },
-                    ),
-                  ]
-                : const [],
-            onDismiss: () =>
-                ref.read(authControllerProvider.notifier).clearError(),
+          TextField(
+            controller: _confirmPasswordController,
+            enabled: !isLoading,
+            obscureText: _obscureConfirmPassword,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) {
+              if (!isLoading) _handleReset();
+            },
+            onChanged: (_) {
+              if (_confirmPasswordError != null) {
+                setState(() => _confirmPasswordError = null);
+              }
+            },
+            decoration: compactAuthDecoration(
+              'تأكيد كلمة المرور',
+              error: _confirmPasswordError,
+              icon: Icons.lock_reset_rounded,
+              suffix: IconButton(
+                tooltip: 'إظهار أو إخفاء تأكيد كلمة المرور',
+                icon: Icon(
+                  _obscureConfirmPassword
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () => setState(
+                  () => _obscureConfirmPassword = !_obscureConfirmPassword,
+                ),
+              ),
+            ),
+          ),
+          if (authState.errorMessage != null) ...[
+            const SizedBox(height: 12),
+            AuthMessageBanner(
+              message: authState.errorMessage!,
+              errorCode: authState.errorCode,
+              actions: authState.errorCode == AuthErrorCode.recoveryUnavailable
+                  ? [
+                      AuthBannerAction(
+                        label: 'إنشاء حساب جديد',
+                        icon: Icons.person_add_alt_1_rounded,
+                        onPressed: () {
+                          ref
+                              .read(authControllerProvider.notifier)
+                              .clearError();
+                          Navigator.pushNamedAndRemoveUntil(
+                            context,
+                            AppRoutes.register,
+                            (r) => false,
+                          );
+                        },
+                      ),
+                    ]
+                  : const [],
+              onDismiss: () =>
+                  ref.read(authControllerProvider.notifier).clearError(),
+            ),
+          ],
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: isLoading ? null : _handleReset,
+            child: isLoading
+                ? const AuthButtonProgress(label: 'جارٍ الحفظ…')
+                : const Text('حفظ كلمة المرور والدخول'),
           ),
         ],
-        const SizedBox(height: 18),
-        FilledButton(
-          onPressed: isLoading ? null : _handleReset,
-          child: isLoading
-              ? const AuthButtonProgress(label: 'جارٍ الحفظ…')
-              : const Text('حفظ كلمة المرور والدخول'),
-        ),
-      ],
+      ),
     );
   }
 }

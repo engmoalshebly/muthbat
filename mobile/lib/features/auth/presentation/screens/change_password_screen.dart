@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
+import '../../../../shared/widgets/offline_note.dart';
 import '../../../../shared/widgets/top_notice.dart';
 import '../../data/account_password_service.dart';
 import '../validators/auth_validators.dart';
@@ -56,6 +57,12 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       return;
     }
     setState(() => _busy = true);
+    final online = await requireInternet(context);
+    if (!mounted) return;
+    if (!online) {
+      setState(() => _busy = false);
+      return;
+    }
     final result = await _service.change(
       currentPassword: current,
       newPassword: next,
@@ -72,6 +79,10 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         ),
       );
       Navigator.of(context).pop(true);
+      return;
+    }
+    if (result == AccountPasswordResult.offline) {
+      showNeedsInternet(context);
       return;
     }
     setState(() {
@@ -113,6 +124,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             'أدخل كلمة المرور الحالية ثم الجديدة. بعد التغيير يُسجَّل خروج حسابك من الأجهزة الأخرى.',
             style: AppTypography.bodySmall(color: AppColors.textSecondary),
           ),
+          const SizedBox(height: 8),
+          const OfflineNote('يحتاج إنترنت', padding: EdgeInsets.zero),
           const SizedBox(height: 20),
           AuthTextField(
             label: 'كلمة المرور الحالية',

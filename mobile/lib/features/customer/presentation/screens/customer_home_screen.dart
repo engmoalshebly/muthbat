@@ -14,6 +14,8 @@ import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:muthbat/core/security/cloud_session.dart';
+import 'package:muthbat/shared/widgets/offline_note.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -337,6 +339,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     setState(() => _busyActions.add('phone-link'));
     try {
       await ref.read(customerControllerProvider.notifier).load(force: true);
+      if (mounted && ref.read(customerControllerProvider).isOffline) {
+        ref.read(customerControllerProvider).needsLogin
+            ? showConnectionWait(context, CloudSessionRequired())
+            : showNeedsInternet(context);
+      }
     } finally {
       if (mounted) setState(() => _busyActions.remove('phone-link'));
     }
@@ -539,34 +546,37 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
 
     // 2. لا بيانات محفوظة بعد: لا نقول «لا ديون» قبل أن نعرف. أما قائمة
     // محفوظة فارغة فهي نتيجة صحيحة وتُعرض كما هي دون إنترنت.
-    if (state.updatedAt == null &&
-        state.summaries.isEmpty &&
-        (state.isOffline || state.errorMessage != null)) {
-      final offline = state.isOffline;
+    final neverRead = state.updatedAt == null && state.summaries.isEmpty;
+    if (neverRead && state.isOffline) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(top: 80),
+        children: [
+          OfflinePlaceholder(
+            title: 'تظهر حساباتك هنا بعد أول اتصال',
+            signIn: state.needsLogin,
+            onRefresh: _refreshCustomerAccounts,
+          ),
+        ],
+      );
+    }
+    if (neverRead && state.errorMessage != null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpace.section),
         children: [
           const SizedBox(height: 20),
           const SizedBox(height: 60),
-          Icon(
-            offline ? Icons.cloud_download_outlined : AppIcons.offline,
-            size: 54,
-            color: offline ? AppColors.primary : AppColors.error,
-          ),
+          const Icon(AppIcons.offline, size: 54, color: AppColors.error),
           const SizedBox(height: 16),
           Text(
-            offline
-                ? 'بياناتك لم تُنزّل على هذا الجهاز بعد'
-                : 'تعذر تحميل بياناتك',
+            'تعذر تحميل بياناتك',
             style: AppTypography.titleMedium(color: AppColors.textPrimary),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
           Text(
-            offline
-                ? 'تُنزَّل تلقائيًا عند توفر الإنترنت، وبعدها تتصفح حساباتك دون اتصال.'
-                : state.errorMessage!,
+            state.errorMessage!,
             style: AppTypography.bodySmall(color: AppColors.textSecondary),
             textAlign: TextAlign.center,
           ),
@@ -596,7 +606,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpace.section),
         children: [
-          if (_showsSavedData(state)) _savedDataBanner(state),
+          if (_showsSavedData(state)) _savedDataNote(state),
           const SizedBox(height: 80),
           if (state.phoneLinkError != null) ...[
             Container(
@@ -685,7 +695,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
         if (_showsSavedData(state))
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: _savedDataBanner(state),
+            child: _savedDataNote(state),
           ),
         if (_selectedTab == 0) ...[
           _buildHomeShortcuts(state),
@@ -705,26 +715,27 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
   bool _showsSavedData(CustomerHomeState state) =>
       state.isCached || state.isOffline || state.errorMessage != null;
 
-  /// Working without a connection is normal, so it is said calmly; only a
+  /// Working without a connection is normal, so it is said quietly; only a
   /// real failure is shown as a warning.
-  Widget _savedDataBanner(CustomerHomeState state) {
-    final failed = state.errorMessage != null;
+  Widget _savedDataNote(CustomerHomeState state) {
+    if (state.errorMessage == null) {
+      return OfflineNote(
+        state.needsLogin ? OfflineNote.signIn : OfflineNote.savedCopy,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      );
+    }
     return Material(
-      color: failed ? AppColors.warningLight : AppColors.primaryContainer,
+      color: AppColors.warningLight,
       borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
       child: ListTile(
         dense: true,
-        leading: Icon(
-          failed ? Icons.cloud_off_outlined : Icons.offline_pin_outlined,
+        leading: const Icon(
+          Icons.cloud_off_outlined,
           size: 20,
-          color: failed ? AppColors.warningStrong : AppColors.primaryDark,
+          color: AppColors.warningStrong,
         ),
         title: Text(
-          failed
-              ? 'تعذر التحديث؛ نعرض آخر بيانات محفوظة'
-              : state.isOffline
-              ? 'بياناتك محفوظة على جهازك، وتتحدث تلقائيًا عند الاتصال'
-              : 'تعرض الآن بيانات محفوظة على الجهاز',
+          'تعذر التحديث؛ نعرض آخر بيانات محفوظة',
           style: AppTypography.caption(color: AppColors.textPrimary),
         ),
         trailing: IconButton(
@@ -1232,6 +1243,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 icon: Icons.lock_reset_rounded,
                 title: 'تغيير كلمة المرور',
                 subtitle: 'تحديث كلمة مرور حسابك',
+                note: AccountOption.needsInternet,
                 onTap: () =>
                     Navigator.pushNamed(context, AppRoutes.changePassword),
               ),
@@ -1250,6 +1262,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 icon: Icons.confirmation_number_outlined,
                 title: 'طلبات الدعم وتصدير البيانات',
                 subtitle: 'متابعة الردود وتنزيل نسخة من بياناتك',
+                note: AccountOption.needsInternet,
                 onTap: () => AccountServicesScreen.open(context),
               ),
               _accountAction(
@@ -1272,6 +1285,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 icon: Icons.delete_forever_outlined,
                 title: 'حذف الحساب',
                 subtitle: 'حذف حسابك وبياناتك نهائيًا',
+                note: AccountOption.needsInternet,
                 destructive: true,
                 onTap: () => confirmAccountDeletion(context, ref),
               ),
@@ -1288,12 +1302,14 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     required String subtitle,
     required VoidCallback onTap,
     bool destructive = false,
+    String? note,
   }) => AccountOption(
     icon: icon,
     title: title,
     subtitle: subtitle,
     onTap: onTap,
     destructive: destructive,
+    note: note,
   );
 
   Widget _emptyPanel(IconData icon, String title, String subtitle) => Container(

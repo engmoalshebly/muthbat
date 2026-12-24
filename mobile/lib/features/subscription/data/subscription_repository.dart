@@ -1,5 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/database/app_database.dart';
+import '../../../core/database/saved_pages.dart';
 import '../../../core/services/cloud_error_text.dart';
 
 /// Limits of a plan. A null count means unlimited.
@@ -322,18 +324,36 @@ class SubscriptionRepository {
   final SupabaseClient _client;
 
   Future<SubscriptionStatus> load() async {
+    final owner = AppDatabase.instance.accountId;
     final data = await _client
         .rpc('my_subscription')
         .timeout(const Duration(seconds: 15));
-    return SubscriptionStatus.fromMap(Map<String, dynamic>.from(data as Map));
+    final map = Map<String, dynamic>.from(data as Map);
+    await SavedPages.write(owner, 'my_plan', map);
+    return SubscriptionStatus.fromMap(map);
+  }
+
+  /// The plan as last read on this device. Wallet numbers are never kept:
+  /// an old one could receive someone's money.
+  static Future<SubscriptionStatus?> saved() async {
+    final map = await SavedPages.read('my_plan');
+    return map == null ? null : SubscriptionStatus.fromMap(map);
+  }
+
+  static Future<PlanAccess?> savedBusinessPlan(String serverBusinessId) async {
+    final map = await SavedPages.read('business_plan:$serverBusinessId');
+    return map == null ? null : PlanAccess.fromMap(map);
   }
 
   /// [serverBusinessId] is the store's id on the server.
   Future<PlanAccess> businessPlan(String serverBusinessId) async {
+    final owner = AppDatabase.instance.accountId;
     final data = await _client
         .rpc('business_plan', params: {'p_business_id': serverBusinessId})
         .timeout(const Duration(seconds: 15));
-    return PlanAccess.fromMap(Map<String, dynamic>.from(data as Map));
+    final map = Map<String, dynamic>.from(data as Map);
+    await SavedPages.write(owner, 'business_plan:$serverBusinessId', map);
+    return PlanAccess.fromMap(map);
   }
 
   Future<RedeemResult> redeemCode(String code) async {

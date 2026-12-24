@@ -10,6 +10,8 @@ import '../../../app/theme/app_typography.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/security/cloud_session.dart';
 import '../../../core/services/cloud_error_text.dart';
+import '../../../core/services/network_status.dart';
+import '../../../shared/widgets/offline_note.dart';
 import '../../../shared/widgets/thread_components.dart';
 import '../../../shared/widgets/top_notice.dart';
 import '../../customer/data/customer_outbox.dart';
@@ -25,8 +27,12 @@ class ShopRequestChatScreen extends StatefulWidget {
     required this.requestId,
     required this.workspace,
     this.counterpartName,
+    this.businessId,
     this.repository,
   });
+
+  /// The store whose saved list holds this request; null for a customer.
+  final String? businessId;
 
   final String requestId;
   final String workspace; // 'customer' | 'merchant'
@@ -44,6 +50,9 @@ class _PendingSend {
   final String? replyTo;
   final ShopLinkedEntry? entry;
   bool failed = false;
+
+  /// Not sent for lack of internet; goes out with the next connection.
+  bool waiting = false;
 }
 
 class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
@@ -57,7 +66,7 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
   ShopMessage? _replyTo;
   ShopLinkedEntry? _attach;
   String? _error;
-  bool _loading = true, _acting = false;
+  bool _loading = true, _acting = false, _offline = false, _signIn = false;
   Timer? _poll;
   RealtimeChannel? _channel;
 
@@ -69,7 +78,6 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       ? AppDatabase.instance.accountId
       : null;
   List<QueuedShopMessage> _queue = const [];
-  bool _offline = false;
   int _version = 0;
 
   bool get _isCustomer => widget.workspace == 'customer';
@@ -151,7 +159,7 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
     if (grew) _scrollToEnd();
   }
 
-  Future<void> _loadCustomer(String owner) async {
+  Future<void> _loadCustomer(String owner, {required bool silent}) async {
     final version = ++_version;
     try {
       await _showLocal(
@@ -163,7 +171,10 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       // An unreadable copy is replaced by the next download.
     }
     try {
-      if (_repository.userId == null) throw CloudSessionUnavailable();
+      if (!silent) {
+        await openCloudSession(injected: widget.repository != null);
+      }
+      if (_repository.userId == null) throw CloudSessionRequired();
       await _sender.flushOutbox();
       final request = await _repository.request(widget.requestId);
       if (!_isCurrent(owner, version)) return;
@@ -187,8 +198,10 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       );
       await _showLocal(owner, thread, version, offline: false);
     } catch (e) {
+      final signIn = await needsSignIn(e);
       if (!_isCurrent(owner, version)) return;
-      final offline = isOfflineError(e);
+      final offline = isWaitingForConnection(e);
+      _signIn = signIn;
       await _showLocal(
         owner,
         null,
@@ -201,14 +214,26 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
 
   Future<void> _load({bool silent = false}) async {
     final owner = _owner;
-    if (owner != null) return _loadCustomer(owner);
+    if (owner != null) return _loadCustomer(owner, silent: silent);
+    if (_request == null && !silent) await _showSaved();
+    if (!mounted) return;
     try {
+      if (!silent) {
+        await openCloudSession(injected: widget.repository != null);
+      }
       final results = await Future.wait([
         _repository.request(widget.requestId),
         _repository.messages(widget.requestId),
       ]);
       final request = results[0] as ShopRequest?;
       final messages = results[1] as List<ShopMessage>;
+      if (request != null) {
+        await ShopRequestRepository.saveMessages(
+          _repository.userId,
+          widget.requestId,
+          messages,
+        );
+      }
       final missing = messages
           .map((m) => m.linkedEntryId)
           .whereType<String>()
@@ -224,18 +249,64 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
         _entries = {..._entries, ...entries};
         _pending.removeWhere((p) => messages.any((m) => m.id == p.id));
         _loading = false;
+        _offline = _signIn = false;
         _error = request == null ? 'هذا الطلب غير متاح لحسابك.' : null;
       });
       if (grew) _scrollToEnd();
+      unawaited(_sendWaiting());
     } catch (e) {
+      final signIn = await needsSignIn(e);
       if (!mounted) return;
       setState(() {
         _loading = false;
-        if (!silent || _request == null)
+        _offline = isWaitingForConnection(e);
+        _signIn = signIn;
+        if (_offline) {
+          _error = null;
+        } else if (!silent || _request == null) {
           _error = ShopRequestRepository.errorText(e);
+        }
       });
     }
   }
+
+  /// The conversation as last read on this device.
+  Future<void> _showSaved() async {
+    final messages = await ShopRequestRepository.savedMessages(
+      widget.requestId,
+    );
+    final store = widget.businessId;
+    final requests = store == null
+        ? null
+        : await ShopRequestRepository.savedRequests(store);
+    final request = requests
+        ?.where((r) => r.id == widget.requestId)
+        .firstOrNull;
+    if (!mounted || request == null) return;
+    setState(() {
+      _request = request;
+      _messages = messages ?? const [];
+      _loading = false;
+    });
+    _scrollToEnd();
+  }
+
+  /// One after the other, so they arrive in the order they were written.
+  Future<void> _sendWaiting() async {
+    if (_sendingWaiting) return;
+    _sendingWaiting = true;
+    try {
+      for (final item in _pending.where((p) => p.waiting).toList()) {
+        if (!mounted) return;
+        await _send(item);
+        if (item.waiting) return;
+      }
+    } finally {
+      _sendingWaiting = false;
+    }
+  }
+
+  bool _sendingWaiting = false;
 
   void _scrollToEnd() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -263,7 +334,7 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       });
       _scrollToEnd();
     } else {
-      setState(() => item.failed = false);
+      setState(() => item.failed = item.waiting = false);
     }
     try {
       await _repository.sendMessage(
@@ -278,6 +349,13 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       await _load(silent: true);
     } catch (e) {
       if (!mounted) return;
+      if (isWaitingForConnection(e)) {
+        setState(() {
+          item.waiting = true;
+          _offline = true;
+        });
+        return;
+      }
       setState(() => item.failed = true);
       TopNotice.of(context).showSnackBar(
         SnackBar(
@@ -345,6 +423,7 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       ShopRequestStatus.completed: ('إكمال الطلب', 'تم إكمال طلبك. شكرًا لك.'),
       ShopRequestStatus.cancelled: ('إلغاء الطلب', 'ألغيت هذا الطلب.'),
     };
+    if (!await requireInternet(context) || !mounted) return;
     final prompt = prompts[status]!;
     final body = await showThreadTextDialog(
       context,
@@ -378,7 +457,9 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       );
       await _load(silent: true);
     } catch (e) {
-      if (mounted) {
+      if (mounted && isWaitingForConnection(e)) {
+        showConnectionWait(context, e);
+      } else if (mounted) {
         TopNotice.of(context).showSnackBar(
           SnackBar(
             content: Text(ShopRequestRepository.errorText(e)),
@@ -394,6 +475,9 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
   Future<void> _pickEntry() async {
     final request = _request;
     if (request == null) return;
+    // The customer can attach a downloaded entry without a connection.
+    if (!_isCustomer && !await requireInternet(context)) return;
+    if (!mounted) return;
     final picked = await showModalBottomSheet<ShopLinkedEntry>(
       context: context,
       showDragHandle: true,
@@ -409,7 +493,7 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       return await _repository.recentEntries(businessCustomerId);
     } catch (e) {
       final owner = _owner;
-      if (owner == null || !isOfflineError(e)) rethrow;
+      if (owner == null || !isWaitingForConnection(e)) rethrow;
       return _local.recentEntries(owner, businessCustomerId);
     }
   }
@@ -580,18 +664,20 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
+            : request == null && _error == null
+            ? OfflinePlaceholder(
+                title: 'تظهر المحادثة عند توفر الإنترنت',
+                signIn: _signIn,
+                onRefresh: _load,
+              )
             : request == null
             ? ListView(
                 children: [
                   ThreadEmptyState(
                     icon: Icons.cloud_off_rounded,
                     color: AppColors.warning,
-                    title: _offline
-                        ? 'لم تُنزّل هذه المحادثة بعد'
-                        : 'تعذر فتح الطلب',
-                    message:
-                        _error ??
-                        'تُنزَّل تلقائيًا عند توفر الإنترنت، وبعدها تفتحها دون اتصال.',
+                    title: 'تعذر فتح الطلب',
+                    message: _error!,
                     action: FilledButton.icon(
                       onPressed: _load,
                       icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -632,15 +718,6 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
                     ),
                   ),
                   if (_acting) const LinearProgressIndicator(minHeight: 2),
-                  if (_offline)
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
-                      child: ComposerBanner(
-                        icon: Icons.offline_pin_outlined,
-                        text:
-                            'نعرض المحفوظ على جهازك. تُرسل رسائلك تلقائيًا عند الاتصال.',
-                      ),
-                    ),
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
@@ -651,6 +728,15 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
                       ),
                     ),
                   Expanded(child: _thread()),
+                  if (_offline)
+                    OfflineNote(
+                      _signIn
+                          ? OfflineNote.signIn
+                          : _isCustomer
+                          ? 'نعرض المحفوظ على جهازك. تُرسل رسائلك تلقائيًا عند الاتصال.'
+                          : 'رسالتك تُرسل عند توفر الإنترنت ما دامت هذه المحادثة مفتوحة.',
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    ),
                   _composer(),
                 ],
               ),
@@ -773,6 +859,7 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
           mine: true,
           sending: !p.failed,
           failed: p.failed,
+          statusText: p.waiting ? 'تُرسل عند توفر الإنترنت' : null,
           header: _header(
             p.replyTo == null ? null : byId[p.replyTo],
             p.entry,
@@ -868,7 +955,11 @@ class _EntryPickerState extends State<_EntryPicker> {
         })
         .catchError((Object e) {
           if (mounted)
-            setState(() => _error = ShopRequestRepository.errorText(e));
+            setState(
+              () => _error = isWaitingForConnection(e)
+                  ? needsInternetText
+                  : ShopRequestRepository.errorText(e),
+            );
         });
   }
 

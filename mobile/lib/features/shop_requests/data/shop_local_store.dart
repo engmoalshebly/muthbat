@@ -218,7 +218,7 @@ class ShopLocalStore {
   /// Downloads the requests, and the conversations that changed since the last
   /// time, so they open without a connection.
   Future<void> sync(String owner, ShopRequestRepository repository) async {
-    if (repository.userId != owner) throw CloudSessionUnavailable();
+    if (repository.userId != owner) throw CloudSessionRequired();
     final rows = await repository.customerRequests();
     await saveRequests(owner, rows);
     for (final request in rows.take(30)) {

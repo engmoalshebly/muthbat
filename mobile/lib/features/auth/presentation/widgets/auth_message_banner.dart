@@ -13,6 +13,9 @@ enum AuthErrorCode {
   otpDeliveryUnavailable,
   networkError,
   recoveryUnavailable,
+
+  /// The account was created, but this device could not open it.
+  signInNeeded,
   generic,
 }
 
@@ -61,6 +64,8 @@ class AuthMessageBanner extends StatelessWidget {
         return 'لا يوجد اتصال بالإنترنت';
       case AuthErrorCode.recoveryUnavailable:
         return 'لم يُعثر على حساب بهذا الرقم';
+      case AuthErrorCode.signInNeeded:
+        return 'تم إنشاء حسابك';
       case AuthErrorCode.generic:
       case null:
         return 'تعذر إتمام الطلب';
@@ -84,6 +89,8 @@ class AuthMessageBanner extends StatelessWidget {
         return Icons.wifi_off_rounded;
       case AuthErrorCode.recoveryUnavailable:
         return Icons.search_off_rounded;
+      case AuthErrorCode.signInNeeded:
+        return Icons.login_rounded;
       case AuthErrorCode.generic:
       case null:
         return Icons.error_outline_rounded;
@@ -94,6 +101,7 @@ class AuthMessageBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final isWarning =
         errorCode == AuthErrorCode.rateLimited ||
+        errorCode == AuthErrorCode.signInNeeded ||
         errorCode == AuthErrorCode.accountExists;
     final accent = isWarning ? AppColors.warning : AppColors.error;
     final background = isWarning

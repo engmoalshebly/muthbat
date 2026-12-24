@@ -57,24 +57,6 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         manifestPlaceholders["appLabel"] = "مُثبَت"
-
-        val splitPerAbi = providers.gradleProperty("split-per-abi").orNull == "true"
-        val targetPlatforms = providers.gradleProperty("target-platform").orNull
-        if (!splitPerAbi && !targetPlatforms.isNullOrBlank()) {
-            val mappedAbis = targetPlatforms.split(",").mapNotNull {
-                when (it.trim()) {
-                    "android-arm64" -> "arm64-v8a"
-                    "android-arm" -> "armeabi-v7a"
-                    "android-x64" -> "x86_64"
-                    else -> null
-                }
-            }
-            if (mappedAbis.isNotEmpty()) {
-                ndk {
-                    abiFilters.addAll(mappedAbis)
-                }
-            }
-        }
     }
 
     packaging {
@@ -108,6 +90,28 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+    }
+
+    // Package only the processors asked for with -Ptarget-platform. The Flutter
+    // plugin adds all three to every build type, which defaultConfig cannot
+    // narrow, so a one-processor APK kept plugin libraries for the others.
+    val requestedAbis = providers.gradleProperty("target-platform").orNull
+        .orEmpty().split(",").mapNotNull {
+            when (it.trim()) {
+                "android-arm64" -> "arm64-v8a"
+                "android-arm" -> "armeabi-v7a"
+                "android-x64" -> "x86_64"
+                else -> null
+            }
+        }
+    val splitPerAbi = providers.gradleProperty("split-per-abi").orNull == "true"
+    if (!splitPerAbi && requestedAbis.isNotEmpty()) {
+        buildTypes.configureEach {
+            ndk {
+                abiFilters.clear()
+                abiFilters.addAll(requestedAbis)
+            }
         }
     }
 }

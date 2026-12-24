@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/database/saved_pages.dart';
+import '../../../core/security/cloud_session.dart';
 import '../../../core/services/cloud_error_text.dart';
 
 /// حالات طلب المحل كما يعرّفها الخادم.
@@ -184,7 +186,7 @@ class ShopRequestRepository {
     String? businessCustomerId,
   }) async {
     final user = userId;
-    if (user == null) return const [];
+    if (user == null) throw CloudSessionRequired();
     var query = _client
         .from('shop_requests')
         .select()
@@ -203,6 +205,8 @@ class ShopRequestRepository {
     String businessId, {
     String? businessCustomerId,
   }) async {
+    final owner = userId;
+    if (owner == null) throw CloudSessionRequired();
     var query = _client
         .from('shop_requests')
         .select()
@@ -214,7 +218,28 @@ class ShopRequestRepository {
         .order('updated_at', ascending: false)
         .limit(200)
         .timeout(_timeout);
+    if (businessCustomerId == null) {
+      await SavedPages.write(owner, 'shop_requests:$businessId', {
+        'rows': rows,
+      });
+    }
     return rows.map(ShopRequest.fromMap).toList();
+  }
+
+  /// A store's list as last read on this device, or null. The customer's own
+  /// requests are kept by ShopLocalStore.
+  static Future<List<ShopRequest>?> savedRequests(
+    String businessId, {
+    String? businessCustomerId,
+  }) async {
+    final page = await SavedPages.read('shop_requests:$businessId');
+    if (page == null) return null;
+    return [
+      for (final row in SavedPages.rows(page['rows']))
+        if (businessCustomerId == null ||
+            row['business_customer_id'] == businessCustomerId)
+          ShopRequest.fromMap(row),
+    ];
   }
 
   Future<int> merchantOpenCount(String businessId) async {
@@ -255,6 +280,26 @@ class ShopRequestRepository {
         .timeout(_timeout);
     return rows.reversed.map(ShopMessage.fromMap).toList();
   }
+
+  /// The store's side of a conversation as last read on this device, oldest
+  /// first, or null.
+  static Future<List<ShopMessage>?> savedMessages(String requestId) async {
+    final page = await SavedPages.read('shop_thread:$requestId');
+    return page == null
+        ? null
+        : [
+            for (final row in SavedPages.rows(page['rows']))
+              ShopMessage.fromMap(row),
+          ];
+  }
+
+  static Future<void> saveMessages(
+    String? owner,
+    String requestId,
+    List<ShopMessage> messages,
+  ) => SavedPages.write(owner, 'shop_thread:$requestId', {
+    'rows': [for (final m in messages) m.toMap()],
+  });
 
   Future<Map<String, ShopLinkedEntry>> entriesByIds(
     Iterable<String> ids,

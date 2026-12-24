@@ -10,6 +10,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:muthbat/app/theme/app_theme.dart';
 import 'package:muthbat/core/config/supabase_config.dart';
 import 'package:muthbat/core/database/app_database.dart';
+import 'package:muthbat/core/database/saved_pages.dart';
 import 'package:muthbat/core/security/cloud_session.dart';
 import 'package:muthbat/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:muthbat/features/customer/data/customer_outbox.dart';
@@ -22,6 +23,7 @@ import 'package:muthbat/features/shop_requests/data/shop_local_store.dart';
 import 'package:muthbat/features/shop_requests/data/shop_request_repository.dart';
 import 'package:muthbat/features/shop_requests/presentation/shop_request_chat_screen.dart';
 import 'package:muthbat/features/shop_requests/presentation/shop_requests_screen.dart';
+import 'package:muthbat/shared/widgets/offline_note.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
@@ -179,7 +181,7 @@ void main() {
   }
 
   group('Home', () {
-    for (final failure in [noNetwork, CloudSessionUnavailable()]) {
+    for (final failure in [noNetwork, CloudSessionRequired()]) {
       test('keeps an empty saved account (${failure.runtimeType})', () async {
         final repository = _Repository()..failure = failure;
         await repository.local.saveHome(owner, noDebts);
@@ -226,10 +228,7 @@ void main() {
         await tester.pumpWidget(home(saved, tab: tab));
         await settle(tester);
         expect(find.text(text), findsOneWidget);
-        expect(
-          find.text('بياناتك محفوظة على جهازك، وتتحدث تلقائيًا عند الاتصال'),
-          findsOneWidget,
-        );
+        expect(find.text(OfflineNote.savedCopy), findsOneWidget);
         expect(find.textContaining('تعذر'), findsNothing);
       });
     }
@@ -252,7 +251,7 @@ void main() {
       useTallScreen(tester);
       await tester.pumpWidget(home(const CustomerHomeState(isOffline: true)));
       await settle(tester);
-      expect(find.text('بياناتك لم تُنزّل على هذا الجهاز بعد'), findsOneWidget);
+      expect(find.text('تظهر حساباتك هنا بعد أول اتصال'), findsOneWidget);
       expect(find.text('لا توجد بقالات مرتبطة بعد'), findsNothing);
       expect(find.textContaining('تعذر'), findsNothing);
     });
@@ -387,6 +386,55 @@ void main() {
         await tester.runAsync(() => local.thread(owner, 'request-1')),
         isNull,
       );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the store reads its conversation again offline, in order', (
+      tester,
+    ) async {
+      useTallScreen(tester);
+      final answer = ShopMessage(
+        id: 'message-2',
+        requestId: 'request-1',
+        senderUserId: owner,
+        senderWorkspace: 'customer',
+        body: 'سآتي غدًا',
+        createdAt: DateTime.utc(2026, 12, 21, 10),
+      );
+      await tester.runAsync(
+        () => SavedPages.write(owner, 'shop_requests:shop', {
+          'rows': [savedRequest.toMap()],
+        }),
+      );
+      final shops = _Shops()
+        ..failure = null
+        ..rows = [savedRequest]
+        ..thread = [savedMessage, answer];
+      Future<void> open() async {
+        await tester.pumpWidget(
+          app(
+            ShopRequestChatScreen(
+              key: UniqueKey(),
+              requestId: 'request-1',
+              workspace: 'merchant',
+              businessId: 'shop',
+              repository: shops,
+            ),
+          ),
+        );
+        await settle(tester);
+      }
+
+      await open();
+      shops.failure = noNetwork;
+      await open();
+      final first = tester.getTopLeft(find.text('جاهز للاستلام')).dy;
+      expect(first, lessThan(tester.getTopLeft(find.text('سآتي غدًا')).dy));
+      expect(
+        find.textContaining('ما دامت هذه المحادثة مفتوحة'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('تعذر'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 

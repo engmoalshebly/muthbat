@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'models/customer_summary_model.dart';
 import 'customer_outbox.dart';
 import 'customer_local_store.dart';
+import '../../../core/services/cloud_error_text.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/config/env.dart';
 import '../../../core/security/cloud_session.dart';
@@ -377,7 +378,7 @@ class CustomerRepository {
   void _requireOnlineSession() {
     final session = _client.auth.currentSession;
     if (!canUseCloudSession(session, userId)) {
-      throw CloudSessionUnavailable(
+      throw CloudSessionRequired(
         'بياناتك المحفوظة متاحة. اتصل بالإنترنت وسجّل الدخول لاستكمال التحديث أو إرسال العمليات.',
       );
     }
@@ -399,6 +400,7 @@ class CustomerRepository {
         );
       }
     } on FunctionException catch (e) {
+      if (isNetworkError(e)) rethrow;
       if (e.status == 403 || e.status == 422) {
         throw const CustomerPhoneVerificationRequired();
       }

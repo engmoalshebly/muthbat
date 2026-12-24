@@ -6,12 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/router/app_routes.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../core/database/app_database.dart';
+import '../../../shared/widgets/offline_note.dart';
 import '../../customer/data/customer_outbox.dart';
 import 'controllers/auth_controller.dart';
 
 /// Explains what is lost, asks for the password again, then deletes the
 /// account on the server and wipes this device's copy.
 Future<void> confirmAccountDeletion(BuildContext context, WidgetRef ref) async {
+  if (!await requireInternet(context) || !context.mounted) return;
   final navigator = Navigator.of(context);
   final messenger = ScaffoldMessenger.of(context);
   var unsynced = 0;
@@ -113,7 +115,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   final _password = TextEditingController();
   bool _busy = false;
   bool _obscure = true;
-  String? _error;
+  String? _error, _hint;
 
   @override
   void dispose() {
@@ -128,12 +130,19 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
     }
     setState(() {
       _busy = true;
-      _error = null;
+      _error = _hint = null;
     });
     final result = await widget.delete(_password.text);
     if (!mounted) return;
     if (result == AccountDeletionResult.deleted) {
       Navigator.pop(context, true);
+      return;
+    }
+    if (result == AccountDeletionResult.offline) {
+      setState(() {
+        _busy = false;
+        _hint = 'لم يصل رد الخادم. تحقق من الإنترنت ثم أعد المحاولة.';
+      });
       return;
     }
     setState(() {
@@ -148,8 +157,6 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
           'محاولات كثيرة. حاول مجددًا بعد ساعة.',
         AccountDeletionResult.sessionRequired =>
           'سجّل الدخول من جديد ثم أعد المحاولة.',
-        AccountDeletionResult.offline =>
-          'يتطلب حذف الحساب اتصالًا بالإنترنت. لم يُحذف شيء.',
         _ => 'تعذر حذف الحساب الآن. لم يُحذف شيء؛ حاول مجددًا.',
       };
     });
@@ -219,6 +226,8 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               decoration: InputDecoration(
                 labelText: 'كلمة المرور',
                 errorText: _error,
+                helperText: _hint,
+                helperMaxLines: 3,
                 errorMaxLines: 3,
                 suffixIcon: IconButton(
                   tooltip: _obscure ? 'إظهار' : 'إخفاء',
