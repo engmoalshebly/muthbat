@@ -2508,6 +2508,12 @@ class AppDatabase {
     }
   }
 
+  /// Whether a queued correction reverses its entry. Turning a dispute down
+  /// changes nothing in the ledger.
+  static bool _reversesEntry(Map<String, Object?> command) =>
+      command['command_type'] != disputeDecisionCommand ||
+      _commandPayload(command)['p_resolution'] != 'rejected';
+
   static Map<String, dynamic> _commandPayload(Map<String, Object?> command) {
     try {
       return Map<String, dynamic>.from(
@@ -2804,7 +2810,10 @@ class AppDatabase {
         throw StateError('القيد الأصلي غير موجود على هذا الجهاز. حدّث الحساب.');
       }
       await _assertNoQueuedAmendment(txn, targetId);
-      if (original['sync_status'] != 'synced') {
+      if (original['sync_status'] != 'synced' ||
+          // A corrected amount from a dispute decision: the server knows it
+          // under a request id that only the next download brings.
+          (original['client_request_id'] as String).endsWith(':fix')) {
         throw StateError('انتظر مزامنة القيد الأصلي قبل تعديله.');
       }
       if (original['is_reversed'] == 1) {
@@ -3218,7 +3227,7 @@ class AppDatabase {
         error.contains('already corrected') ||
         error.contains('already reversed');
     final flags = {
-      if (!correctedElsewhere) 'is_reversed': 0,
+      if (_reversesEntry(command) && !correctedElsewhere) 'is_reversed': 0,
       if (isDecision && !decidedElsewhere) 'dispute_status': 'open',
     };
     if (original != null) {
@@ -3255,7 +3264,7 @@ class AppDatabase {
   ) async {
     final original = await _correctedEntry(txn, command);
     final isDecision = command['command_type'] == disputeDecisionCommand;
-    if (original?['is_reversed'] == 1) {
+    if (_reversesEntry(command) && original?['is_reversed'] == 1) {
       throw StateError(
         'صُحّح القيد الأصلي بطريقة أخرى، فلا يمكن تكرار هذه العملية. احذفها من هنا.',
       );

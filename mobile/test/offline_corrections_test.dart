@@ -610,6 +610,51 @@ void main() {
       expect(await balance(), 0);
     });
 
+    test('a refused rejection leaves a later amendment as it is', () async {
+      await shop(disputed: true);
+      await decide('rejected');
+      await amend(70);
+      expect(await balance(), 70);
+      await refuse(decision, 'Not authorized', '42501');
+      expect((await entry())['is_reversed'], 1);
+      expect(await balance(), 70);
+      await store.retryDeadLetterMutation(decision);
+      expect((await disputeRow())['status'], 'rejected');
+      expect((await entry())['is_reversed'], 1);
+      expect(await balance(), 70);
+    });
+
+    test('its corrected amount is amended only after a download', () async {
+      await shop(disputed: true);
+      await decide('partially_accepted', corrected: 70);
+      const corrected = 'e1940000-0000-4000-8000-000000000032';
+      await store.completeDisputeDecision(
+        clientRequestId: decision,
+        resolution: 'partially_accepted',
+        serverEntryId: corrected,
+      );
+      Future<void> amendCorrected() => store.saveEntryAmendmentOptimistic(
+        entryId: corrected,
+        amount: 60,
+        description: 'البيان الجديد',
+        reason: 'خطأ في الإدخال',
+        requestId: request,
+        reversalRequestId: reversalRequest,
+        expectedRequestId: originalRequest,
+      );
+      await expectLater(amendCorrected(), throwsStateError);
+      expect(await balance(), 70);
+      await store.upsertLedgerEntryFromServer(
+        serverEntry(
+          id: corrected,
+          requestId: 'a1940000-0000-4000-8000-000000000032',
+          amount: 70,
+        ),
+      );
+      await amendCorrected();
+      expect(await balance(), 60);
+    });
+
     test('one decided elsewhere is not reopened', () async {
       await shop(disputed: true);
       await decide('partially_accepted', corrected: 70);
