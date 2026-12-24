@@ -70,11 +70,13 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
     // These screens check the member's role themselves.
     AppRoutes.automationSettings,
     AppRoutes.advancedAccounting,
+    AppRoutes.storeCash,
   };
-  static const ownerRoutes = {
+
+  /// Store details: the owner, and an admin as the server allows.
+  static const managerRoutes = {
     AppRoutes.currencySettings,
     AppRoutes.businessProfileEdit,
-    AppRoutes.rejectedOperations,
   };
   static const accountRoutes = {
     AppRoutes.notifications,
@@ -328,8 +330,9 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
           'تغير دورك في النشاط. أعد فتح الشاشة لتحديث الصلاحيات.',
         );
       }
-      if (ownerRoutes.contains(route) && auth.businessRole != 'owner') {
-        return _blocked('هذه الشاشة متاحة لمالك النشاط فقط.');
+      if (managerRoutes.contains(route) &&
+          !const {'owner', 'admin'}.contains(auth.businessRole)) {
+        return _blocked('هذه الشاشة متاحة لمالك النشاط ومديره فقط.');
       }
       final args = widget.settings.arguments;
       final customer = args is BusinessCustomerModel

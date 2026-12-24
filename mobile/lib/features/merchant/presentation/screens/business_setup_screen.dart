@@ -2,6 +2,7 @@ import '../../../auth/presentation/widgets/compact_auth_layout.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 
 import 'package:flutter/material.dart';
+import 'package:muthbat/features/store_team/presentation/store_invites_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
@@ -155,6 +156,12 @@ class _BusinessSetupScreenState extends ConsumerState<BusinessSetupScreen> {
             FilledButton(
               onPressed: _isSubmitting ? null : _handleSubmit,
               child: Text(_isSubmitting ? 'جارٍ الإعداد…' : 'ابدأ الاستخدام'),
+            ),
+            TextButton(
+              onPressed: _isSubmitting
+                  ? null
+                  : () => StoreInvitesScreen.open(context),
+              child: const Text('لدي دعوة للعمل في متجر'),
             ),
           ],
         ),

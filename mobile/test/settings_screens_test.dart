@@ -202,6 +202,8 @@ void main() {
     expect(shown.first.$2, [
       'بيانات المتجر',
       'العملات',
+      'الموظفون',
+      'المصروفات والدخل',
       'المحاسبة المتقدمة وميزان المراجعة',
       'خطتي',
     ]);
@@ -213,13 +215,15 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a cashier sees no store section and cannot edit the store', (
+  testWidgets('a cashier only records expenses and cannot edit the store', (
     tester,
   ) async {
     useScreen(tester, const Size(390, 1800));
     await tester.pumpWidget(merchantSettings(role: 'cashier'));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('المتجر'), findsNothing);
+    final store = sections(tester).first;
+    expect(store.$1, 'المتجر');
+    expect(store.$2, ['المصروفات والدخل']);
     expect(find.byTooltip('تعديل بيانات المتجر'), findsNothing);
     expect(find.text('العملاء والتنبيهات'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

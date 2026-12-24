@@ -13,9 +13,12 @@ import 'saved_pages_refresh.dart';
 import '../../features/auth/presentation/controllers/auth_controller.dart';
 import '../../features/customer/data/customer_repository.dart';
 import '../../features/customer/data/customer_disputes_repository.dart';
+import '../../features/local_ledger/notebook_cloud_backup.dart';
 import '../../features/notifications/notification_repository.dart';
 import '../../features/shop_requests/data/shop_local_store.dart';
 import '../../features/shop_requests/data/shop_request_repository.dart';
+
+import '../../features/store_cash/data/store_cash_repository.dart';
 
 /// Account-wide synchronization stays alive when switching workspaces.
 /// Screens can open local projections without depending on this worker.
@@ -133,6 +136,13 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
         }
       }
       if (!current()) return;
+      final access = ref.read(authControllerProvider);
+      await StoreCashRepository.instance.syncQuietly(
+        owner,
+        access.activeBusinessId,
+        access.businessRole,
+      );
+      if (!current()) return;
       // Settings pages open offline with their last answer; read them once in
       // a while so a page never opened before has one too.
       final auth = ref.read(authControllerProvider);
@@ -143,6 +153,7 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
         role: auth.businessRole,
         isCurrent: current,
       );
+      if (current()) await NotebookCloudBackup.instance.runQuietly(owner);
     } catch (e) {
       debugPrint('[AccountSync] deferred: $e');
     } finally {

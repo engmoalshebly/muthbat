@@ -127,6 +127,7 @@ jobs:
           supabase/functions/change-password/index_test.ts
           supabase/functions/generate-statement/format_test.ts
           supabase/functions/_shared/pdf_text_test.ts
+          supabase/functions/notebook-backup/backup_crypto_test.ts
           ../web/account-deletion/logic_test.js
 
   # ---------------------------------------------------------------------------

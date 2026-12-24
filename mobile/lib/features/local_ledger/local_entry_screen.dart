@@ -637,41 +637,57 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
               color: AppColors.white,
               border: Border(top: BorderSide(color: AppColors.borderLight)),
             ),
-            child: FilledButton.icon(
-              onPressed: saving ? null : save,
-              style: FilledButton.styleFrom(
-                backgroundColor: accent,
-                foregroundColor: AppColors.white,
-                minimumSize: const Size.fromHeight(48),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(
-                    AppDecorations.radiusControl,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Beside the button: below the form it hides under the
+                // keyboard, and a refused save looks like a dead button.
+                if (error != null) ...[
+                  FormNote(
+                    icon: Icons.error_outline_rounded,
+                    color: AppColors.error,
+                    text: error!,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                FilledButton.icon(
+                  onPressed: saving ? null : save,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: AppColors.white,
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
+                    ),
+                  ),
+                  icon: saving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.white,
+                          ),
+                        )
+                      : const Icon(Icons.check_rounded, size: 22),
+                  label: Text(
+                    saving
+                        ? 'جارٍ الحفظ…'
+                        : type == 'debt'
+                        ? 'حفظ الدين'
+                        : type == 'payment'
+                        ? 'حفظ الدفعة'
+                        : 'حفظ الخصم',
+                    style: const TextStyle(
+                      fontSize: AppTypeSize.action,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-              ),
-              icon: saving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: AppColors.white,
-                      ),
-                    )
-                  : const Icon(Icons.check_rounded, size: 22),
-              label: Text(
-                saving
-                    ? 'جارٍ الحفظ…'
-                    : type == 'debt'
-                    ? 'حفظ الدين'
-                    : type == 'payment'
-                    ? 'حفظ الدفعة'
-                    : 'حفظ الخصم',
-                style: const TextStyle(
-                  fontSize: AppTypeSize.action,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              ],
             ),
           ),
         ),
@@ -769,14 +785,6 @@ class _LocalEntryScreenState extends State<LocalEntryScreen> {
                       children: [_dateField()],
                     ),
                   ),
-                  if (error != null) ...[
-                    const SizedBox(height: 12),
-                    FormNote(
-                      icon: Icons.error_outline_rounded,
-                      color: AppColors.error,
-                      text: error!,
-                    ),
-                  ],
                   const SizedBox(height: 12),
                   Text(
                     'تُحفظ العملية في دفتر هذا الجهاز.',

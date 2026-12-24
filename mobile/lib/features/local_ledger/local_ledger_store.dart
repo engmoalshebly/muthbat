@@ -1157,12 +1157,10 @@ class LocalLedgerStore {
       final skipped = <String>[];
       for (final doc in docs) {
         try {
-          final before = await txn.query(
-            'notebooks',
-            columns: ['id'],
-            where: 'id=?',
-            whereArgs: [doc['id']],
-          );
+          final before = {
+            for (final row in await txn.query('notebooks', columns: ['id']))
+              row['id'],
+          };
           final id = await _restoreOne(txn, doc);
           final row = await txn.query(
             'notebooks',
@@ -1172,7 +1170,7 @@ class LocalLedgerStore {
             limit: 1,
           );
           kept.add(jsonDecode(row.single['document'] as String) as JsonMap);
-          if (before.isEmpty || id != doc['id']) added++;
+          if (!before.contains(id)) added++;
         } on StateError catch (e) {
           skipped.add(e.message.toString());
         }

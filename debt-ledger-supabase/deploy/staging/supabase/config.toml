@@ -37,6 +37,9 @@ enabled = false
 [functions.customer-contacts]
 verify_jwt = true
 
+[functions.notebook-backup]
+verify_jwt = true
+
 [functions.delete-account]
 verify_jwt = true
 

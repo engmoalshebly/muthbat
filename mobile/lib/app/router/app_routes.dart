@@ -27,6 +27,7 @@ import '../../features/merchant/presentation/screens/statement_preview_screen.da
 import '../../features/merchant/presentation/screens/automation_settings_screen.dart';
 import '../../features/merchant/presentation/screens/advanced_accounting_screen.dart';
 import '../../features/splash/presentation/screens/splash_screen.dart';
+import '../../features/store_cash/presentation/store_cash_screen.dart';
 import '../../features/sync/presentation/rejected_operations_screen.dart';
 import '../../features/support/data/darai_chat_client.dart';
 import '../../features/support/presentation/darai_chat_screen.dart';
@@ -61,6 +62,7 @@ class AppRoutes {
   static const String notifications = '/notifications';
   static const String automationSettings = '/automation-settings';
   static const String advancedAccounting = '/advanced-accounting';
+  static const String storeCash = '/store-cash';
 
   static Route<dynamic> _errorRoute(String message) {
     return MaterialPageRoute(
@@ -244,6 +246,11 @@ class AppRoutes {
       case automationSettings:
         return _guardedRoute(
           builder: (_) => const AutomationSettingsScreen(),
+          settings: settings,
+        );
+      case storeCash:
+        return _guardedRoute(
+          builder: (_) => const StoreCashScreen(),
           settings: settings,
         );
       case advancedAccounting:

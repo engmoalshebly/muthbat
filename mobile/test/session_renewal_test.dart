@@ -112,9 +112,11 @@ void main() {
       }
     });
 
-    testWidgets('an admin still cannot open the owner pages', (tester) async {
+    testWidgets('an accountant cannot open the management pages', (
+      tester,
+    ) async {
       final auth = _Auth(
-        _state(app.AuthStatus.authenticated, role: 'admin'),
+        _state(app.AuthStatus.authenticated, role: 'accountant'),
         canRenewSession: true,
       );
       await open(tester, auth, AppRoutes.currencySettings);

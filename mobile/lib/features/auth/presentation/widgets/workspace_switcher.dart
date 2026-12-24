@@ -37,7 +37,13 @@ List<WorkspaceChoice> availableWorkspaces(
     if (auth.businessAccessChecked &&
         auth.activeBusinessId != null &&
         auth.businessRole != null)
-      const WorkspaceChoice('merchant', 'حسابي كتاجر', 'متجري وعملائي'),
+      auth.businessRole == 'owner'
+          ? const WorkspaceChoice('merchant', 'حسابي كتاجر', 'متجري وعملائي')
+          : const WorkspaceChoice(
+              'merchant',
+              'المتجر الذي أعمل فيه',
+              'عملاء المتجر وعملياته',
+            ),
   ],
   for (final notebook in notebooks)
     WorkspaceChoice(

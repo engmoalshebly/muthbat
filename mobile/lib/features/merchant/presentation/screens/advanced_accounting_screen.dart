@@ -1375,6 +1375,8 @@ class _AdvancedAccountingScreenState
         ? 'قيد عكسي'
         : isManual
         ? 'قيد يدوي'
+        : j['source_type'] == 'cash_entry'
+        ? 'مصروف أو دخل نقدي'
         : 'ترحيل تلقائي';
 
     return Container(

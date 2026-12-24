@@ -8,6 +8,7 @@ import '../../../app/theme/app_colors.dart';
 import '../../../core/database/app_database.dart';
 import '../../../shared/widgets/offline_note.dart';
 import '../../customer/data/customer_outbox.dart';
+import '../../store_cash/data/store_cash_repository.dart';
 import 'controllers/auth_controller.dart';
 
 /// Explains what is lost, asks for the password again, then deletes the
@@ -23,7 +24,8 @@ Future<void> confirmAccountDeletion(BuildContext context, WidgetRef ref) async {
     if (owner != null) {
       unsynced =
           await AppDatabase.instance.getPendingMutationsCount() +
-          await AppDatabase.instance.getDeadLetterCount();
+          await AppDatabase.instance.getDeadLetterCount() +
+          await StoreCashRepository.instance.unsentCount(owner);
     }
   } catch (_) {
     unsynced = 0;

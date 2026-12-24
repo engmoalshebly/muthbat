@@ -74,7 +74,7 @@ supabase secrets set --env-file "$env_file"
 # a short-lived, explicitly approved test and disable it immediately afterwards.
 functions=(
   phone-password-signup
-  delete-account change-password bootstrap-user-contact combine-statements customer-directory customer-contacts local-notebook-import
+  delete-account change-password bootstrap-user-contact combine-statements customer-directory customer-contacts local-notebook-import notebook-backup
   finalize-document-upload generate-statement member-invite
   process-automation-rules process-notification-outbox send-whatsapp-otp
   signed-document-upload verify-statement verify-whatsapp-otp
