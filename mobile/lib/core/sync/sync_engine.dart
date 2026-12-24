@@ -722,6 +722,9 @@ class SyncEngine with WidgetsBindingObserver {
         if (commandType == 'mutate_customer_profile') {
           payload['p_request_id'] = clientRequestId;
         }
+        if (commandType == 'apply_customer_discount') {
+          payload = withDiscountDate(payload, mutation['created_at']);
+        }
         if (commandType == 'create_business') {
           payload['p_request_id'] = clientRequestId;
         }

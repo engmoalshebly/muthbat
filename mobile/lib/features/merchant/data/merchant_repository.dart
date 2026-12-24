@@ -1130,6 +1130,7 @@ class MerchantRepository {
       businessCustomerId: businessCustomerId,
       amount: amount,
       description: description.trim(),
+      occurredAt: now,
       clientRequestId: clientRequestId,
       currencyCode: currencyCode,
     );

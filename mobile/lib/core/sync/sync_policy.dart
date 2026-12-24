@@ -70,3 +70,15 @@ Future<List<T>> collectAllPages<T>({
     offset += pageSize;
   }
 }
+
+/// Discounts queued by 0.2.24 and earlier carry no date, and the server would
+/// use the day they arrive. [queuedAt] is when the discount was recorded, in
+/// the phone's local time unless it names a zone.
+Map<String, dynamic> withDiscountDate(
+  Map<String, dynamic> payload,
+  Object? queuedAt,
+) {
+  final recorded = DateTime.tryParse('$queuedAt');
+  if (payload['p_occurred_at'] != null || recorded == null) return payload;
+  return {...payload, 'p_occurred_at': recorded.toUtc().toIso8601String()};
+}
