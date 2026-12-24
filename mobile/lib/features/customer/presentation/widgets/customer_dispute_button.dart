@@ -1,3 +1,4 @@
+import '../../../../core/formatting/entry_description.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/core/formatting/date_display.dart';
@@ -287,7 +288,7 @@ class _DisputeFormState extends State<_DisputeForm> {
             SubjectSummaryCard(
               label: 'العملية',
               title: entry['description']?.toString().trim().isNotEmpty == true
-                  ? entry['description'].toString()
+                  ? readableEntryDescription(entry['description'])
                   : 'عملية مسجلة',
               amount: formatMoneyAmount(
                 num.tryParse('${entry['amount']}') ?? 0,

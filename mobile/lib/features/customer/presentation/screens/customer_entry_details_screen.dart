@@ -1,3 +1,4 @@
+import '../../../../core/formatting/entry_description.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/core/formatting/date_display.dart';
@@ -47,7 +48,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
       num.tryParse('${entry['amount'] ?? 0}') ?? 0,
       currency,
     );
-    final description = entry['description']?.toString().trim() ?? '';
+    final description = readableEntryDescription(entry['description']).trim();
     final reversed = entry['is_reversed'] == true;
     final dispute = entry['dispute_status']?.toString();
     final note = entry['dispute_resolution_note']?.toString() ?? '';

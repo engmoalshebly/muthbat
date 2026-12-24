@@ -6,6 +6,7 @@ import 'package:path/path.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../formatting/entry_description.dart';
 import '../config/env.dart';
 import '../config/supabase_config.dart';
 import '../finance/currency_info.dart';
@@ -3036,7 +3037,7 @@ class AppDatabase {
           correctedRequest: '$clientRequestId:fix',
           correctedId: 'entry-$clientRequestId-fix',
           correctedMinor: partial ? correctedMinor : null,
-          correctedText: 'قيمة مصححة بعد اعتراض',
+          correctedText: correctedEntryDescription,
         );
       }
       await txn.update(
