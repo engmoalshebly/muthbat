@@ -574,6 +574,23 @@ class MerchantController extends StateNotifier<MerchantDashboardState> {
     }
   }
 
+  Future<bool> restoreCustomer(String customerId) async {
+    if (!state.isBusinessOwner) {
+      state = state.copyWith(
+        lastError: 'استعادة العميل متاحة لمالك المتجر فقط',
+      );
+      return false;
+    }
+    try {
+      await _repository.restoreCustomer(customerId);
+      await loadDashboard();
+      return true;
+    } catch (e) {
+      state = state.copyWith(lastError: _friendlyError(e));
+      return false;
+    }
+  }
+
   /// إنشاء منشأة تجارية جديدة للتاجر وتحديث لوحة التحكم
   Future<bool> createBusiness({
     required String name,

@@ -10,6 +10,14 @@ const discardableSyncCommands = <String>{
   'generate_statement',
 };
 
+/// Edits, archives or restores one customer. Discarding one needs its own
+/// steps: other work waits on it and the server's values must come back.
+const customerProfileCommand = 'mutate_customer_profile';
+
+/// When a business was last downloaded in full. Without it the next download
+/// asks for everything instead of only what changed.
+String fullSnapshotKey(String businessId) => 'snapshot_full_at:$businessId';
+
 bool isFinancialSyncCommand(String commandType) =>
     financialSyncCommands.contains(commandType);
 

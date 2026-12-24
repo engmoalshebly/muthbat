@@ -40,7 +40,7 @@ class _DisputesListScreenState extends ConsumerState<DisputesListScreen> {
     setState(() => _refreshing = true);
     try {
       await ref.read(merchantControllerProvider.notifier).loadDisputes();
-      await SyncEngine.instance.triggerSync();
+      await SyncEngine.instance.triggerSync(retryNow: true);
       if (mounted) {
         await ref.read(merchantControllerProvider.notifier).loadDisputes();
       }

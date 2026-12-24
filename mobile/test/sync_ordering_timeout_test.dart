@@ -22,6 +22,7 @@ void main() {
   late SyncEngine engine;
   final sentEntries = <String>[];
   var failFirstEntry = false;
+  Map<String, Object?>? entryFailure;
   Completer<void>? hangEntry;
 
   setUpAll(() async {
@@ -81,6 +82,10 @@ void main() {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           final requestId = body['p_client_request_id'] as String;
           if (hangEntry != null) await hangEntry!.future;
+          if (entryFailure != null) {
+            final code = entryFailure!['code'] as String;
+            return respond(entryFailure, code.length == 3 ? 503 : 400);
+          }
           if (failFirstEntry && sentEntries.isEmpty) {
             sentEntries.add('failed:$requestId');
             return respond({'code': '503', 'message': 'unavailable'}, 503);
@@ -111,6 +116,7 @@ void main() {
   setUp(() async {
     sentEntries.clear();
     failFirstEntry = false;
+    entryFailure = null;
     hangEntry = null;
     final db = await AppDatabase.instance.database;
     await db.delete('offline_mutations_queue');
@@ -318,6 +324,158 @@ void main() {
       );
       expect(row?['status'], 'failed');
       expect(row?['attempt_count'], kMaxUnknownErrorAttempts);
+    });
+
+    test('every 5xx and a failed file upload are outages', () {
+      for (final code in ['505', '530', '546']) {
+        expect(kindOf(code), SyncErrorClass.transient, reason: code);
+      }
+      for (final status in [429, 500, 503]) {
+        expect(
+          classifySyncError(HttpException('attachment_upload_$status')).kind,
+          SyncErrorClass.transient,
+          reason: '$status',
+        );
+      }
+      expect(
+        classifySyncError(const HttpException('attachment_upload_400')).kind,
+        SyncErrorClass.unknown,
+      );
+    });
+  });
+
+  group('long outages', () {
+    const request = 'f2000000-0000-0000-0000-0000000000f1';
+    const waiting = '2999-01-01T00:00:00.000';
+
+    Future<Map<String, dynamic>> row() async =>
+        (await AppDatabase.instance.getMutationByClientRequestId(request))!;
+
+    Future<void> setRow(Map<String, Object?> values) async {
+      final db = await AppDatabase.instance.database;
+      await db.update(
+        'offline_mutations_queue',
+        values,
+        where: 'client_request_id=?',
+        whereArgs: [request],
+      );
+    }
+
+    Future<num> balance() async {
+      final db = await AppDatabase.instance.database;
+      final rows = await db.query(
+        'local_customer_currency_balances',
+        where: 'business_customer_id=?',
+        whereArgs: [customerA],
+      );
+      return rows.isEmpty ? 0 : rows.single['current_balance'] as num;
+    }
+
+    setUp(() async {
+      final db = await AppDatabase.instance.database;
+      await db.delete('local_customer_currency_balances');
+    });
+
+    test('an entry stays in the balance however long the outage lasts, '
+        'then is sent', () async {
+      await record(request, customerA, 'debt', amount: 5000);
+      engine = await makeEngine();
+      entryFailure = {'code': '503', 'message': 'unavailable'};
+      for (var i = 0; i < kMaxSyncAttempts * 2; i++) {
+        await makeDueNow(request);
+        await engine.triggerSync();
+      }
+      expect((await row())['status'], 'failed');
+      expect((await row())['attempt_count'], kMaxSyncAttempts * 2);
+      expect(await balance(), 5000);
+
+      entryFailure = null;
+      await makeDueNow(request);
+      await engine.triggerSync();
+      expect(sentEntries, [request]);
+    });
+
+    test('a missing reference still goes to review after its limit', () async {
+      await record(request, customerA, 'debt', amount: 5000);
+      engine = await makeEngine();
+      entryFailure = {'code': '23503', 'message': 'missing reference'};
+      for (var i = 1; i < kMaxSyncAttempts; i++) {
+        await makeDueNow(request);
+        await engine.triggerSync();
+      }
+      expect((await row())['status'], 'failed');
+      await makeDueNow(request);
+      await engine.triggerSync();
+      expect((await row())['status'], 'dead_letter');
+      expect(await balance(), 0);
+    });
+
+    test('attempts spent on an outage do not count toward a limit', () async {
+      await record(request, customerA, 'debt');
+      engine = await makeEngine();
+      for (final outage in <Map<String, Object?>>[
+        {'last_error_code': '503', 'last_error': 'unavailable'},
+        {'last_error_code': null, 'last_error': 'SocketException: no route'},
+        {'last_error_code': null, 'last_error': 'TimeoutException after 45s'},
+      ]) {
+        await setRow({
+          'status': 'failed',
+          'attempt_count': 20,
+          'next_retry_at': null,
+          ...outage,
+        });
+        entryFailure = {'code': '23503', 'message': 'missing reference'};
+        await engine.triggerSync();
+        expect((await row())['status'], 'failed', reason: '$outage');
+        expect((await row())['attempt_count'], 1, reason: '$outage');
+      }
+    });
+
+    test('syncing by hand sends what is still waiting', () async {
+      await record(request, customerA, 'debt');
+      await setRow({
+        'status': 'failed',
+        'attempt_count': 6,
+        'next_retry_at': waiting,
+        'last_error_code': '503',
+      });
+      engine = await makeEngine();
+      await engine.triggerSync();
+      expect(sentEntries, isEmpty);
+      await engine.triggerSync(retryNow: true);
+      expect(sentEntries, [request]);
+    });
+
+    test('tapping sync again and again never uses up the attempts', () async {
+      await record(request, customerA, 'debt', amount: 5000);
+      engine = await makeEngine();
+      entryFailure = {'code': 'P0001', 'message': 'strange'};
+      for (var i = 0; i < kMaxUnknownErrorAttempts * 3; i++) {
+        await engine.triggerSync(retryNow: true);
+      }
+      expect((await row())['status'], 'failed');
+      expect((await row())['attempt_count'], 1);
+      expect(await balance(), 5000);
+    });
+
+    test('a tap during a running sync is not lost', () async {
+      const other = 'f2000000-0000-0000-0000-0000000000f2';
+      await record(request, customerA, 'debt');
+      await record(other, customerB, 'debt');
+      await setRow({'status': 'failed', 'next_retry_at': waiting});
+      engine = await makeEngine();
+      hangEntry = Completer<void>();
+      final running = engine.triggerSync();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(await engine.triggerSync(retryNow: true), isFalse);
+      hangEntry!.complete();
+      await running;
+      for (var i = 0; i < 100 && sentEntries.length < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(sentEntries, [other, request]);
+      // Let the second pass finish before the engine is disposed.
+      await engine.pauseAndDrain();
     });
   });
 }

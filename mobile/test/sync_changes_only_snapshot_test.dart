@@ -24,6 +24,12 @@ void main() {
   var balanceOne = 100;
   var now = DateTime.utc(2026, 12, 19, 10);
   List<Map<String, dynamic>> items = [];
+  // Whether the server refuses customer edits, what it lists as archived, and
+  // what it was asked to save.
+  var refuseEdits = false;
+  var twoArchived = false;
+  final edits = <Map<String, dynamic>>[];
+  final savedEntries = <String>[];
 
   Map<String, dynamic> customer(String id, num balance) => {
     'kind': 'customer',
@@ -31,8 +37,11 @@ void main() {
       'id': id,
       'business_id': business,
       'local_display_name': 'Customer $id',
+      'local_note': 'Server note',
+      'credit_limit': 700,
+      'default_due_days': 30,
       'current_balance': balance,
-      'is_archived': false,
+      'is_archived': id == two && twoArchived,
       'updated_at': '2026-12-19T00:00:00Z',
     },
   };
@@ -63,8 +72,14 @@ void main() {
     snapshotRequests.clear();
     serverKnowsChangesOnly = true;
     balanceOne = 100;
+    refuseEdits = twoArchived = false;
+    edits.clear();
+    savedEntries.clear();
     now = DateTime.utc(2026, 12, 19, 10);
     final db = await AppDatabase.instance.database;
+    await db.delete('offline_mutations_queue');
+    await db.delete('local_ledger_entries');
+    await db.delete('local_business_customers');
     await db.delete('local_customer_currency_balances');
     await db.delete('local_sync_state');
     client = SupabaseClient(
@@ -152,6 +167,30 @@ void main() {
           );
         }
         if (name == 'customer-contacts') return respond({'contacts': []});
+        if (name == 'mutate_customer_profile') {
+          if (refuseEdits) {
+            return respond({
+              'code': '42501',
+              'message': 'Owner permission required',
+            }, 403);
+          }
+          final params = jsonDecode(request.body) as Map<String, dynamic>;
+          edits.add(params);
+          final action = params['p_action'];
+          if (action != 'update') twoArchived = action == 'archive';
+          return respond({
+            switch (action) {
+              'archive' => 'archived',
+              'restore' => 'restored',
+              _ => 'updated',
+            }: true,
+          });
+        }
+        if (name == 'create_ledger_entry') {
+          final id = (jsonDecode(request.body) as Map)['p_client_request_id'];
+          savedEntries.add(id as String);
+          return respond(id);
+        }
         return respond([]);
       }),
     );
@@ -204,6 +243,130 @@ void main() {
     // blank address and the default timezone back to the server.
     expect(store['address'], 'شارع الزبيري');
     expect(store['timezone'], 'Asia/Riyadh');
+  });
+
+  Future<Map<String, dynamic>> customerTwo() async =>
+      (await AppDatabase.instance.getCustomerById(two))!;
+
+  Future<String> queueChange(
+    Map<String, dynamic> local,
+    String action, [
+    Map<String, dynamic> profile = const {},
+  ]) async {
+    await AppDatabase.instance.queueCustomerProfileChange(two, local, {
+      'p_business_customer_id': two,
+      'p_action': action,
+      'p_profile': profile,
+    });
+    final queue = await AppDatabase.instance.getPendingMutations();
+    return queue.last['client_request_id'] as String;
+  }
+
+  Future<void> recordDebt(String requestId) =>
+      AppDatabase.instance.saveLedgerEntryOptimistic(
+        entry: {
+          'id': 'entry-$requestId',
+          'business_id': business,
+          'business_customer_id': two,
+          'entry_type': 'debt',
+          'direction': 'debit',
+          'amount': 60,
+          'currency_code': 'YER',
+          'description': 'After the edit',
+          'occurred_at': '2026-12-19T00:00:00Z',
+          'client_request_id': requestId,
+          'sync_status': 'pending_insert',
+          'created_at': '2026-12-19T00:00:00Z',
+        },
+        commandType: 'create_ledger_entry',
+        payload: {
+          'p_business_customer_id': two,
+          'p_client_request_id': requestId,
+        },
+      );
+
+  test('dropping a refused edit brings the server values back and sends the '
+      'debts recorded after it', () async {
+    const debt = 'f2200000-0000-0000-0000-0000000000d1';
+    expect(await engine.triggerSync(), isTrue);
+    refuseEdits = true;
+    final edit = await queueChange({
+      'local_display_name': 'Refused name',
+      'local_note': 'Refused note',
+      'credit_limit': 5.0,
+      'credit_limit_minor': 50000,
+      'default_due_days': 1,
+    }, 'update');
+    await recordDebt(debt);
+    expect(await engine.triggerSync(), isFalse);
+    expect(savedEntries, isEmpty);
+    expect((await customerTwo())['local_display_name'], 'Refused name');
+    expect(await balances(), {one: 100, two: 100});
+
+    // The debt itself is fine: only the edit can be dropped.
+    await expectLater(
+      AppDatabase.instance.discardDeadLetterMutation(debt),
+      throwsStateError,
+    );
+    await AppDatabase.instance.discardDeadLetterMutation(edit);
+    expect(await balances(), {one: 100, two: 100});
+    await engine.triggerSync();
+
+    expect(savedEntries, [debt]);
+    expect(snapshotRequests.last.containsKey('p_changes_only'), isFalse);
+    final restored = await customerTwo();
+    expect(restored['local_display_name'], 'Customer $two');
+    expect(restored['local_note'], 'Server note');
+    expect(restored['credit_limit'], 700);
+    expect(restored['credit_limit_minor'], 7000000);
+    expect(restored['default_due_days'], 30);
+    expect(restored['sync_status'], 'synced');
+    expect(await AppDatabase.instance.getDeadLetterCount(), 0);
+  });
+
+  test('dropping a refused archive lists the customer again at once', () async {
+    await engine.triggerSync();
+    refuseEdits = true;
+    final archive = await queueChange({'is_archived': 1}, 'archive');
+    await engine.triggerSync();
+    expect((await customerTwo())['is_archived'], 1);
+    await AppDatabase.instance.discardDeadLetterMutation(archive);
+    expect((await customerTwo())['is_archived'], 0);
+  });
+
+  test('a customer edit still being sent cannot be dropped', () async {
+    await engine.triggerSync();
+    final edit = await queueChange({'local_note': 'x'}, 'update');
+    await expectLater(
+      AppDatabase.instance.discardDeadLetterMutation(edit),
+      throwsStateError,
+    );
+  });
+
+  test('a queued restore survives a download that still says archived, '
+      'then reaches the server', () async {
+    twoArchived = true;
+    await engine.triggerSync();
+    expect((await customerTwo())['is_archived'], 1);
+    final restore = await queueChange({'is_archived': 0}, 'restore');
+    final db = await AppDatabase.instance.database;
+    // The restore waits out a temporary failure while the download runs.
+    await db.update(
+      'offline_mutations_queue',
+      {'status': 'failed', 'next_retry_at': '2999-01-01T00:00:00.000'},
+      where: 'client_request_id=?',
+      whereArgs: [restore],
+    );
+    await db.delete('local_sync_state');
+    await engine.triggerSync();
+    expect(edits, isEmpty);
+    expect((await customerTwo())['is_archived'], 0);
+
+    await engine.triggerSync(retryNow: true);
+    expect(edits.single['p_action'], 'restore');
+    expect(twoArchived, isFalse);
+    expect(await AppDatabase.instance.getPendingMutationsCount(), 0);
+    expect((await customerTwo())['sync_status'], 'synced');
   });
 
   test('a complete snapshot is requested again after 24 hours', () async {

@@ -1,4 +1,5 @@
 import 'package:muthbat/shared/widgets/account_components.dart';
+import 'archived_customers_screen.dart';
 import 'customer_picker_screen.dart';
 import '../../data/report_export.dart';
 import '../widgets/report_export_sheet.dart';
@@ -320,6 +321,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   }
 
   Future<void> _runManualSync() async {
+    // Started first: a refused operation must not keep the others from being
+    // sent.
+    unawaited(SyncEngine.instance.triggerSync(retryNow: true));
     if ((SyncEngine.instance.latestProgress?.deadLetterCount ?? 0) > 0) {
       await Navigator.pushNamed(context, AppRoutes.rejectedOperations);
       return;
@@ -329,7 +333,6 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       ..showSnackBar(
         const SnackBar(content: Text('جارٍ تحديث البيانات ومزامنة الدفتر...')),
       );
-    unawaited(SyncEngine.instance.triggerSync());
     await ref
         .read(merchantControllerProvider.notifier)
         .loadDashboard(silent: true);
@@ -1375,18 +1378,34 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               ),
             ),
           ),
-          if (count > 0)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 6, 20, 2),
-                child: Text(
-                  _searchController.text.trim().isEmpty
-                      ? '$count${state.hasMoreCustomers ? '+' : ''} عميل'
-                      : '$count نتيجة',
-                  style: AppTypography.caption(),
-                ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 20, end: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      count == 0
+                          ? ''
+                          : _searchController.text.trim().isEmpty
+                          ? '$count${state.hasMoreCustomers ? '+' : ''} عميل'
+                          : '$count نتيجة',
+                      style: AppTypography.caption(),
+                    ),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      textStyle: AppTypography.caption(),
+                    ),
+                    onPressed: () => ArchivedCustomersScreen.open(context),
+                    icon: const Icon(Icons.archive_outlined, size: 16),
+                    label: const Text('العملاء المؤرشفون'),
+                  ),
+                ],
               ),
             ),
+          ),
           if (state.customers.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
@@ -1537,41 +1556,51 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     for (final customer in state.dashboardCustomers.where(
       (c) => !c.isArchived,
     )) {
-      final balance =
-          customer.currencyBalances[currency] ??
-          (currency == state.currencyCode ? customer.currentBalance : 0.0);
+      final balance = customer.balanceIn(
+        currency,
+        baseCurrency: state.currencyCode,
+      );
       if (balance > 0) customerDebts[customer] = balance;
     }
     final topDebtors = customerDebts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
-    ReportExportData exportData() => ReportExportData(
-      businessName: state.businessName.isEmpty ? 'متجري' : state.businessName,
-      currency: currency,
-      days: _analyticsDays,
-      now: now,
-      ledgerEntries: state.ledgerEntries,
-      balances: [
-        for (final customer in state.dashboardCustomers.where(
-          (c) => !c.isArchived,
-        ))
-          if ((customer.currencyBalances[currency] ??
-                  (currency == state.currencyCode
-                      ? customer.currentBalance
-                      : 0.0)) !=
-              0)
-            (
-              customer.localDisplayName,
-              customer.currencyBalances[currency] ??
-                  (currency == state.currencyCode
-                      ? customer.currentBalance
-                      : 0.0),
-            ),
-      ]..sort((x, y) => y.$2.compareTo(x.$2)),
-      customerNames: {
-        for (final c in state.dashboardCustomers) c.id: c.localDisplayName,
-      },
-    );
+    // The dashboard keeps only a few customers; a report needs all of them.
+    Future<void> exportReport() async {
+      try {
+        final customers = await ref
+            .read(merchantRepositoryProvider)
+            .getReportCustomers(
+              state.businessId,
+              currency: currency,
+              baseCurrency: state.currencyCode,
+            );
+        if (!mounted) return;
+        await ReportExportSheet.show(
+          context,
+          ReportExportData(
+            businessName: state.businessName.isEmpty
+                ? 'متجري'
+                : state.businessName,
+            currency: currency,
+            days: _analyticsDays,
+            now: now,
+            ledgerEntries: state.ledgerEntries,
+            balances: customers.balances,
+            customerNames: customers.names,
+          ),
+        );
+      } catch (error) {
+        debugPrint('[MerchantHomeScreen] Report export failed: $error');
+        if (!mounted) return;
+        TopNotice.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تعذر تحميل أرصدة العملاء للتقرير. حاول مرة أخرى.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
 
     return SafeArea(
       child: RefreshIndicator(
@@ -1595,8 +1624,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 ),
                 const SizedBox(width: 8),
                 FilledButton.icon(
-                  onPressed: () =>
-                      ReportExportSheet.show(context, exportData()),
+                  onPressed: exportReport,
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 42),
                     padding: const EdgeInsets.symmetric(horizontal: 14),

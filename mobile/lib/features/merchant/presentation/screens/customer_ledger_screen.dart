@@ -2,7 +2,6 @@ import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import '../widgets/customer_sync_notice.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
-import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import '../../../../core/sync/sync_engine.dart';
@@ -13,7 +12,6 @@ import '../../../../shared/widgets/account_components.dart';
 import '../../../../shared/widgets/home_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/finance/currency_info.dart';
 import '../../../../core/services/statement_sharing_service.dart';
@@ -26,9 +24,11 @@ import '../controllers/merchant_controller.dart';
 import '../widgets/create_ledger_entry_sheet.dart';
 import '../widgets/discount_entry_sheet.dart';
 import '../widgets/edit_customer_dialog.dart';
+import '../widgets/entry_attachment_section.dart';
 import '../widgets/generate_statement_sheet.dart';
 import '../widgets/reversal_confirm_sheet.dart';
 import '../widgets/amend_entry_sheet.dart';
+import '../widgets/archive_customer_dialog.dart';
 import '../../../../shared/widgets/ledger_entry_items_section.dart';
 import '../../../platform_review/platform_review_widgets.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
@@ -348,26 +348,18 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   }
 
   Future<void> _archiveCustomer() async {
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('أرشفة العميل؟'),
-        content: const Text(
-          'سيختفي من القائمة النشطة، مع بقاء قيوده وأرصدته محفوظة دون حذف.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('أرشفة'),
-          ),
-        ],
-      ),
+    // The balance is read again: an entry may have been saved since the
+    // screen was last refreshed.
+    final id =
+        await AppDatabase.instance.getServerId(_customer.id) ?? _customer.id;
+    final current = await ref.read(merchantRepositoryProvider).getCustomer(id);
+    if (!mounted) return;
+    final accepted = await confirmArchiveCustomer(
+      context,
+      current ?? _customer,
+      baseCurrency: ref.read(merchantControllerProvider).currencyCode,
     );
-    if (accepted != true || !mounted) return;
+    if (!accepted || !mounted) return;
     final ok = await ref
         .read(merchantControllerProvider.notifier)
         .archiveCustomer(_customer.id);
@@ -388,6 +380,25 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         ),
       );
     }
+  }
+
+  Future<void> _restoreCustomer() async {
+    final ok = await ref
+        .read(merchantControllerProvider.notifier)
+        .restoreCustomer(_customer.id);
+    if (!mounted) return;
+    TopNotice.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'عاد العميل إلى القائمة النشطة'
+              : ref.read(merchantControllerProvider).lastError ??
+                    'تعذرت استعادة العميل',
+        ),
+        backgroundColor: ok ? AppColors.success : AppColors.error,
+      ),
+    );
+    if (ok) await _loadEntries(showLoading: false);
   }
 
   Future<void> _confirmCancelUnsent(LedgerEntryModel entry) async {
@@ -716,6 +727,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         _editCustomer();
       case 'archive':
         _archiveCustomer();
+      case 'restore':
+        _restoreCustomer();
     }
   }
 
@@ -723,14 +736,17 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showAddEntryActions,
-        tooltip: 'إضافة دين أو سداد أو خصم',
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.white,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('إضافة عملية'),
-      ),
+      // An archived customer takes no new entries until they are restored.
+      floatingActionButton: _customer.isArchived
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _showAddEntryActions,
+              tooltip: 'إضافة دين أو سداد أو خصم',
+              backgroundColor: AppColors.primary,
+              foregroundColor: AppColors.white,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('إضافة عملية'),
+            ),
       appBar: AppBar(
         elevation: 0,
         backgroundColor: AppColors.backgroundLight,
@@ -787,12 +803,19 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
               if (ref.read(merchantControllerProvider).isBusinessOwner) ...[
                 const PopupMenuDivider(height: 8),
                 _menuItem('edit', Icons.edit_outlined, 'تعديل بيانات العميل'),
-                _menuItem(
-                  'archive',
-                  Icons.archive_outlined,
-                  'أرشفة العميل',
-                  color: AppColors.error,
-                ),
+                if (_customer.isArchived)
+                  _menuItem(
+                    'restore',
+                    Icons.unarchive_outlined,
+                    'استعادة العميل',
+                  )
+                else
+                  _menuItem(
+                    'archive',
+                    Icons.archive_outlined,
+                    'أرشفة العميل',
+                    color: AppColors.error,
+                  ),
               ],
             ],
             child: Container(
@@ -1684,24 +1707,6 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
     this.onAmend,
   });
 
-  String get _attachmentPath => entry.attachmentPath?.trim() ?? '';
-
-  bool get _isRemoteAttachment =>
-      _attachmentPath.startsWith('http://') ||
-      _attachmentPath.startsWith('https://');
-
-  bool get _isImageAttachment {
-    final path = _isRemoteAttachment
-        ? (Uri.tryParse(_attachmentPath)?.path ?? _attachmentPath)
-        : _attachmentPath;
-    final lower = path.toLowerCase();
-    return lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.png') ||
-        lower.endsWith('.webp') ||
-        lower.endsWith('.gif');
-  }
-
   String _typeLabel() {
     switch (entry.entryType) {
       case 'debt':
@@ -1758,11 +1763,6 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
     return DateFormat('yyyy/MM/dd - hh:mm a', 'ar').format(date.toLocal());
   }
 
-  String _fileName() {
-    if (_attachmentPath.isEmpty) return 'المرفق';
-    return _attachmentPath.split(RegExp(r'[\\/]')).last;
-  }
-
   Color get _accentColor => AppColors.transactionColor(entry.entryType);
 
   Widget _detailRow({required String label, required String value}) {
@@ -1794,210 +1794,6 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  Widget _buildAttachment(BuildContext context) {
-    if (_attachmentPath.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.backgroundLight,
-          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-          border: Border.all(color: AppColors.borderLight),
-        ),
-        child: const Row(
-          children: [
-            Icon(Icons.attach_file_rounded, color: AppColors.textMuted),
-            SizedBox(width: 8),
-            Text(
-              'لا يوجد مرفق لهذه العملية',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: AppTypeSize.caption,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final localFileExists =
-        _isRemoteAttachment || File(_attachmentPath).existsSync();
-    if (_isImageAttachment && localFileExists) {
-      return GestureDetector(
-        onTap: () => _showImageViewer(context),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-          child: Stack(
-            alignment: Alignment.bottomCenter,
-            children: [
-              _imageWidget(height: 210),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                color: AppColors.black.withValues(alpha: 0.55),
-                child: const Text(
-                  'اضغط لعرض الصورة كاملة',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: AppColors.white,
-                    fontSize: AppTypeSize.caption,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.backgroundLight,
-        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        border: Border.all(color: AppColors.borderLight),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-            ),
-            child: const Icon(
-              Icons.insert_drive_file_outlined,
-              color: AppColors.primary,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              localFileExists ? _fileName() : 'المرفق غير متاح على هذا الجهاز',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.textPrimary,
-                fontSize: AppTypeSize.caption,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          if (localFileExists)
-            IconButton(
-              tooltip: 'فتح المرفق',
-              onPressed: () => _openAttachment(context),
-              icon: const Icon(
-                Icons.open_in_new_rounded,
-                color: AppColors.primary,
-                size: 20,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _imageWidget({double? height}) {
-    final image = _isRemoteAttachment
-        ? Image.network(
-            _attachmentPath,
-            height: height,
-            width: double.infinity,
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => _imageErrorWidget(),
-          )
-        : Image.file(
-            File(_attachmentPath),
-            height: height,
-            width: double.infinity,
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => _imageErrorWidget(),
-          );
-    return image;
-  }
-
-  Widget _imageErrorWidget() {
-    return Container(
-      height: 150,
-      color: AppColors.backgroundLight,
-      alignment: Alignment.center,
-      child: const Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.broken_image_outlined,
-            color: AppColors.textMuted,
-            size: 32,
-          ),
-          SizedBox(height: 6),
-          Text(
-            'تعذر عرض الصورة',
-            style: TextStyle(
-              color: AppColors.textSecondary,
-              fontSize: AppTypeSize.caption,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showImageViewer(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      barrierColor: AppColors.black87,
-      builder: (_) => Dialog(
-        backgroundColor: AppColors.transparent,
-        insetPadding: const EdgeInsets.all(AppSpace.md),
-        child: Stack(
-          children: [
-            InteractiveViewer(
-              minScale: 0.8,
-              maxScale: 4,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(
-                  AppDecorations.radiusMedium,
-                ),
-                child: _imageWidget(),
-              ),
-            ),
-            Positioned(
-              top: 8,
-              left: 8,
-              child: IconButton(
-                onPressed: () => Navigator.pop(context),
-                style: IconButton.styleFrom(
-                  backgroundColor: AppColors.black54,
-                  foregroundColor: AppColors.white,
-                ),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openAttachment(BuildContext context) async {
-    final uri = _isRemoteAttachment
-        ? Uri.tryParse(_attachmentPath)
-        : Uri.file(_attachmentPath);
-    if (uri == null ||
-        !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (context.mounted) {
-        TopNotice.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تعذر فتح المرفق على هذا الجهاز'),
-            backgroundColor: AppColors.warning,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    }
   }
 
   @override
@@ -2164,7 +1960,7 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                 ).copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
-              _buildAttachment(context),
+              EntryAttachmentSection(entry: entry),
               LedgerEntryItemsSection(
                 entryId: entry.id,
                 entryType: entry.entryType,

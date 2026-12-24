@@ -190,6 +190,8 @@ class SyncStatusIndicator extends StatelessWidget {
 
   void _handleTap(BuildContext context, SyncProgress progress) {
     if (progress.deadLetterCount > 0) {
+      // A refused operation must not keep the others from being sent.
+      SyncEngine.instance.triggerSync(retryNow: true);
       Navigator.pushNamed(context, AppRoutes.rejectedOperations);
       return;
     }
@@ -287,7 +289,7 @@ class _SyncDetailsSheet extends StatelessWidget {
           ElevatedButton.icon(
             onPressed: () {
               Navigator.pop(context);
-              SyncEngine.instance.triggerSync();
+              SyncEngine.instance.triggerSync(retryNow: true);
             },
             icon: const Icon(AppIcons.sync),
             label: const Text('مزامنة الآن يدويّاً'),

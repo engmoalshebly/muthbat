@@ -65,7 +65,9 @@ class SyncProgress {
 String overpaymentPolicyKey(String businessId) =>
     'allow_credit_balance:$businessId';
 
-/// الحد الأقصى لمحاولات الإرسال قبل التحويل إلى dead_letter.
+/// How many times a command that refers to something the server does not have
+/// (23503) is tried before it goes to review. A network or server outage has
+/// no limit: see [syncAttemptLimit].
 const int kMaxSyncAttempts = 8;
 
 /// الحد الأقصى لمحاولات الأخطاء غامضة التصنيف (احتياطي).
@@ -75,7 +77,8 @@ const int kMaxUnknownErrorAttempts = 3;
 ///
 /// دائم: PGRST202 (دالة غير موجودة)، HTTP 4xx، errcodes 42501/22023/55000/23505،
 /// ورسائل الحراسة المالية — dead_letter فوراً بلا إعادة آلية.
-/// مؤقت: أخطاء الشبكة/المهلة/429/5xx/23503 (اعتمادية لم تُزامن) — backoff أسّي.
+/// مؤقت: أخطاء الشبكة/المهلة/429/5xx/23503 (اعتمادية لم تُزامن) — backoff أسّي
+/// بلا حد للمحاولات، عدا 23503 (انظر [syncAttemptLimit]).
 /// غامض: أي خطأ آخر — يُعامل كمؤقت لكن يُحوَّل dead_letter بعد 3 محاولات.
 SyncErrorClassification classifySyncError(Object error) {
   if (error is PostgrestException) {
@@ -148,43 +151,77 @@ SyncErrorClassification classifySyncError(Object error) {
     );
   }
 
+  final text = error.toString();
   if (error is SocketException ||
       error is TimeoutException ||
       error is HandshakeException) {
-    return SyncErrorClassification(SyncErrorClass.transient, error.toString());
+    return SyncErrorClassification(SyncErrorClass.transient, text);
   }
 
-  final text = error.toString();
+  // The file store answered the upload itself with a status.
+  final uploadStatus = RegExp(
+    r'attachment_upload_(\d{3})',
+  ).firstMatch(text)?.group(1);
+  if (uploadStatus != null && _isTemporaryServerCode(uploadStatus)) {
+    return SyncErrorClassification(
+      SyncErrorClass.transient,
+      text,
+      code: uploadStatus,
+    );
+  }
+
   if (text.startsWith('unknown_command:') || _isPermanentGuardMessage(text)) {
     return SyncErrorClassification(SyncErrorClass.permanent, text);
   }
-  if (text.contains('SocketException') ||
-      text.contains('TimeoutException') ||
-      text.contains('ClientException') ||
-      text.contains('Connection refused') ||
-      text.contains('Network is unreachable')) {
+  if (_isNetworkErrorText(text)) {
     return SyncErrorClassification(SyncErrorClass.transient, text);
   }
   return SyncErrorClassification(SyncErrorClass.unknown, text);
 }
+
+bool _isNetworkErrorText(String text) =>
+    text.contains('SocketException') ||
+    text.contains('TimeoutException') ||
+    text.contains('HandshakeException') ||
+    text.contains('ClientException') ||
+    text.contains('Connection refused') ||
+    text.contains('Network is unreachable');
+
+/// How many failures of this kind a command may collect before it needs the
+/// merchant's review, or null when waiting is always the right answer.
+///
+/// An unreachable or overloaded server says nothing about the entry itself, so
+/// a debt recorded during a long outage must stay in the balance and keep
+/// waiting. The other limits stop a command that can never succeed from
+/// holding back the rest of its customer's entries forever.
+int? syncAttemptLimit(SyncErrorClassification error) => switch (error.kind) {
+  SyncErrorClass.permanent => 1,
+  SyncErrorClass.unknown => kMaxUnknownErrorAttempts,
+  SyncErrorClass.transient => error.code == '23503' ? kMaxSyncAttempts : null,
+};
+
+/// Whether a stored failure was only the network or the server being away.
+bool _wasOutage(String? code, String? message) => code == null || code.isEmpty
+    ? _isNetworkErrorText(message ?? '')
+    : _isTemporaryServerCode(code);
 
 /// Errors that say the server is briefly unavailable, not that it refused the
 /// command, so the command is retried with backoff instead of being sent to
 /// review after a few attempts.
 ///
 /// - HTTP statuses: a gateway or proxy answered without a PostgREST error
-///   body (timeouts, rate limits, 5xx, Cloudflare 520-524).
+///   body (timeouts, rate limits and every 5xx).
 /// - PGRST000-003: PostgREST could not reach the database or timed out.
 /// - Postgres classes 08 (connection) and 53 (insufficient resources),
 ///   serialization failure, deadlock, statement timeout and shutdown.
 bool _isTemporaryServerCode(String code) {
   const exact = {
-    '408', '429', '500', '502', '503', '504', //
-    '520', '521', '522', '523', '524',
+    '408', '429', //
     'PGRST000', 'PGRST001', 'PGRST002', 'PGRST003',
     '40001', '40P01', '57014', '57P01', '57P02', '57P03',
   };
   return exact.contains(code) ||
+      (code.length == 3 && code.startsWith('5')) ||
       (code.length == 5 && (code.startsWith('08') || code.startsWith('53')));
 }
 
@@ -208,7 +245,8 @@ bool _isPermanentGuardMessage(String message) {
 /// محرك المزامنة الذاتية في الخلفية (Background Synchronization Engine)
 ///
 /// دورة حياة الطابور: pending → syncing → (نجاح: تسوية المعرّف + حذف)
-/// أو (خطأ مؤقت: failed + backoff أسّي 1د→30د حتى 8 محاولات)
+/// أو (خطأ مؤقت: failed + backoff أسّي 1د→30د حتى ينجح، ويُرسل فورًا عند
+/// عودة الشبكة أو الضغط على المزامنة)
 /// أو (خطأ دائم: dead_letter فوراً بلا حذف صامت).
 class SyncEngine with WidgetsBindingObserver {
   SyncEngine._()
@@ -267,12 +305,14 @@ class SyncEngine with WidgetsBindingObserver {
   Timer? _periodicTimer;
   bool _isProcessing = false;
   bool _syncRequested = false;
+  bool _retryNowRequested = false;
   bool _paused = false;
   Completer<void>? _drained;
 
   Future<void> pauseAndDrain() async {
     _paused = true;
     _syncRequested = false;
+    _retryNowRequested = false;
     await _drained?.future;
     _latestProgress = null;
     // The next account must not inherit this account's pull schedule.
@@ -318,7 +358,7 @@ class SyncEngine with WidgetsBindingObserver {
         debugPrint(
           '[SyncEngine] Network restored. Triggering automatic sync...',
         );
-        triggerSync();
+        triggerSync(retryNow: true);
       } else {
         _notify(SyncState.offline, 'لا يوجد اتصال بالإنترنت (العمل محلياً)');
       }
@@ -356,7 +396,8 @@ class SyncEngine with WidgetsBindingObserver {
     _inForeground =
         state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive;
-    if (state == AppLifecycleState.resumed) triggerSync();
+    // The network may have come back while the app was in the background.
+    if (state == AppLifecycleState.resumed) triggerSync(retryNow: true);
   }
 
   Future<void> _notify(
@@ -404,12 +445,17 @@ class SyncEngine with WidgetsBindingObserver {
   /// With [pull] false only due queued commands are sent, and nothing at all
   /// happens when none is due. Updates are still downloaded afterwards if a
   /// command reached the server, so the cached balances follow it.
-  Future<bool> triggerSync({bool pull = true}) async {
+  ///
+  /// With [retryNow] commands still waiting out a temporary failure are sent
+  /// too. Used when the merchant asks for a sync and when the network returns:
+  /// a wait of up to half an hour makes no sense then.
+  Future<bool> triggerSync({bool pull = true, bool retryNow = false}) async {
     if (_paused) return false;
     if (_isProcessing) {
       // A save during a pull must not wait for the next periodic timer.
       // A send-only tick has nothing to add to the sync already running.
       if (pull) _syncRequested = true;
+      if (retryNow) _syncRequested = _retryNowRequested = true;
       return false;
     }
     if (_client.auth.currentSession == null) {
@@ -420,6 +466,7 @@ class SyncEngine with WidgetsBindingObserver {
     }
     final syncAccountId = AppDatabase.instance.accountId!;
     _syncRequested = false;
+    _retryNowRequested = false;
     _isProcessing = true;
     _drained = Completer<void>();
 
@@ -427,6 +474,7 @@ class SyncEngine with WidgetsBindingObserver {
       if (!pull &&
           (await AppDatabase.instance.getDueMutations(
             DateTime.now(),
+            includeWaiting: retryNow,
           )).isEmpty) {
         return false;
       }
@@ -470,7 +518,10 @@ class SyncEngine with WidgetsBindingObserver {
       }
 
       // 1. معالجة العمليات غير المرسلة في الطابور (Push Queue)
-      final sent = await _processPendingMutations(syncAccountId);
+      final sent = await _processPendingMutations(
+        syncAccountId,
+        retryNow: retryNow,
+      );
       if (_paused) return false;
 
       // 2. سحب البيانات المحدثة من السحابة (Pull Updates)
@@ -521,11 +572,13 @@ class SyncEngine with WidgetsBindingObserver {
       _drained?.complete();
       _drained = null;
       final rerun = _syncRequested;
+      final rerunRetryNow = _retryNowRequested;
       _syncRequested = false;
+      _retryNowRequested = false;
       if (rerun &&
           !_paused &&
           AppDatabase.instance.accountId == syncAccountId) {
-        unawaited(triggerSync());
+        unawaited(triggerSync(retryNow: rerunRetryNow));
       }
     }
   }
@@ -564,7 +617,10 @@ class SyncEngine with WidgetsBindingObserver {
   }
 
   /// Sends due commands in order; returns how many the server accepted.
-  Future<int> _processPendingMutations(String syncAccountId) async {
+  Future<int> _processPendingMutations(
+    String syncAccountId, {
+    bool retryNow = false,
+  }) async {
     final client = _client;
     if (!canUseCloudSession(client.auth.currentSession, syncAccountId)) {
       return 0;
@@ -576,7 +632,10 @@ class SyncEngine with WidgetsBindingObserver {
     // استرجاع العناصر العالقة في syncing بعد إغلاق مفاجئ سابق
     await db.recoverStuckSyncingMutations();
 
-    final mutations = await db.getDueMutations(DateTime.now());
+    final mutations = await db.getDueMutations(
+      DateTime.now(),
+      includeWaiting: retryNow,
+    );
 
     for (final snapshot in mutations) {
       if (_paused) return sent;
@@ -677,20 +736,33 @@ class SyncEngine with WidgetsBindingObserver {
       } catch (error) {
         if (error is SyncAccountChanged || error is AuthException) rethrow;
         final classification = classifySyncError(error);
-        final newAttemptCount = attemptCount + 1;
+        final limit = syncAttemptLimit(classification);
+        // Sent before its turn: failing again so soon proves nothing new, so
+        // tapping sync repeatedly never uses up a command's attempts.
+        final scheduledRetry = DateTime.tryParse(
+          mutation['next_retry_at'] as String? ?? '',
+        );
+        final waiting =
+            scheduledRetry != null && scheduledRetry.isAfter(DateTime.now());
+        // Attempts spent on an outage do not count toward a limit.
+        final restart =
+            limit != null &&
+            _wasOutage(
+              mutation['last_error_code'] as String?,
+              mutation['last_error'] as String?,
+            );
+        final newAttemptCount = restart
+            ? 1
+            : waiting
+            ? attemptCount
+            : attemptCount + 1;
         debugPrint(
           '[SyncEngine] Mutation $clientRequestId failed '
           '(${classification.kind.name}, code=${classification.code}): '
           '${classification.message}',
         );
 
-        final isDeadLetter =
-            classification.kind == SyncErrorClass.permanent ||
-            newAttemptCount >= kMaxSyncAttempts ||
-            (classification.kind == SyncErrorClass.unknown &&
-                newAttemptCount >= kMaxUnknownErrorAttempts);
-
-        if (isDeadLetter) {
+        if (limit != null && newAttemptCount >= limit) {
           await db.markMutationDeadLetter(
             clientRequestId,
             attemptCount: newAttemptCount,
@@ -710,7 +782,9 @@ class SyncEngine with WidgetsBindingObserver {
             attemptCount: newAttemptCount,
             error: classification.message,
             errorCode: classification.code,
-            nextRetryAt: computeNextRetryAt(newAttemptCount),
+            nextRetryAt: waiting && !restart
+                ? scheduledRetry
+                : computeNextRetryAt(newAttemptCount),
           );
         }
       }
@@ -771,7 +845,9 @@ class SyncEngine with WidgetsBindingObserver {
           params: payload,
         );
         if (result is! Map ||
-            (result['updated'] != true && result['archived'] != true)) {
+            (result['updated'] != true &&
+                result['archived'] != true &&
+                result['restored'] != true)) {
           throw StateError('لم يؤكد الخادم تعديل العميل');
         }
         return payload['p_business_customer_id'] as String;
@@ -1183,8 +1259,6 @@ class SyncEngine with WidgetsBindingObserver {
   /// complete set is still requested this often to correct any drift.
   static const Duration kFullSnapshotRefresh = Duration(hours: 24);
 
-  String _fullSnapshotKey(String businessId) => 'snapshot_full_at:$businessId';
-
   bool _isRecent(String? iso) {
     final at = iso == null ? null : DateTime.tryParse(iso);
     if (at == null) return false;
@@ -1256,7 +1330,7 @@ class SyncEngine with WidgetsBindingObserver {
         'snapshot:$businessId',
       ),
     };
-    final fullKey = _fullSnapshotKey(businessId);
+    final fullKey = fullSnapshotKey(businessId);
     final changesOnly =
         _serverSendsChangesOnly &&
         _isRecent(await db.getSyncStateValue(fullKey));

@@ -52,12 +52,14 @@ class MerchantRepository {
   /// قراءة قائمة العملاء من الكاش المحلي مع إرفاق أرصدة العملات المتعددة
   Future<List<BusinessCustomerModel>> getCustomers(
     String businessId, {
+    bool archived = false,
     String? searchQuery,
     int? limit,
     int offset = 0,
   }) async {
     final rows = await AppDatabase.instance.getBusinessCustomers(
       businessId,
+      archived: archived,
       searchQuery: searchQuery,
       limit: limit,
       offset: offset,
@@ -77,6 +79,31 @@ class MerchantRepository {
       result.add(BusinessCustomerModel.fromMap(row, currencyBals));
     }
     return result;
+  }
+
+  /// What an exported report says about customers: the balance in [currency]
+  /// of every active customer, as the home totals count them, and the names of
+  /// all of them. Archived customers' entries are in the report too.
+  Future<({List<(String, double)> balances, Map<String, String> names})>
+  getReportCustomers(
+    String businessId, {
+    required String currency,
+    required String baseCurrency,
+  }) async {
+    final active = await getCustomers(businessId);
+    final archived = await getCustomers(businessId, archived: true);
+    return (
+      balances: [
+        for (final customer in active)
+          if (customer.balanceIn(currency, baseCurrency: baseCurrency)
+              case final balance when balance != 0)
+            (customer.localDisplayName, balance),
+      ]..sort((x, y) => y.$2.compareTo(x.$2)),
+      names: {
+        for (final customer in active.followedBy(archived))
+          customer.id: customer.localDisplayName,
+      },
+    );
   }
 
   Future<List<BusinessCustomerModel>> getDashboardCustomers(
@@ -554,6 +581,20 @@ class MerchantRepository {
     _requestSync();
   }
 
+  /// Lists an archived customer again. Their entries were never removed.
+  Future<void> restoreCustomer(String customerId) async {
+    await AppDatabase.instance.queueCustomerProfileChange(
+      customerId,
+      {'is_archived': 0},
+      {
+        'p_business_customer_id': customerId,
+        'p_action': 'restore',
+        'p_profile': <String, dynamic>{},
+      },
+    );
+    _requestSync();
+  }
+
   /// قراءة القيود المالية للعميل من الكاش المحلي
   Future<List<LedgerEntryModel>> getLedgerEntries(
     String businessCustomerId, {
@@ -590,15 +631,20 @@ class MerchantRepository {
       final db = await AppDatabase.instance.database;
       final duplicates = await db.query(
         'local_business_customers',
-        columns: ['id'],
+        columns: ['local_display_name', 'is_archived'],
         where: 'business_id=? AND phone=?',
         whereArgs: [businessId, trimmedPhone],
+        orderBy: 'is_archived',
         limit: 1,
       );
       if (duplicates.isNotEmpty) {
-        throw const MerchantApiException(
+        final existing = duplicates.single;
+        throw MerchantApiException(
           code: 'customer_exists',
-          message: 'رقم الهاتف مسجل لدى عميل في هذا النشاط',
+          message: existing['is_archived'] == 1
+              ? 'هذا الرقم لعميل مؤرشف باسم «${existing['local_display_name']}». '
+                    'استعده من «العملاء المؤرشفون».'
+              : 'رقم الهاتف مسجل لدى عميل في هذا النشاط',
         );
       }
     }
