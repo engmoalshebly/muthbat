@@ -4089,7 +4089,9 @@ class AppDatabase {
       '''SELECT q.*,
       (SELECT local_display_name FROM local_business_customers
         WHERE id=COALESCE(${_commandCustomerSql('q')},q.local_ref_id)) AS customer_name,
-      (SELECT COUNT(*) FROM offline_mutations_queue c WHERE c.depends_on_client_request_id=q.client_request_id) AS dependent_count
+      (SELECT COUNT(*) FROM offline_mutations_queue c WHERE c.depends_on_client_request_id=q.client_request_id) AS dependent_count,
+      (SELECT COUNT(*) FROM local_ledger_entries e
+        WHERE e.business_customer_id=q.local_ref_id AND e.sync_status != 'synced') AS customer_entry_count
       FROM offline_mutations_queue q WHERE q.status='dead_letter' ORDER BY q.id ASC''',
     );
   }
@@ -4204,6 +4206,7 @@ class AppDatabase {
         return;
       }
       if (!isFinancialSyncCommand(command) &&
+          !isCustomerCreationCommand(command) &&
           command != disputeDecisionCommand &&
           command != customerProfileCommand) {
         throw StateError('نوع العملية غير معروف ولا يمكن حذفه بأمان.');
@@ -4218,6 +4221,10 @@ class AppDatabase {
       }
       if (command == customerProfileCommand) {
         await _discardCustomerProfileChange(txn, mutation);
+        return;
+      }
+      if (isCustomerCreationCommand(command)) {
+        await _discardRefusedCustomer(txn, mutation);
         return;
       }
       if (_standInRequests(mutation).isNotEmpty) {
@@ -4243,6 +4250,60 @@ class AppDatabase {
         );
       }
     });
+  }
+
+  /// Removes a customer the server refused to create, with everything recorded
+  /// for it: none of it can ever be sent.
+  Future<void> _discardRefusedCustomer(
+    Transaction txn,
+    Map<String, Object?> mutation,
+  ) async {
+    final root = mutation['client_request_id'] as String;
+    final customerId = mutation['local_ref_id'] as String?;
+    if (customerId == null || !customerId.startsWith('cust-')) {
+      throw StateError('تعذر تحديد العميل المرفوض.');
+    }
+    final requests = <String>{root, ...await _mutationDescendants(txn, root)};
+    final naming = await txn.query(
+      'offline_mutations_queue',
+      columns: ['client_request_id'],
+      where: 'local_ref_id=? OR instr(payload_json,?)>0',
+      whereArgs: [customerId, customerId],
+    );
+    for (final row in naming) {
+      final request = row['client_request_id'] as String;
+      requests
+        ..add(request)
+        ..addAll(await _mutationDescendants(txn, request));
+    }
+    for (final request in requests) {
+      await _withdrawOptimisticLedgerEntry(txn, request);
+      await txn.delete(
+        'local_dispute_messages',
+        where: "client_request_id = ? AND sync_status != 'synced'",
+        whereArgs: [request],
+      );
+      await txn.delete(
+        'offline_mutations_queue',
+        where: 'client_request_id = ?',
+        whereArgs: [request],
+      );
+    }
+    await txn.delete(
+      'local_ledger_entries',
+      where: "business_customer_id=? AND sync_status != 'synced'",
+      whereArgs: [customerId],
+    );
+    await txn.delete(
+      'local_customer_currency_balances',
+      where: 'business_customer_id=?',
+      whereArgs: [customerId],
+    );
+    await txn.delete(
+      'local_business_customers',
+      where: 'id=?',
+      whereArgs: [customerId],
+    );
   }
 
   /// Drops a customer edit the server refused. The debts recorded after it are
@@ -4805,9 +4866,14 @@ class AppDatabase {
 
   /// تسوية معرّف عميل محلي (cust-*) بمعرّف السيرفر بعد نجاح الإنشاء:
   /// تحديث المفتاح المحلي وكل المراجع + إعادة كتابة حمولات الأوامر المعلقة.
+  /// Replaces the local id of a customer the server has now saved.
+  ///
+  /// [alreadyExisted] says the store already had this customer: the one added
+  /// here was a second copy, so only what was recorded for it is kept.
   Future<void> reconcileCustomerId({
     required String localId,
     required String serverId,
+    bool alreadyExisted = false,
   }) async {
     final db = await database;
     await db.transaction((txn) async {
@@ -4818,20 +4884,22 @@ class AppDatabase {
         'created_at': DateTime.now().toIso8601String(),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
 
+      if (alreadyExisted) await _dropDuplicateCustomerEdits(txn, localId);
+
       final serverRowExists = await txn.query(
         'local_business_customers',
         where: 'id = ?',
         whereArgs: [serverId],
         limit: 1,
       );
+      final localRows = await txn.query(
+        'local_business_customers',
+        where: 'id = ?',
+        whereArgs: [localId],
+        limit: 1,
+      );
 
       if (serverRowExists.isNotEmpty) {
-        final localRows = await txn.query(
-          'local_business_customers',
-          where: 'id = ?',
-          whereArgs: [localId],
-          limit: 1,
-        );
         if (localRows.isNotEmpty &&
             serverRowExists.first['phone'] == null &&
             localRows.first['phone'] != null) {
@@ -4848,37 +4916,159 @@ class AppDatabase {
           where: 'id = ?',
           whereArgs: [localId],
         );
+        await _moveEntriesToExistingCustomer(txn, localId, serverId);
       } else {
         await txn.update(
           'local_business_customers',
-          {'id': serverId, 'sync_status': 'synced'},
+          {
+            'id': serverId,
+            'sync_status': 'synced',
+            if (alreadyExisted) 'is_archived': 0,
+          },
           where: 'id = ?',
           whereArgs: [localId],
         );
-      }
-
-      await txn.update(
-        'local_ledger_entries',
-        {'business_customer_id': serverId},
-        where: 'business_customer_id = ?',
-        whereArgs: [localId],
-      );
-
-      final balRows = await txn.query(
-        'local_customer_currency_balances',
-        where: 'business_customer_id = ?',
-        whereArgs: [localId],
-      );
-      for (final bal in balRows) {
-        final currency = (bal['currency_code'] as String?) ?? 'YER';
         await txn.update(
+          'local_ledger_entries',
+          {'business_customer_id': serverId},
+          where: 'business_customer_id = ?',
+          whereArgs: [localId],
+        );
+        final balRows = await txn.query(
           'local_customer_currency_balances',
-          {'id': 'bal-$serverId-$currency', 'business_customer_id': serverId},
-          where: 'id = ?',
-          whereArgs: [bal['id']],
+          where: 'business_customer_id = ?',
+          whereArgs: [localId],
+        );
+        for (final bal in balRows) {
+          final currency = (bal['currency_code'] as String?) ?? 'YER';
+          await txn.update(
+            'local_customer_currency_balances',
+            {'id': 'bal-$serverId-$currency', 'business_customer_id': serverId},
+            where: 'id = ?',
+            whereArgs: [bal['id']],
+          );
+        }
+      }
+      // The copy here carries the name and limit just typed; the next download
+      // has to bring the ones the store already had.
+      if (alreadyExisted && localRows.isNotEmpty) {
+        await txn.delete(
+          'local_sync_state',
+          where: 'key = ?',
+          whereArgs: [
+            fullSnapshotKey(localRows.first['business_id'] as String),
+          ],
         );
       }
       await _rewritePayloadsForReconciledId(txn, localId, serverId);
+    });
+  }
+
+  /// Edits made to a second copy of a customer must not reach the one the
+  /// store already had: archiving the copy would archive the customer.
+  Future<void> _dropDuplicateCustomerEdits(
+    Transaction txn,
+    String localId,
+  ) async {
+    final edits = await txn.query(
+      'offline_mutations_queue',
+      columns: ['client_request_id'],
+      where: 'local_ref_id=? AND command_type=?',
+      whereArgs: [localId, customerProfileCommand],
+    );
+    for (final edit in edits) {
+      final request = edit['client_request_id'] as String;
+      await _releaseMutationDescendants(txn, request);
+      await txn.delete(
+        'offline_mutations_queue',
+        where: 'client_request_id=?',
+        whereArgs: [request],
+      );
+    }
+  }
+
+  /// The customer is already on this device under [serverId]. What was
+  /// recorded under the local copy moves there and is added to its balances,
+  /// which may already have rows for the same currencies.
+  Future<void> _moveEntriesToExistingCustomer(
+    Transaction txn,
+    String localId,
+    String serverId,
+  ) async {
+    final entries = await txn.query(
+      'local_ledger_entries',
+      where: 'business_customer_id = ?',
+      whereArgs: [localId],
+    );
+    await txn.update(
+      'local_ledger_entries',
+      {'business_customer_id': serverId},
+      where: 'business_customer_id = ?',
+      whereArgs: [localId],
+    );
+    await txn.delete(
+      'local_customer_currency_balances',
+      where: 'business_customer_id = ?',
+      whereArgs: [localId],
+    );
+    for (final entry in entries) {
+      if (!_countsTowardLocalBalance(entry['sync_status'] as String?)) {
+        continue;
+      }
+      final moved = {...entry, 'business_customer_id': serverId};
+      await _ensureBalanceRow(txn, moved);
+      await _applyEntryToLocalBalances(txn, moved, add: true);
+    }
+  }
+
+  /// A customer with no row for the store's own currency carries that balance
+  /// on the customer itself, so a new row starts from it.
+  Future<void> _ensureBalanceRow(
+    Transaction txn,
+    Map<String, Object?> entry,
+  ) async {
+    final customerId = entry['business_customer_id'] as String;
+    final currency = ((entry['currency_code'] as String?) ?? 'YER')
+        .toUpperCase();
+    final rows = await txn.query(
+      'local_customer_currency_balances',
+      columns: ['id'],
+      where: 'business_customer_id = ? AND currency_code = ?',
+      whereArgs: [customerId, currency],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) return;
+    var minor = 0;
+    final businesses = await txn.query(
+      'local_businesses',
+      columns: ['currency_code'],
+      where: 'id = ?',
+      whereArgs: [entry['business_id']],
+      limit: 1,
+    );
+    final base = (businesses.firstOrNull?['currency_code'] as String? ?? 'YER')
+        .toUpperCase();
+    if (currency == base) {
+      final customer = (await txn.query(
+        'local_business_customers',
+        where: 'id = ?',
+        whereArgs: [customerId],
+        limit: 1,
+      )).firstOrNull;
+      minor =
+          (customer?['current_balance_minor'] as num?)?.toInt() ??
+          Money.fromNum(
+            (customer?['current_balance'] as num?)?.toDouble() ?? 0,
+          ).minorUnits;
+    }
+    await txn.insert('local_customer_currency_balances', {
+      'id': 'bal-$customerId-$currency',
+      'business_id': entry['business_id'],
+      'business_customer_id': customerId,
+      'currency_code': currency,
+      'current_balance': Money.fromMinorUnits(minor).toDouble(),
+      'current_balance_minor': minor,
+      'updated_at': DateTime.now().toIso8601String(),
     });
   }
 

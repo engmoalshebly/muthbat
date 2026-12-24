@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Crash reporting key, used by tool/build-release.ps1
+config/sentry.dsn

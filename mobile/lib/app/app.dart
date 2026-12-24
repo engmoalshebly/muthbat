@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/constants/app_constants.dart';
 import '../features/app_lock/app_lock_overlay.dart';
+import '../features/app_update/app_update_overlay.dart';
 import 'router/app_routes.dart';
 import 'theme/app_theme.dart';
 import 'router/session_navigation_frame.dart';
@@ -51,46 +52,49 @@ class MuthbatApp extends ConsumerWidget {
           navigatorKey: _navigatorKey,
           observer: _notificationObserver,
           child: AppLockOverlay(
-            child: Consumer(
-              builder: (context, ref, _) {
-                final localOnly =
-                    SupabaseConfig.cloudReady &&
-                    ref.watch(authControllerProvider).status ==
-                        AuthStatus.localOnly;
-                final recoverableSession =
-                    SupabaseConfig.cloudReady &&
-                    Supabase.instance.client.auth.currentSession != null;
-                return SessionNavigationFrame(
-                  showBanner: localOnly && !recoverableSession,
-                  banner: Material(
-                    color: Theme.of(context).colorScheme.secondaryContainer,
-                    child: SafeArea(
-                      bottom: false,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                recoverableSession
-                                    ? 'بياناتك محفوظة على الجهاز • ستُزامن تلقائيًا عند الاتصال'
-                                    : 'بياناتك محفوظة محليًا • سجّل الدخول لتفعيل المزامنة',
+            // صفحة التحديث تحت القفل: القفل يبقى فوق كل شيء.
+            child: AppUpdateOverlay(
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final localOnly =
+                      SupabaseConfig.cloudReady &&
+                      ref.watch(authControllerProvider).status ==
+                          AuthStatus.localOnly;
+                  final recoverableSession =
+                      SupabaseConfig.cloudReady &&
+                      Supabase.instance.client.auth.currentSession != null;
+                  return SessionNavigationFrame(
+                    showBanner: localOnly && !recoverableSession,
+                    banner: Material(
+                      color: Theme.of(context).colorScheme.secondaryContainer,
+                      child: SafeArea(
+                        bottom: false,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  recoverableSession
+                                      ? 'بياناتك محفوظة على الجهاز • ستُزامن تلقائيًا عند الاتصال'
+                                      : 'بياناتك محفوظة محليًا • سجّل الدخول لتفعيل المزامنة',
+                                ),
                               ),
-                            ),
-                            if (!recoverableSession)
-                              TextButton(
-                                onPressed: () => _navigatorKey.currentState
-                                    ?.pushNamed(AppRoutes.login),
-                                child: const Text('تسجيل الدخول'),
-                              ),
-                          ],
+                              if (!recoverableSession)
+                                TextButton(
+                                  onPressed: () => _navigatorKey.currentState
+                                      ?.pushNamed(AppRoutes.login),
+                                  child: const Text('تسجيل الدخول'),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  child: child ?? const SizedBox.shrink(),
-                );
-              },
+                    child: child ?? const SizedBox.shrink(),
+                  );
+                },
+              ),
             ),
           ),
         ),

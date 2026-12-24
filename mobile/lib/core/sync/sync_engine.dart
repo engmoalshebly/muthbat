@@ -12,6 +12,7 @@ import 'package:uuid/uuid.dart';
 
 import '../database/app_database.dart';
 import '../security/cloud_session.dart';
+import '../services/app_version_gate.dart';
 import '../services/cloud_error_text.dart';
 import 'sync_policy.dart';
 export 'sync_policy.dart' show overpaymentPolicyKey;
@@ -468,6 +469,19 @@ class SyncEngine with WidgetsBindingObserver {
       return false;
     }
     if (AppDatabase.instance.accountId != _client.auth.currentUser?.id) {
+      return false;
+    }
+    if (AppVersionGate.instance.syncBlocked) {
+      // A build the server no longer accepts keeps recording on the device;
+      // what it queues goes out after the update. Said as often as updates
+      // are normally downloaded, not on every send-only timer tick.
+      // The app may stay open for days: ask again here (the gate spaces the
+      // reads), so a build refused by mistake is let through without a restart.
+      unawaited(AppVersionGate.instance.refresh());
+      if (pull || retryNow) {
+        _lastPullAttemptAt = _now();
+        await _notify(SyncState.error, AppVersionGate.syncBlockedMessage);
+      }
       return false;
     }
     final syncAccountId = AppDatabase.instance.accountId!;
@@ -1002,7 +1016,10 @@ class SyncEngine with WidgetsBindingObserver {
         if (data is Map &&
             data['businessCustomerId'] is String &&
             (data['businessCustomerId'] as String).isNotEmpty) {
-          return data['businessCustomerId'] as String;
+          return jsonEncode({
+            'id': data['businessCustomerId'],
+            'alreadyExisted': data['alreadyExisted'] == true,
+          });
         }
         throw StateError(
           'لم يؤكد الخادم إنشاء العميل. سيبقى الطلب محفوظًا للمراجعة.',
@@ -1158,13 +1175,13 @@ class SyncEngine with WidgetsBindingObserver {
           serverId: serverEntityId,
         );
       }
-    } else if (commandType == 'add_business_customer' ||
-        commandType == 'pending_directory' ||
-        commandType == 'customer_directory') {
+    } else if (isCustomerCreationCommand(commandType)) {
       if (serverEntityId != null && localRefId != null) {
+        final customer = jsonDecode(serverEntityId) as Map;
         await db.reconcileCustomerId(
           localId: localRefId,
-          serverId: serverEntityId,
+          serverId: customer['id'] as String,
+          alreadyExisted: customer['alreadyExisted'] == true,
         );
       }
     } else if (commandType == 'create_ledger_entry' ||

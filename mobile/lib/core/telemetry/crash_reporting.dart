@@ -1,9 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import '../config/env.dart';
 
 /// Crash reporting is opt-in per build: without --dart-define=SENTRY_DSN it is
 /// fully disabled. Ledger data (phones, names, amounts) must never leave the
-/// device through it, so everything user-derived is stripped before sending.
+/// device through it. Error texts carry such data (a database failure quotes
+/// the statement and its values), and no filter can tell a name from any other
+/// word, so only the kind of error and the code path are sent.
 class CrashReporting {
   CrashReporting._();
 
@@ -11,10 +14,6 @@ class CrashReporting {
   static const String _release = String.fromEnvironment('APP_RELEASE');
 
   static bool get enabled => dsn.isNotEmpty;
-
-  static final RegExp _digits = RegExp(r'\+?\d[\d\s\-]{6,}\d');
-
-  static String scrub(String text) => text.replaceAll(_digits, '[number]');
 
   static void configure(SentryFlutterOptions options) {
     options
@@ -24,40 +23,59 @@ class CrashReporting {
       ..sendDefaultPii = false
       ..attachScreenshot = false
       ..tracesSampleRate = 0
+      // debugPrint lines quote errors, and the values inside them.
+      ..enablePrintBreadcrumbs = false
       ..beforeBreadcrumb = _beforeBreadcrumb
       ..beforeSend = _beforeSend;
   }
 
+  static const _droppedCrumbs = {
+    'console',
+    'http',
+    'xhr',
+    'ui.click',
+    'navigation',
+    'user.interaction',
+  };
+
+  static bool _isDropped(Breadcrumb crumb) =>
+      _droppedCrumbs.contains(crumb.category) ||
+      _droppedCrumbs.contains(crumb.type);
+
   static Breadcrumb? _beforeBreadcrumb(Breadcrumb? crumb, Hint hint) {
-    if (crumb == null) return null;
-    const dropped = {
-      'http',
-      'xhr',
-      'ui.click',
-      'navigation',
-      'user.interaction',
-    };
-    if (dropped.contains(crumb.category) || dropped.contains(crumb.type)) {
-      return null;
-    }
-    final message = crumb.message;
-    if (message != null) crumb.message = scrub(message);
-    crumb.data = null;
-    return crumb;
+    if (crumb == null || _isDropped(crumb)) return null;
+    return crumb
+      ..message = null
+      ..data = null;
   }
 
-  static SentryEvent? _beforeSend(SentryEvent event, Hint hint) {
+  static SentryEvent? _beforeSend(SentryEvent event, Hint hint) =>
+      sanitize(event);
+
+  /// Removes every free text from [event], keeping the kind of each error and
+  /// its stack trace.
+  @visibleForTesting
+  static SentryEvent sanitize(SentryEvent event) {
     event
       ..user = null
       ..request = null
-      ..serverName = null;
-    final message = event.message;
-    if (message != null) {
-      event.message = SentryMessage(scrub(message.formatted));
-    }
+      ..serverName = null
+      ..message = null;
+    // The framework's description of the failing widget quotes what it shows.
+    event.contexts.remove('flutter_error_details');
     for (final e in event.exceptions ?? const <SentryException>[]) {
-      final value = e.value;
-      if (value != null) e.value = scrub(value);
+      e.value = null;
+    }
+    // Breadcrumbs gathered by the native layer do not pass the filter above.
+    final crumbs = event.breadcrumbs;
+    if (crumbs != null) {
+      event.breadcrumbs = [
+        for (final crumb in crumbs)
+          if (!_isDropped(crumb))
+            crumb
+              ..message = null
+              ..data = null,
+      ];
     }
     return event;
   }

@@ -5,7 +5,7 @@ class AppConstants {
   static const String appNameArabic = 'مُثبَت';
   static const String appNameEnglish = 'MUTHBAT';
   static const String appTagline = 'كل حق.. مُثبَت.';
-  static const String appVersion = '1.0.0';
+  // رقم الإصدار لا يُكتب هنا: يُقرأ من الحزمة المثبّتة عبر AppBuildInfo.
 
   // رسائل التوثيق والأمان
   static const String securityBadgeText = 'توثيق مالي مشفر بنظام القيد المزدوج';

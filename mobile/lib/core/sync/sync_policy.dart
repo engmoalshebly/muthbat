@@ -45,6 +45,17 @@ String overpaymentPolicyKey(String businessId) =>
 bool canDiscardSyncCommand(String commandType) =>
     discardableSyncCommands.contains(commandType);
 
+/// Creates a customer recorded on this device. Discarding one removes the
+/// customer and everything recorded for it, so it needs its own steps.
+const customerCreationCommands = <String>{
+  'customer_directory',
+  'pending_directory',
+  'add_business_customer',
+};
+
+bool isCustomerCreationCommand(String commandType) =>
+    customerCreationCommands.contains(commandType);
+
 class SyncAccountChanged implements Exception {
   const SyncAccountChanged();
 
