@@ -5,6 +5,7 @@ import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'dart:async';
 import 'dart:convert';
 import '../../../../core/sync/sync_engine.dart';
+import '../../../../core/sync/sync_policy.dart';
 import '../../../../core/database/app_database.dart';
 
 import 'package:flutter/material.dart';
@@ -19,6 +20,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_icons.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../data/models/business_customer_model.dart';
+import '../../data/local_statement_totals.dart';
 import '../../data/models/ledger_entry_model.dart';
 import '../controllers/merchant_controller.dart';
 import '../widgets/create_ledger_entry_sheet.dart';
@@ -299,13 +301,18 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
 
   Future<void> _openAmend(LedgerEntryModel entry) async {
     final result = await AmendEntrySheet.open(context, entry);
-    if (result == true && mounted) {
-      await _loadEntries();
+    if (!mounted) return;
+    // Also after closing the form early: the amendment may be saved by then.
+    await _loadEntries(showLoading: false);
+    if (result != null && mounted) {
       ref.read(merchantControllerProvider.notifier).loadDashboard();
-      if (!mounted) return;
       TopNotice.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم تعديل القيد وحفظ سجل التعديل'),
+        SnackBar(
+          content: Text(
+            result == AmendmentOutcome.posted
+                ? 'تم تعديل القيد وحفظ سجل التعديل'
+                : 'حُفظ التعديل على جهازك، ويُرسل تلقائيًا عند توفر الإنترنت.',
+          ),
           backgroundColor: AppColors.success,
         ),
       );
@@ -401,14 +408,21 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     if (ok) await _loadEntries(showLoading: false);
   }
 
-  Future<void> _confirmCancelUnsent(LedgerEntryModel entry) async {
+  Future<void> _confirmCancelUnsent(
+    LedgerEntryModel entry, {
+    required bool amendment,
+  }) async {
+    final action = amendment ? 'إلغاء التعديل' : 'إلغاء القيد';
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('إلغاء القيد؟'),
-        content: const Text(
-          'هذا القيد محفوظ على هذا الجهاز فقط ولم يُرسل إلى الخادم بعد. '
-          'سيُحذف نهائيًا ويُعاد رصيد العميل كما كان، دون تسجيل قيد عكسي.',
+        title: Text('$action؟'),
+        content: Text(
+          amendment
+              ? 'هذا التعديل محفوظ على هذا الجهاز فقط ولم يُرسل إلى الخادم بعد. '
+                    'سيُحذف ويعود القيد الأصلي ورصيد العميل كما كانا.'
+              : 'هذا القيد محفوظ على هذا الجهاز فقط ولم يُرسل إلى الخادم بعد. '
+                    'سيُحذف نهائيًا ويُعاد رصيد العميل كما كان، دون تسجيل قيد عكسي.',
         ),
         actions: [
           TextButton(
@@ -418,7 +432,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('إلغاء القيد'),
+            child: Text(action),
           ),
         ],
       ),
@@ -432,7 +446,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
       SnackBar(
         content: Text(
           ok
-              ? 'أُلغي القيد قبل إرساله'
+              ? (amendment
+                    ? 'أُلغي التعديل قبل إرساله'
+                    : 'أُلغي القيد قبل إرساله')
               : ref.read(merchantControllerProvider).lastError ??
                     'تعذر إلغاء القيد',
         ),
@@ -445,12 +461,18 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   Future<void> _showEntryActions(LedgerEntryModel entry) async {
     if (entry.isReversed) return;
     var cancellable = false;
+    var amendment = false;
     if (entry.syncStatus != 'synced') {
       try {
         final ids = await ref
             .read(merchantControllerProvider.notifier)
             .cancellableEntryRequestIds(entry.businessCustomerId);
         cancellable = ids.contains(entry.clientRequestId);
+        if (cancellable) {
+          final command = await AppDatabase.instance
+              .getMutationByClientRequestId(entry.clientRequestId);
+          amendment = command?['command_type'] == amendEntryCommand;
+        }
       } catch (_) {
         cancellable = false;
       }
@@ -513,16 +535,20 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                     color: AppColors.error,
                   ),
                 ),
-                title: const Text(
-                  'إلغاء القيد (لم يُرسل بعد)',
-                  style: TextStyle(fontWeight: FontWeight.w500),
+                title: Text(
+                  amendment
+                      ? 'إلغاء التعديل (لم يُرسل بعد)'
+                      : 'إلغاء القيد (لم يُرسل بعد)',
+                  style: const TextStyle(fontWeight: FontWeight.w500),
                 ),
-                subtitle: const Text(
-                  'حذف القيد من هذا الجهاز قبل وصوله إلى الخادم',
+                subtitle: Text(
+                  amendment
+                      ? 'إعادة القيد الأصلي كما كان قبل التعديل'
+                      : 'حذف القيد من هذا الجهاز قبل وصوله إلى الخادم',
                 ),
                 onTap: () {
                   Navigator.pop(ctx);
-                  _confirmCancelUnsent(entry);
+                  _confirmCancelUnsent(entry, amendment: amendment);
                 },
               )
             else ...[
@@ -948,6 +974,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     for (final entry in _allEntries) {
       if (entry.currencyCode.toUpperCase() != code) continue;
       if (entry.isReversed || entry.entryType == 'reversal') continue;
+      if (!LocalStatementTotals.countsInStatement(entry.syncStatus)) continue;
       if (entry.direction == 'debit') {
         debts += entry.amount;
       } else {
@@ -1443,6 +1470,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     var balance = 0.0;
     final after = <String, double>{};
     for (final entry in inCurrency) {
+      // Refused by the server, so not part of the balance either.
+      if (!LocalStatementTotals.countsInStatement(entry.syncStatus)) continue;
       balance += entry.direction == 'debit' ? entry.amount : -entry.amount;
       after[entry.id] = balance;
     }

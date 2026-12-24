@@ -2,7 +2,18 @@ const financialSyncCommands = <String>{
   'create_ledger_entry',
   'apply_customer_discount',
   'reverse_ledger_entry',
+  amendEntryCommand,
 };
+
+/// Replaces a posted entry: one command reverses it and posts the new one.
+const amendEntryCommand = 'amend_ledger_entry';
+
+/// Decides a customer's dispute, which may reverse and correct the entry.
+const disputeDecisionCommand = 'resolve_dispute';
+
+/// Longest reason for an amendment. The server posts it, after a short label,
+/// as the reversal's description, which takes 500 characters.
+const maxAmendmentReason = 490;
 
 const discardableSyncCommands = <String>{
   'update_business_profile',
@@ -20,6 +31,16 @@ String fullSnapshotKey(String businessId) => 'snapshot_full_at:$businessId';
 
 bool isFinancialSyncCommand(String commandType) =>
     financialSyncCommands.contains(commandType);
+
+/// Whether one customer's commands of this kind reach the server in the order
+/// they were recorded: each may depend on the balance the earlier ones left.
+bool isSentInCustomerOrder(String commandType) =>
+    isFinancialSyncCommand(commandType) ||
+    commandType == disputeDecisionCommand;
+
+/// Local cache key of a business's `allow_customer_credit_balance` setting.
+String overpaymentPolicyKey(String businessId) =>
+    'allow_credit_balance:$businessId';
 
 bool canDiscardSyncCommand(String commandType) =>
     discardableSyncCommands.contains(commandType);

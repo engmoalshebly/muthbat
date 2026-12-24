@@ -165,12 +165,25 @@ class AppDatabase {
     return null;
   }
 
+  /// The customer a queued command concerns, for the queue row named [queue].
+  /// An amendment names the entry it replaces and a decision its dispute; both
+  /// belong to that entry's customer.
+  static String _commandCustomerSql(String queue) =>
+      '''COALESCE(
+        (SELECT business_customer_id FROM local_ledger_entries
+          WHERE client_request_id=$queue.client_request_id),
+        (SELECT business_customer_id FROM local_ledger_entries
+          WHERE id=$queue.local_ref_id),
+        (SELECT e.business_customer_id FROM local_disputes d
+          JOIN local_ledger_entries e ON e.id=d.entry_id
+          WHERE d.id=$queue.local_ref_id))''';
+
   Future<bool> hasEarlierCustomerWork(String customerId, int queueId) async {
     final db = await database;
     final rows = await db.rawQuery(
       '''SELECT q.id FROM offline_mutations_queue q
-      LEFT JOIN local_ledger_entries e ON e.id=q.local_ref_id
-      WHERE q.id<? AND (q.local_ref_id=? OR e.business_customer_id=?) LIMIT 1''',
+      WHERE q.id<? AND (q.local_ref_id=? OR ${_commandCustomerSql('q')}=?)
+      LIMIT 1''',
       [queueId, customerId, customerId],
     );
     return rows.isNotEmpty;
@@ -187,15 +200,14 @@ class AppDatabase {
     int queueId,
   ) async {
     final db = await database;
-    final commands = financialSyncCommands.toList();
+    final commands = [...financialSyncCommands, disputeDecisionCommand];
     final placeholders = List.filled(commands.length, '?').join(',');
     final rows = await db.rawQuery(
       '''SELECT q.id FROM offline_mutations_queue q
-      JOIN local_ledger_entries e ON e.client_request_id=q.client_request_id
       WHERE q.id<? AND q.status IN ('pending','failed','syncing')
         AND q.command_type IN ($placeholders)
-        AND e.business_customer_id=(SELECT business_customer_id
-          FROM local_ledger_entries WHERE client_request_id=?)
+        AND ${_commandCustomerSql('q')}=(SELECT ${_commandCustomerSql('c')}
+          FROM offline_mutations_queue c WHERE c.client_request_id=?)
       LIMIT 1''',
       [queueId, ...commands, clientRequestId],
     );
@@ -231,6 +243,7 @@ class AppDatabase {
       );
       for (final table in const [
         'local_disputes',
+        'local_ledger_entry_amendments',
         'local_ledger_entries',
         'local_customer_currency_balances',
         'local_business_customers',
@@ -269,7 +282,7 @@ class AppDatabase {
   static final AppDatabase instance = AppDatabase._();
 
   static const String _dbName = 'muthbat_offline_ledger.db';
-  static const int _dbVersion = 14;
+  static const int _dbVersion = 15;
 
   static const _uuid = Uuid();
   final DbEncryptionKeyStore _keyStore = DbEncryptionKeyStore();
@@ -659,6 +672,32 @@ class AppDatabase {
     if (oldVersion < 12) await _migrateToV12(db);
     if (oldVersion < 13) await _migrateToV13(db, existingQueue: true);
     if (oldVersion < 14) await _migrateToV14(db);
+    if (oldVersion < 15) await _migrateToV15(db);
+  }
+
+  /// v15: amendments of entries, both those waiting to be sent and a copy of
+  /// the server's, so an entry's history opens without internet.
+  Future<void> _migrateToV15(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS local_ledger_entry_amendments (
+        id TEXT PRIMARY KEY,
+        business_id TEXT NOT NULL,
+        original_entry_id TEXT NOT NULL,
+        reversal_entry_id TEXT NOT NULL,
+        replacement_entry_id TEXT NOT NULL,
+        before_json TEXT NOT NULL,
+        after_json TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'synced'
+      )
+    ''');
+    for (final column in ['original_entry_id', 'replacement_entry_id']) {
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_local_amendments_$column '
+        'ON local_ledger_entry_amendments($column)',
+      );
+    }
   }
 
   /// v14: independent customer profile fields + itemized debt lines.
@@ -1275,6 +1314,7 @@ class AppDatabase {
     ''');
     await _migrateToV10(db);
     await _migrateToV14(db);
+    await _migrateToV15(db);
   }
 
   Future<void> saveLedgerEntryItems(
@@ -1880,28 +1920,32 @@ class AppDatabase {
         ).toDouble();
         final serverDebits = (row['total_debits'] as num?)?.toDouble() ?? 0.0;
         final serverCredits = (row['total_credits'] as num?)?.toDouble() ?? 0.0;
-        await txn.insert('local_customer_currency_balances', {
-          'id': 'bal-$custId-$currency',
-          'business_id': businessId,
-          'business_customer_id': custId,
-          'currency_code': currency,
-          'current_balance': serverBalance,
-          'current_balance_minor': Money.fromNum(serverBalance).minorUnits,
-          'total_debits': Money.fromMinorUnits(
-            Money.fromNum(serverDebits).minorUnits + delta.$2,
-          ).toDouble(),
-          'total_debits_minor':
+        await txn.insert(
+          'local_customer_currency_balances',
+          {
+            'id': 'bal-$custId-$currency',
+            'business_id': businessId,
+            'business_customer_id': custId,
+            'currency_code': currency,
+            'current_balance': serverBalance,
+            'current_balance_minor': Money.fromNum(serverBalance).minorUnits,
+            'total_debits': Money.fromMinorUnits(
               Money.fromNum(serverDebits).minorUnits + delta.$2,
-          'total_credits': Money.fromMinorUnits(
-            Money.fromNum(serverCredits).minorUnits + delta.$3,
-          ).toDouble(),
-          'total_credits_minor':
+            ).toDouble(),
+            'total_debits_minor':
+                Money.fromNum(serverDebits).minorUnits + delta.$2,
+            'total_credits': Money.fromMinorUnits(
               Money.fromNum(serverCredits).minorUnits + delta.$3,
-          'entry_count':
-              ((row['entry_count'] as num?)?.toInt() ?? 0) + delta.$4,
-          'last_entry_at': row['last_entry_at'],
-          'updated_at': DateTime.now().toIso8601String(),
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
+            ).toDouble(),
+            'total_credits_minor':
+                Money.fromNum(serverCredits).minorUnits + delta.$3,
+            'entry_count':
+                ((row['entry_count'] as num?)?.toInt() ?? 0) + delta.$4,
+            'last_entry_at': row['last_entry_at'],
+            'updated_at': DateTime.now().toIso8601String(),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
       }
     });
   }
@@ -1970,6 +2014,21 @@ class AppDatabase {
   }
 
   /// حفظ قيد تفاؤلي + تحديث الأرصدة + إدراج أمر في الطابور (معاملة واحدة).
+  /// The latest unsent change of the customer itself (its creation, an edit,
+  /// a restore). Entries recorded after it are sent once it succeeded.
+  Future<Map<String, Object?>?> _pendingCustomerCommand(
+    DatabaseExecutor txn,
+    String customerId,
+  ) async => (await txn.query(
+    'offline_mutations_queue',
+    columns: ['client_request_id', 'status'],
+    where:
+        "local_ref_id = ? AND command_type IN ('customer_directory', 'add_business_customer', 'pending_directory','mutate_customer_profile')",
+    whereArgs: [customerId],
+    orderBy: 'id DESC',
+    limit: 1,
+  )).firstOrNull;
+
   Future<void> saveLedgerEntryOptimistic({
     required Map<String, dynamic> entry,
     required String commandType,
@@ -2010,6 +2069,7 @@ class AppDatabase {
           throw StateError('القيد الأصلي غير موجود على هذا الجهاز');
         }
         final original = originals.single;
+        await _assertNoQueuedAmendment(txn, reversalOfEntryId);
         final originalAmount = Money.fromNum(
           (original['amount'] as num).toDouble(),
         );
@@ -2041,18 +2101,8 @@ class AppDatabase {
       if (effectiveDependency == null) {
         final customerId = entry['business_customer_id'] as String?;
         if (customerId != null) {
-          final parent = await txn.query(
-            'offline_mutations_queue',
-            columns: ['client_request_id'],
-            where:
-                "local_ref_id = ? AND command_type IN ('customer_directory', 'add_business_customer', 'pending_directory','mutate_customer_profile')",
-            whereArgs: [customerId],
-            orderBy: 'id DESC',
-            limit: 1,
-          );
-          if (parent.isNotEmpty) {
-            effectiveDependency = parent.first['client_request_id'] as String?;
-          }
+          final parent = await _pendingCustomerCommand(txn, customerId);
+          effectiveDependency = parent?['client_request_id'] as String?;
         }
       }
       // 1. حفظ القيد المالي فوراً في الكاش المحلي
@@ -2070,15 +2120,19 @@ class AppDatabase {
         );
         for (var i = 0; i < items.length; i++) {
           final item = items[i];
-          await txn.insert('local_ledger_entry_items', {
-            'entry_id': eid,
-            'line_no': (item['line_no'] as num?)?.toInt() ?? (i + 1),
-            'item_name': (item['item_name'] ?? '').toString(),
-            'unit': item['unit'],
-            'quantity': (item['quantity'] as num).toDouble(),
-            'unit_price': (item['unit_price'] as num).toDouble(),
-            'line_total': (item['line_total'] as num).toDouble(),
-          }, conflictAlgorithm: ConflictAlgorithm.replace);
+          await txn.insert(
+            'local_ledger_entry_items',
+            {
+              'entry_id': eid,
+              'line_no': (item['line_no'] as num?)?.toInt() ?? (i + 1),
+              'item_name': (item['item_name'] ?? '').toString(),
+              'unit': item['unit'],
+              'quantity': (item['quantity'] as num).toDouble(),
+              'unit_price': (item['unit_price'] as num).toDouble(),
+              'line_total': (item['line_total'] as num).toDouble(),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
         }
       }
 
@@ -2170,22 +2224,26 @@ class AppDatabase {
         }
       }
 
-      await txn.insert('local_customer_currency_balances', {
-        'id': 'bal-$custId-$currency',
-        'business_id': businessId,
-        'business_customer_id': custId,
-        'currency_code': currency,
-        'current_balance': Money.fromMinorUnits(currBalMinor).toDouble(),
-        'current_balance_minor': currBalMinor,
-        'total_debits': Money.fromMinorUnits(debitsMinor).toDouble(),
-        'total_debits_minor': debitsMinor,
-        'total_credits': Money.fromMinorUnits(creditsMinor).toDouble(),
-        'total_credits_minor': creditsMinor,
-        'entry_count': count + 1,
-        'last_entry_at':
-            entry['occurred_at'] ?? DateTime.now().toUtc().toIso8601String(),
-        'updated_at': DateTime.now().toIso8601String(),
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await txn.insert(
+        'local_customer_currency_balances',
+        {
+          'id': 'bal-$custId-$currency',
+          'business_id': businessId,
+          'business_customer_id': custId,
+          'currency_code': currency,
+          'current_balance': Money.fromMinorUnits(currBalMinor).toDouble(),
+          'current_balance_minor': currBalMinor,
+          'total_debits': Money.fromMinorUnits(debitsMinor).toDouble(),
+          'total_debits_minor': debitsMinor,
+          'total_credits': Money.fromMinorUnits(creditsMinor).toDouble(),
+          'total_credits_minor': creditsMinor,
+          'entry_count': count + 1,
+          'last_entry_at':
+              entry['occurred_at'] ?? DateTime.now().toUtc().toIso8601String(),
+          'updated_at': DateTime.now().toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
 
       // 3. تحديث الرصيد المسطح الافتراضي في جدول العميل (للتوافق القديم)
       final custRows = await txn.query(
@@ -2402,13 +2460,978 @@ class AppDatabase {
 
   // ==================== النزاعات المحلية (Server-wins) ====================
 
+  /// A decision still waiting to be sent stays on screen while the server
+  /// goes on reporting the dispute as open.
   Future<void> upsertLocalDispute(Map<String, dynamic> dispute) async {
     final db = await database;
-    await db.insert(
-      'local_disputes',
-      dispute,
-      conflictAlgorithm: ConflictAlgorithm.replace,
+    await db.transaction((txn) async {
+      if (_isOpenDispute(dispute['status'])) {
+        final waiting = await txn.rawQuery(
+          '''SELECT d.status,d.resolution_note FROM local_disputes d
+          JOIN offline_mutations_queue q ON q.local_ref_id=d.id
+            AND q.command_type=? AND (q.status != 'dead_letter'
+              OR q.last_error_code='dependency_failed')
+          WHERE d.id=?''',
+          [disputeDecisionCommand, dispute['id']],
+        );
+        if (waiting.isNotEmpty) dispute = {...dispute, ...waiting.first};
+      }
+      await txn.insert(
+        'local_disputes',
+        dispute,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+  }
+
+  // ==================== تصحيح القيود (تعديل القيد وقرار الاعتراض) ====================
+  //
+  // Amending an entry and accepting a dispute both post a reversal of the
+  // original and, unless it is only cancelled, a corrected entry. Both are
+  // recorded here at once, as unsent entries that count toward the balance,
+  // and one queued command sends them. The server posts its own entries; these
+  // rows only stand in for them until it does.
+
+  /// Request ids of the entries that stand in for a queued correction. The
+  /// server knows an amendment's two ids, but gives a dispute decision's
+  /// entries ids of its own.
+  static List<String> _standInRequests(Map<String, Object?> command) {
+    final request = command['client_request_id'] as String;
+    switch (command['command_type']) {
+      case amendEntryCommand:
+        final reversal = _commandPayload(command)['p_reversal_request_id'];
+        return [if (reversal is String) reversal, request];
+      case disputeDecisionCommand:
+        return ['$request:rev', '$request:fix'];
+      default:
+        return const [];
+    }
+  }
+
+  static Map<String, dynamic> _commandPayload(Map<String, Object?> command) {
+    try {
+      return Map<String, dynamic>.from(
+        jsonDecode(command['payload_json'] as String) as Map,
+      );
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// The entry a queued correction acts on, or null when it is not here.
+  Future<Map<String, Object?>?> _correctedEntry(
+    DatabaseExecutor txn,
+    Map<String, Object?> command,
+  ) async {
+    var entryId = command['local_ref_id'] as String?;
+    if (command['command_type'] == disputeDecisionCommand) {
+      final disputes = await txn.query(
+        'local_disputes',
+        columns: ['entry_id'],
+        where: 'id=?',
+        whereArgs: [entryId],
+        limit: 1,
+      );
+      entryId = disputes.firstOrNull?['entry_id'] as String?;
+    }
+    if (entryId == null) return null;
+    final entries = await txn.query(
+      'local_ledger_entries',
+      where: 'id=?',
+      whereArgs: [entryId],
+      limit: 1,
     );
+    return entries.firstOrNull;
+  }
+
+  Future<Map<String, Object?>?> _queuedCommand(
+    DatabaseExecutor txn,
+    String clientRequestId,
+  ) async => (await txn.query(
+    'offline_mutations_queue',
+    where: 'client_request_id=?',
+    whereArgs: [clientRequestId],
+    limit: 1,
+  )).firstOrNull;
+
+  /// Throws when an earlier amendment of [entryId] is still in the queue, sent
+  /// or refused: a second correction of the same entry would undo or repeat it.
+  Future<void> _assertNoQueuedAmendment(
+    DatabaseExecutor txn,
+    String entryId,
+  ) async {
+    final queued = await txn.query(
+      'offline_mutations_queue',
+      columns: ['status'],
+      where: 'command_type=? AND local_ref_id=?',
+      whereArgs: [amendEntryCommand, entryId],
+      limit: 1,
+    );
+    if (queued.isEmpty) return;
+    throw StateError(
+      queued.single['status'] == 'dead_letter'
+          ? 'لهذا القيد تعديل سابق رفضه الخادم. راجعه في «عمليات رفضها الخادم» أولًا.'
+          : 'لهذا القيد تعديل محفوظ لم يُرسل بعد.',
+    );
+  }
+
+  Future<int> _currencyBalanceMinor(
+    DatabaseExecutor txn, {
+    required String businessId,
+    required String customerId,
+    required String currency,
+  }) async {
+    final rows = await txn.query(
+      'local_customer_currency_balances',
+      where: 'business_customer_id=? AND currency_code=?',
+      whereArgs: [customerId, currency],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) {
+      return (rows.single['current_balance_minor'] as num?)?.toInt() ??
+          Money.fromNum(rows.single['current_balance'] as num? ?? 0).minorUnits;
+    }
+    // The corrections below adjust this row, so it has to exist.
+    await txn.insert('local_customer_currency_balances', {
+      'id': 'bal-$customerId-$currency',
+      'business_id': businessId,
+      'business_customer_id': customerId,
+      'currency_code': currency,
+      'updated_at': DateTime.now().toIso8601String(),
+    });
+    return 0;
+  }
+
+  Future<bool> _allowsCreditBalance(
+    DatabaseExecutor txn,
+    String businessId,
+  ) async {
+    final rows = await txn.query(
+      'local_sync_state',
+      columns: ['value'],
+      where: 'key=?',
+      whereArgs: [overpaymentPolicyKey(businessId)],
+      limit: 1,
+    );
+    return rows.firstOrNull?['value'] != '0';
+  }
+
+  /// The server's rules for posting the corrected entry, so a correction it
+  /// would refuse is refused here before anything is saved. [balanceMinor] is
+  /// the customer's balance once the original is reversed.
+  Future<void> _assertCorrectedEntryAllowed(
+    DatabaseExecutor txn, {
+    required Map<String, Object?> original,
+    required int amountMinor,
+    required int balanceMinor,
+    required bool allowsCredit,
+  }) async {
+    final customers = await txn.query(
+      'local_business_customers',
+      columns: ['credit_limit', 'is_archived'],
+      where: 'id=?',
+      whereArgs: [original['business_customer_id']],
+      limit: 1,
+    );
+    if (customers.firstOrNull?['is_archived'] == 1) {
+      throw StateError('العميل مؤرشف. استعده أولًا ثم صحّح القيد.');
+    }
+    switch (original['entry_type']) {
+      case 'debt' || 'opening_balance':
+        final limit = customers.firstOrNull?['credit_limit'] as num?;
+        if (limit != null &&
+            balanceMinor + amountMinor > Money.fromNum(limit).minorUnits) {
+          throw const FormatException(
+            'رصيد العميل بعد التصحيح يتجاوز حده الائتماني. ارفع الحد من بيانات العميل ثم أعد المحاولة.',
+          );
+        }
+      case 'payment':
+        if (!allowsCredit && amountMinor > balanceMinor) {
+          throw const FormatException(
+            'التصحيح يجعل رصيد العميل دائنًا، وإعدادات المتجر لا تسمح بذلك.',
+          );
+        }
+      case 'discount':
+        if (balanceMinor <= 0 || amountMinor > balanceMinor) {
+          throw const FormatException(
+            'لا يمكن أن يتجاوز الخصم الرصيد المستحق على العميل.',
+          );
+        }
+    }
+  }
+
+  /// Saves the entries that stand in for a correction of [original] and shows
+  /// the original as corrected. [occurredAt] is when the server will date them.
+  Future<void> _insertStandIns(
+    Transaction txn, {
+    required Map<String, Object?> original,
+    required String reversalRequest,
+    required String reversalId,
+    required String reversalText,
+    required String occurredAt,
+    String? correctedRequest,
+    String? correctedId,
+    int? correctedMinor,
+    String? correctedText,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final direction = original['direction'] as String? ?? 'debit';
+    final minor =
+        (original['amount_minor'] as num?)?.toInt() ??
+        Money.fromNum(original['amount'] as num).minorUnits;
+    final unsent = <String, Object?>{
+      'occurred_at': occurredAt,
+      'confirmation_status': 'not_available',
+      'dispute_status': 'none',
+      'is_reversed': 0,
+      'sync_status': 'pending_insert',
+      'created_at': now,
+    };
+    final rows = <Map<String, Object?>>[
+      {
+        'id': reversalId,
+        'business_id': original['business_id'],
+        'business_customer_id': original['business_customer_id'],
+        'customer_id': original['customer_id'],
+        'entry_type': 'reversal',
+        'direction': direction == 'debit' ? 'credit' : 'debit',
+        'amount': original['amount'],
+        'amount_minor': minor,
+        'currency_code': original['currency_code'],
+        'description': reversalText,
+        'client_request_id': reversalRequest,
+        ...unsent,
+      },
+      if (correctedMinor != null)
+        {
+          ...original,
+          'id': correctedId,
+          'amount': Money.fromMinorUnits(correctedMinor).toDouble(),
+          'amount_minor': correctedMinor,
+          'description': correctedText,
+          'client_request_id': correctedRequest,
+          // The photo belongs to the original entry, as on the server.
+          'attachment_path': null,
+          ...unsent,
+        },
+    ];
+    for (final row in rows) {
+      await txn.insert('local_ledger_entries', row);
+      await _applyEntryToLocalBalances(txn, row, add: true);
+    }
+    await txn.update(
+      'local_ledger_entries',
+      {'is_reversed': 1},
+      where: 'id=?',
+      whereArgs: [original['id']],
+    );
+  }
+
+  /// Queues a correction behind an unsent change of the same customer (a new
+  /// credit limit, a restore), which it may depend on.
+  Future<void> _queueCorrection(
+    Transaction txn, {
+    required String clientRequestId,
+    required String commandType,
+    required Map<String, dynamic> payload,
+    required String refId,
+    required String customerId,
+  }) async {
+    final parent = await _pendingCustomerCommand(txn, customerId);
+    await txn.insert('offline_mutations_queue', {
+      'client_request_id': clientRequestId,
+      'command_type': commandType,
+      'payload_json': jsonEncode(payload),
+      'local_ref_id': refId,
+      'status': 'pending',
+      'attempt_count': 0,
+      'depends_on_client_request_id': parent?['client_request_id'],
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    if (parent?['status'] == 'dead_letter') {
+      await _blockMutationDescendants(
+        txn,
+        parent!['client_request_id'] as String,
+      );
+    }
+  }
+
+  /// Amends a posted entry on this device: its reversal, the replacement with
+  /// [localItems], the balance, the amendment record and the command that
+  /// sends them are saved together or not at all.
+  Future<void> saveEntryAmendmentOptimistic({
+    required String entryId,
+    required double amount,
+    required String description,
+    required String reason,
+    required String requestId,
+    required String reversalRequestId,
+    required String expectedRequestId,
+    List<Map<String, dynamic>>? rpcItems,
+    List<Map<String, dynamic>>? localItems,
+  }) async {
+    final text = description.trim();
+    final why = reason.trim();
+    if (!amount.isFinite ||
+        Money.fromNum(amount).minorUnits <= 0 ||
+        text.length < 2 ||
+        text.length > 500 ||
+        why.length < 2 ||
+        // The server posts the reason inside the reversal's description.
+        why.length > maxAmendmentReason) {
+      throw const FormatException(
+        'تحقق من المبلغ (أكبر من صفر)، والبيان والسبب (حرفان على الأقل).',
+      );
+    }
+    final minor = Money.fromNum(amount).minorUnits;
+    final db = await database;
+    await db.transaction((txn) async {
+      final mapped = await txn.query(
+        'local_id_map',
+        columns: ['server_id'],
+        where: 'local_id=?',
+        whereArgs: [entryId],
+        limit: 1,
+      );
+      final targetId = mapped.firstOrNull?['server_id'] as String? ?? entryId;
+      final original = (await txn.query(
+        'local_ledger_entries',
+        where: 'id=?',
+        whereArgs: [targetId],
+        limit: 1,
+      )).firstOrNull;
+      if (original == null) {
+        throw StateError('القيد الأصلي غير موجود على هذا الجهاز. حدّث الحساب.');
+      }
+      await _assertNoQueuedAmendment(txn, targetId);
+      if (original['sync_status'] != 'synced') {
+        throw StateError('انتظر مزامنة القيد الأصلي قبل تعديله.');
+      }
+      if (original['is_reversed'] == 1) {
+        throw StateError(
+          'تغيّر القيد أو صُحّح سابقًا. حدّث الحساب ثم أعد المحاولة.',
+        );
+      }
+      if (original['dispute_status'] == 'open') {
+        throw StateError(
+          'على هذا القيد اعتراض مفتوح. احسم الاعتراض أولًا ثم عدّل القيد.',
+        );
+      }
+      final type = original['entry_type'] as String;
+      if (!const {
+        'debt',
+        'payment',
+        'discount',
+        'opening_balance',
+      }.contains(type)) {
+        throw StateError('لا يمكن تعديل هذا النوع من القيود.');
+      }
+      final businessId = original['business_id'] as String;
+      final customerId = original['business_customer_id'] as String;
+      final isDebit = original['direction'] != 'credit';
+      final originalMinor =
+          (original['amount_minor'] as num?)?.toInt() ??
+          Money.fromNum(original['amount'] as num).minorUnits;
+      final reversed =
+          await _currencyBalanceMinor(
+            txn,
+            businessId: businessId,
+            customerId: customerId,
+            currency: original['currency_code'] as String,
+          ) -
+          (isDebit ? originalMinor : -originalMinor);
+      final allowsCredit = await _allowsCreditBalance(txn, businessId);
+      await _assertCorrectedEntryAllowed(
+        txn,
+        original: original,
+        amountMinor: minor,
+        balanceMinor: reversed,
+        allowsCredit: allowsCredit,
+      );
+      if (!allowsCredit && reversed + (isDebit ? minor : -minor) < 0) {
+        throw const FormatException(
+          'التعديل سيجعل رصيد العميل دائنًا، وإعدادات المتجر لا تسمح بذلك.',
+        );
+      }
+
+      final replacementId = 'entry-$requestId';
+      await _insertStandIns(
+        txn,
+        original: original,
+        reversalRequest: reversalRequestId,
+        reversalId: 'entry-$reversalRequestId',
+        reversalText: 'تصحيح: $why',
+        occurredAt: original['occurred_at'] as String,
+        correctedRequest: requestId,
+        correctedId: replacementId,
+        correctedMinor: minor,
+        correctedText: text,
+      );
+      // Without a list the server keeps a debt's items only while its amount
+      // stays the same.
+      final items =
+          localItems ??
+          (rpcItems == null && type == 'debt' && minor == originalMinor
+              ? await txn.query(
+                  'local_ledger_entry_items',
+                  where: 'entry_id=?',
+                  whereArgs: [targetId],
+                  orderBy: 'line_no',
+                )
+              : const <Map<String, dynamic>>[]);
+      for (final (index, item) in items.indexed) {
+        await txn.insert('local_ledger_entry_items', {
+          ...item,
+          'entry_id': replacementId,
+          'line_no': item['line_no'] ?? index + 1,
+        });
+      }
+      await txn.insert('local_ledger_entry_amendments', {
+        'id': requestId,
+        'business_id': businessId,
+        'original_entry_id': targetId,
+        'reversal_entry_id': 'entry-$reversalRequestId',
+        'replacement_entry_id': replacementId,
+        'before_json': jsonEncode({
+          'amount': original['amount'],
+          'description': original['description'],
+        }),
+        'after_json': jsonEncode({'amount': amount, 'description': text}),
+        'reason': why,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+        'sync_status': 'pending',
+      });
+      await _queueCorrection(
+        txn,
+        clientRequestId: requestId,
+        commandType: amendEntryCommand,
+        payload: {
+          'p_entry_id': targetId,
+          'p_amount': amount,
+          'p_description': text,
+          'p_request_id': requestId,
+          'p_reversal_request_id': reversalRequestId,
+          'p_reason': why,
+          'p_expected_request_id': expectedRequestId,
+          'p_items': ?rpcItems,
+        },
+        refId: targetId,
+        customerId: customerId,
+      );
+    });
+  }
+
+  /// Decides a dispute on this device: the correction it leads to, the
+  /// balance, the dispute's state and the command are saved together.
+  Future<void> saveDisputeDecisionOptimistic({
+    required String disputeId,
+    required String resolution,
+    required String note,
+    required String clientRequestId,
+    double? correctedAmount,
+  }) async {
+    final why = note.trim();
+    final db = await database;
+    await db.transaction((txn) async {
+      final dispute = (await txn.query(
+        'local_disputes',
+        where: 'id=?',
+        whereArgs: [disputeId],
+        limit: 1,
+      )).firstOrNull;
+      final queued = await txn.query(
+        'offline_mutations_queue',
+        columns: ['id'],
+        where: 'command_type=? AND local_ref_id=?',
+        whereArgs: [disputeDecisionCommand, disputeId],
+        limit: 1,
+      );
+      if (queued.isNotEmpty) {
+        throw StateError(
+          'يوجد قرار محفوظ لهذا الاعتراض. راجع نتيجة إرساله أولًا.',
+        );
+      }
+      if (dispute == null || !_isOpenDispute(dispute['status'])) {
+        throw StateError('هذا الاعتراض غير متاح للمعالجة. حدّث بيانات الحساب.');
+      }
+      final original = (await txn.query(
+        'local_ledger_entries',
+        where: 'id=?',
+        whereArgs: [dispute['entry_id']],
+        limit: 1,
+      )).firstOrNull;
+      final minor = original == null
+          ? 0
+          : (original['amount_minor'] as num?)?.toInt() ??
+                Money.fromNum(original['amount'] as num).minorUnits;
+      final correctedMinor = correctedAmount != null && correctedAmount.isFinite
+          ? Money.fromNum(correctedAmount).minorUnits
+          : null;
+      final partial = resolution == 'partially_accepted';
+      if (partial &&
+          (correctedMinor == null ||
+              correctedMinor <= 0 ||
+              correctedMinor >= minor)) {
+        throw const FormatException(
+          'المبلغ المصحح يجب أن يكون أكبر من صفر وأقل من مبلغ العملية.',
+        );
+      }
+      if (!partial && correctedAmount != null) {
+        throw const FormatException(
+          'إدخال مبلغ جديد متاح عند اختيار تصحيح المبلغ فقط.',
+        );
+      }
+      if (resolution != 'rejected') {
+        if (original == null) {
+          throw StateError(
+            'القيد المعترض عليه غير موجود على هذا الجهاز. حدّث الحساب.',
+          );
+        }
+        if (original['is_reversed'] == 1) {
+          throw StateError('صُحّح هذا القيد سابقًا. حدّث بيانات الحساب.');
+        }
+        final businessId = original['business_id'] as String;
+        final isDebit = original['direction'] != 'credit';
+        final reversed =
+            await _currencyBalanceMinor(
+              txn,
+              businessId: businessId,
+              customerId: original['business_customer_id'] as String,
+              currency: original['currency_code'] as String,
+            ) -
+            (isDebit ? minor : -minor);
+        final allowsCredit = await _allowsCreditBalance(txn, businessId);
+        // Checked by the server before the corrected amount is posted.
+        if (isDebit && !allowsCredit && reversed < 0) {
+          throw const FormatException(
+            'إلغاء العملية يجعل رصيد العميل دائنًا، وإعدادات المتجر لا تسمح بذلك.',
+          );
+        }
+        if (partial) {
+          await _assertCorrectedEntryAllowed(
+            txn,
+            original: original,
+            amountMinor: correctedMinor!,
+            balanceMinor: reversed,
+            allowsCredit: allowsCredit,
+          );
+        }
+        final text = 'تصحيح بسبب اعتراض: $why';
+        await _insertStandIns(
+          txn,
+          original: original,
+          reversalRequest: '$clientRequestId:rev',
+          reversalId: 'entry-$clientRequestId-rev',
+          reversalText: text.length > 500 ? text.substring(0, 500) : text,
+          occurredAt: DateTime.now().toUtc().toIso8601String(),
+          correctedRequest: '$clientRequestId:fix',
+          correctedId: 'entry-$clientRequestId-fix',
+          correctedMinor: partial ? correctedMinor : null,
+          correctedText: 'قيمة مصححة بعد اعتراض',
+        );
+      }
+      await txn.update(
+        'local_ledger_entries',
+        {'dispute_status': 'resolved'},
+        where: 'id=?',
+        whereArgs: [dispute['entry_id']],
+      );
+      await txn.update(
+        'local_disputes',
+        {'status': resolution, 'resolution_note': why},
+        where: 'id=?',
+        whereArgs: [disputeId],
+      );
+      await _queueCorrection(
+        txn,
+        clientRequestId: clientRequestId,
+        commandType: disputeDecisionCommand,
+        payload: {
+          'p_dispute_id': disputeId,
+          'p_resolution': resolution,
+          'p_resolution_note': why,
+          'p_corrected_amount': correctedAmount,
+          'p_client_request_id': clientRequestId,
+        },
+        refId: disputeId,
+        customerId: original?['business_customer_id'] as String? ?? '',
+      );
+    });
+  }
+
+  static bool _isOpenDispute(Object? status) => const {
+    null,
+    'open',
+    'awaiting_merchant',
+    'awaiting_customer',
+    'escalated',
+  }.contains(status);
+
+  /// The server posted an amendment: its two entries take their server ids.
+  Future<void> completeEntryAmendment({
+    required String clientRequestId,
+    required String reversalRequestId,
+    required String replacementServerId,
+    required String reversalServerId,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await _reconcileEntryId(
+        txn,
+        'entry-$reversalRequestId',
+        reversalServerId,
+      );
+      await _reconcileEntryId(
+        txn,
+        'entry-$clientRequestId',
+        replacementServerId,
+      );
+      await txn.update(
+        'local_ledger_entry_amendments',
+        {
+          'reversal_entry_id': reversalServerId,
+          'replacement_entry_id': replacementServerId,
+          'sync_status': 'synced',
+        },
+        where: 'id=?',
+        whereArgs: [clientRequestId],
+      );
+      await txn.delete(
+        'offline_mutations_queue',
+        where: 'client_request_id=?',
+        whereArgs: [clientRequestId],
+      );
+    });
+  }
+
+  /// The server applied a dispute decision and named the last entry it
+  /// posted. After an amount correction the reversal's id is not known, so its
+  /// stand-in stays until the next download brings the reversal itself.
+  Future<void> completeDisputeDecision({
+    required String clientRequestId,
+    required String resolution,
+    String? serverEntryId,
+  }) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      if (serverEntryId != null) {
+        await _reconcileEntryId(
+          txn,
+          'entry-$clientRequestId-'
+          '${resolution == 'partially_accepted' ? 'fix' : 'rev'}',
+          serverEntryId,
+        );
+      }
+      await txn.update(
+        'local_ledger_entries',
+        {'sync_status': 'synced'},
+        where: 'client_request_id=?',
+        whereArgs: ['$clientRequestId:rev'],
+      );
+      await txn.delete(
+        'offline_mutations_queue',
+        where: 'client_request_id=?',
+        whereArgs: [clientRequestId],
+      );
+    });
+  }
+
+  /// Takes a correction's stand-ins out of the balance and off this device.
+  /// Entries the server already sent under the same ids are left alone.
+  Future<void> _removeStandIns(
+    Transaction txn,
+    Map<String, Object?> command,
+  ) async {
+    for (final request in _standInRequests(command)) {
+      final row = (await txn.query(
+        'local_ledger_entries',
+        where: "client_request_id=? AND sync_status != 'synced'",
+        whereArgs: [request],
+        limit: 1,
+      )).firstOrNull;
+      if (row == null) continue;
+      if (_countsTowardLocalBalance(row['sync_status'] as String?)) {
+        await _applyEntryToLocalBalances(txn, row, add: false);
+      }
+      await txn.delete(
+        'local_ledger_entry_items',
+        where: 'entry_id=?',
+        whereArgs: [row['id']],
+      );
+      await txn.delete(
+        'local_ledger_entries',
+        where: 'id=?',
+        whereArgs: [row['id']],
+      );
+    }
+  }
+
+  /// Withdraws a correction that was never sent, or that the server refused.
+  Future<void> _dropCorrection(
+    Transaction txn,
+    Map<String, Object?> command,
+  ) async {
+    await _removeStandIns(txn, command);
+    await txn.delete(
+      'local_ledger_entry_amendments',
+      where: "id=? AND sync_status != 'synced'",
+      whereArgs: [command['client_request_id']],
+    );
+  }
+
+  /// The server refused a correction: its entries stop counting, and the
+  /// original stands again unless something else corrected it meanwhile.
+  Future<void> _rejectCorrection(
+    Transaction txn,
+    Map<String, Object?> command,
+    String error,
+  ) async {
+    for (final request in _standInRequests(command)) {
+      final row = (await txn.query(
+        'local_ledger_entries',
+        where: "client_request_id=? AND sync_status != 'synced'",
+        whereArgs: [request],
+        limit: 1,
+      )).firstOrNull;
+      if (row == null) continue;
+      if (_countsTowardLocalBalance(row['sync_status'] as String?)) {
+        await _applyEntryToLocalBalances(txn, row, add: false);
+      }
+      await txn.update(
+        'local_ledger_entries',
+        {'sync_status': 'dead_letter'},
+        where: 'id=?',
+        whereArgs: [row['id']],
+      );
+    }
+    await txn.update(
+      'local_ledger_entry_amendments',
+      {'sync_status': 'dead_letter'},
+      where: "id=? AND sync_status != 'synced'",
+      whereArgs: [command['client_request_id']],
+    );
+    final original = await _correctedEntry(txn, command);
+    final isDecision = command['command_type'] == disputeDecisionCommand;
+    final decidedElsewhere = error.contains('already resolved');
+    final correctedElsewhere =
+        decidedElsewhere ||
+        error.contains('already corrected') ||
+        error.contains('already reversed');
+    final flags = {
+      if (!correctedElsewhere) 'is_reversed': 0,
+      if (isDecision && !decidedElsewhere) 'dispute_status': 'open',
+    };
+    if (original != null) {
+      if (flags.isNotEmpty) {
+        await txn.update(
+          'local_ledger_entries',
+          flags,
+          where: 'id=?',
+          whereArgs: [original['id']],
+        );
+      }
+      // What changed on the server may have been downloaded before the refusal
+      // and hidden behind this correction, so read the store afresh.
+      await txn.delete(
+        'local_sync_state',
+        where: 'key=?',
+        whereArgs: ['snapshot:${original['business_id']}'],
+      );
+    }
+    if (isDecision && !decidedElsewhere) {
+      await txn.update(
+        'local_disputes',
+        {'status': 'awaiting_merchant', 'resolution_note': null},
+        where: 'id=?',
+        whereArgs: [command['local_ref_id']],
+      );
+    }
+  }
+
+  /// Applies a refused correction again before it is sent once more.
+  Future<void> _reapplyCorrection(
+    Transaction txn,
+    Map<String, Object?> command,
+  ) async {
+    final original = await _correctedEntry(txn, command);
+    final isDecision = command['command_type'] == disputeDecisionCommand;
+    if (original?['is_reversed'] == 1) {
+      throw StateError(
+        'صُحّح القيد الأصلي بطريقة أخرى، فلا يمكن تكرار هذه العملية. احذفها من هنا.',
+      );
+    }
+    final payload = _commandPayload(command);
+    if (isDecision) {
+      final dispute = (await txn.query(
+        'local_disputes',
+        columns: ['status'],
+        where: 'id=?',
+        whereArgs: [command['local_ref_id']],
+        limit: 1,
+      )).firstOrNull;
+      if (dispute != null && !_isOpenDispute(dispute['status'])) {
+        throw StateError(
+          'حُسم هذا الاعتراض بقرار آخر. احذف هذا القرار من هنا.',
+        );
+      }
+      await txn.update(
+        'local_disputes',
+        {
+          'status': payload['p_resolution'],
+          'resolution_note': payload['p_resolution_note'],
+        },
+        where: 'id=?',
+        whereArgs: [command['local_ref_id']],
+      );
+    }
+    var standIns = 0;
+    for (final request in _standInRequests(command)) {
+      final row = (await txn.query(
+        'local_ledger_entries',
+        where: "client_request_id=? AND sync_status='dead_letter'",
+        whereArgs: [request],
+        limit: 1,
+      )).firstOrNull;
+      if (row == null) continue;
+      standIns++;
+      await _applyEntryToLocalBalances(txn, row, add: true);
+      await txn.update(
+        'local_ledger_entries',
+        {'sync_status': 'pending_insert'},
+        where: 'id=?',
+        whereArgs: [row['id']],
+      );
+    }
+    await txn.update(
+      'local_ledger_entry_amendments',
+      {'sync_status': 'pending'},
+      where: "id=? AND sync_status='dead_letter'",
+      whereArgs: [command['client_request_id']],
+    );
+    if (original != null && (standIns > 0 || isDecision)) {
+      await txn.update(
+        'local_ledger_entries',
+        {
+          if (standIns > 0) 'is_reversed': 1,
+          if (isDecision) 'dispute_status': 'resolved',
+        },
+        where: 'id=?',
+        whereArgs: [original['id']],
+      );
+    }
+  }
+
+  /// Brings queued corrections in line with the entries the server just sent,
+  /// before any balance is worked out. [reversed] holds what it says about
+  /// each of them.
+  ///
+  /// An original it shows as reversed was corrected there: usually by this
+  /// very command, whose answer was lost, so the server's entries are in this
+  /// download and the stand-ins must not be counted as well. One it still
+  /// shows as standing goes back to being shown as corrected here.
+  Future<void> _settleQueuedCorrections(
+    Transaction txn,
+    String businessId,
+    Map<String, bool> reversed,
+  ) async {
+    // A confirmed decision's reversal: this download has the real one.
+    await txn.delete(
+      'local_ledger_entries',
+      where:
+          "business_id=? AND sync_status='synced' AND id LIKE 'entry-%' "
+          "AND client_request_id LIKE '%:rev'",
+      whereArgs: [businessId],
+    );
+    final commands = await txn.query(
+      'offline_mutations_queue',
+      where:
+          'command_type IN (?,?,?) AND '
+          "(status != 'dead_letter' OR last_error_code='dependency_failed')",
+      whereArgs: [
+        amendEntryCommand,
+        disputeDecisionCommand,
+        'reverse_ledger_entry',
+      ],
+      orderBy: 'id',
+    );
+    for (final command in commands) {
+      final isReversal = command['command_type'] == 'reverse_ledger_entry';
+      final originalId = isReversal
+          ? _commandPayload(command)['p_entry_id'] as String?
+          : (await _correctedEntry(txn, command))?['id'] as String?;
+      final onServer = reversed[originalId];
+      if (originalId == null || onServer == null) continue;
+      if (onServer) {
+        await _removeStandIns(txn, command);
+        continue;
+      }
+      final isDecision = command['command_type'] == disputeDecisionCommand;
+      final standIns = isReversal
+          ? [command['client_request_id']]
+          : _standInRequests(command);
+      final waiting = Sqflite.firstIntValue(
+        await txn.rawQuery(
+          'SELECT COUNT(*) FROM local_ledger_entries WHERE client_request_id '
+          "IN (${List.filled(standIns.length, '?').join(',')}) "
+          "AND sync_status != 'synced'",
+          standIns,
+        ),
+      );
+      if (waiting == 0 && !isDecision) continue;
+      await txn.update(
+        'local_ledger_entries',
+        {
+          if (waiting != 0) 'is_reversed': 1,
+          if (isDecision) 'dispute_status': 'resolved',
+        },
+        where: 'id=?',
+        whereArgs: [originalId],
+      );
+    }
+  }
+
+  /// Amendments saved on this device that [entryId] was the original or the
+  /// replacement of, oldest first.
+  Future<List<Map<String, dynamic>>> getLocalEntryAmendments(
+    String entryId,
+  ) async {
+    final db = await database;
+    final ids = {entryId, ?await getServerId(entryId)}.toList();
+    final marks = List.filled(ids.length, '?').join(',');
+    return db.query(
+      'local_ledger_entry_amendments',
+      where:
+          'original_entry_id IN ($marks) OR replacement_entry_id IN ($marks)',
+      whereArgs: [...ids, ...ids],
+      orderBy: 'created_at',
+    );
+  }
+
+  /// Keeps amendments read from the server, so an entry's history also opens
+  /// without internet.
+  Future<void> saveEntryAmendments(List<Map<String, dynamic>> rows) async {
+    if (rows.isEmpty) return;
+    final db = await database;
+    final batch = db.batch();
+    for (final row in rows) {
+      batch.insert(
+        'local_ledger_entry_amendments',
+        {
+          'id': row['id'],
+          'business_id': row['business_id'],
+          'original_entry_id': row['original_entry_id'],
+          'reversal_entry_id': row['reversal_entry_id'],
+          'replacement_entry_id': row['replacement_entry_id'],
+          'before_json': jsonEncode(row['before_data'] ?? const {}),
+          'after_json': jsonEncode(row['after_data'] ?? const {}),
+          'reason': row['reason'] ?? '',
+          'created_at': row['created_at'],
+          'sync_status': 'synced',
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
   }
 
   // ==================== إدارة طابور المزامنة (Offline Queue) ====================
@@ -2595,7 +3618,6 @@ class AppDatabase {
       for (final request in requests) {
         final queued = await txn.query(
           'offline_mutations_queue',
-          columns: ['command_type', 'payload_json'],
           where: 'client_request_id = ?',
           whereArgs: [request],
           limit: 1,
@@ -2608,6 +3630,16 @@ class AppDatabase {
             final path = payload['localPath'] as String?;
             if (path != null) attachments.add(path);
           } catch (_) {}
+        }
+        if (queued.isNotEmpty &&
+            queued.single['command_type'] == amendEntryCommand) {
+          await _dropCorrection(txn, queued.single);
+          await txn.update(
+            'local_ledger_entries',
+            {'is_reversed': 0},
+            where: 'id = ?',
+            whereArgs: [queued.single['local_ref_id']],
+          );
         }
         await txn.rawDelete(
           'DELETE FROM local_ledger_entry_items WHERE entry_id IN ('
@@ -2865,6 +3897,10 @@ class AppDatabase {
         where: 'client_request_id = ?',
         whereArgs: [clientRequestId],
       );
+      final command = await _queuedCommand(txn, clientRequestId);
+      if (command != null && _standInRequests(command).isNotEmpty) {
+        await _rejectCorrection(txn, command, error);
+      }
       await _setDirectoryFailure(txn, clientRequestId, 'dead_letter');
       await _blockMutationDescendants(txn, clientRequestId);
     });
@@ -3027,7 +4063,8 @@ class AppDatabase {
     final db = await database;
     return db.rawQuery(
       '''SELECT q.*,
-      (SELECT local_display_name FROM local_business_customers WHERE id=q.local_ref_id) AS customer_name,
+      (SELECT local_display_name FROM local_business_customers
+        WHERE id=COALESCE(${_commandCustomerSql('q')},q.local_ref_id)) AS customer_name,
       (SELECT COUNT(*) FROM offline_mutations_queue c WHERE c.depends_on_client_request_id=q.client_request_id) AS dependent_count
       FROM offline_mutations_queue q WHERE q.status='dead_letter' ORDER BY q.id ASC''',
     );
@@ -3077,6 +4114,12 @@ class AppDatabase {
       }
       await _releaseMutationDescendants(txn, root);
       clientRequestId = root;
+      final command = await _queuedCommand(txn, root);
+      final isCorrection =
+          command != null &&
+          command['status'] == 'dead_letter' &&
+          _standInRequests(command).isNotEmpty;
+      if (isCorrection) await _reapplyCorrection(txn, command);
       await txn.update(
         'offline_mutations_queue',
         {
@@ -3089,6 +4132,7 @@ class AppDatabase {
         where: 'client_request_id = ?',
         whereArgs: [clientRequestId],
       );
+      if (isCorrection) return;
       final retried = await txn.query(
         'local_ledger_entries',
         where: "client_request_id = ? AND sync_status = 'dead_letter'",
@@ -3136,6 +4180,7 @@ class AppDatabase {
         return;
       }
       if (!isFinancialSyncCommand(command) &&
+          command != disputeDecisionCommand &&
           command != customerProfileCommand) {
         throw StateError('نوع العملية غير معروف ولا يمكن حذفه بأمان.');
       }
@@ -3150,6 +4195,10 @@ class AppDatabase {
       if (command == customerProfileCommand) {
         await _discardCustomerProfileChange(txn, mutation);
         return;
+      }
+      if (_standInRequests(mutation).isNotEmpty) {
+        // The original already stands again since the refusal.
+        await _dropCorrection(txn, mutation);
       }
       final requests = [
         ...await _mutationDescendants(txn, clientRequestId),
@@ -3476,6 +4525,23 @@ class AppDatabase {
     return rows.isNotEmpty ? rows.first['server_id'] as String? : null;
   }
 
+  /// Whether the entry the server knows as [serverId] was entered on this
+  /// device, which then has everything recorded with it. A replacement made by
+  /// an amendment does not count: the server may have carried over items this
+  /// device never had.
+  Future<bool> wasEntryRecordedHere(String serverId) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      '''SELECT 1 FROM local_id_map m
+      WHERE m.server_id=? AND m.entity_type='ledger_entry'
+        AND NOT EXISTS(SELECT 1 FROM local_ledger_entry_amendments a
+          WHERE a.replacement_entry_id=m.server_id)
+      LIMIT 1''',
+      [serverId],
+    );
+    return rows.isNotEmpty;
+  }
+
   Future<Map<String, dynamic>> resolveMutationReferences(
     Map<String, dynamic> payload,
   ) async {
@@ -3550,6 +4616,13 @@ class AppDatabase {
           .map((r) => Map<String, dynamic>.from(r['payload'] as Map))
           .toList();
       await applyRemoteLedgerStates(businessId, states, executor: txn);
+      await _settleQueuedCorrections(txn, businessId, {
+        for (final row in entries)
+          row['id'] as String:
+              row['is_reversed'] == true || row['is_reversed'] == 1,
+        for (final row in states)
+          row['entry_id'] as String: row['is_reversed'] == true,
+      });
       for (final item in items.where((r) => r['kind'] == 'customer')) {
         final c = Map<String, dynamic>.from(item['payload'] as Map);
         if (c['business_id'] != businessId) {
@@ -3791,65 +4864,71 @@ class AppDatabase {
     required String serverId,
   }) async {
     final db = await database;
-    await db.transaction((txn) async {
-      await txn.insert('local_id_map', {
-        'local_id': localId,
-        'server_id': serverId,
-        'entity_type': 'ledger_entry',
-        'created_at': DateTime.now().toIso8601String(),
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.transaction((txn) => _reconcileEntryId(txn, localId, serverId));
+  }
 
-      final serverRowExists = await txn.query(
+  Future<void> _reconcileEntryId(
+    Transaction txn,
+    String localId,
+    String serverId,
+  ) async {
+    await txn.insert('local_id_map', {
+      'local_id': localId,
+      'server_id': serverId,
+      'entity_type': 'ledger_entry',
+      'created_at': DateTime.now().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+    final serverRowExists = await txn.query(
+      'local_ledger_entries',
+      where: 'id = ?',
+      whereArgs: [serverId],
+      limit: 1,
+    );
+
+    if (serverRowExists.isNotEmpty) {
+      await txn.delete(
         'local_ledger_entries',
         where: 'id = ?',
-        whereArgs: [serverId],
-        limit: 1,
+        whereArgs: [localId],
       );
-
-      if (serverRowExists.isNotEmpty) {
-        await txn.delete(
-          'local_ledger_entries',
-          where: 'id = ?',
-          whereArgs: [localId],
-        );
-      } else {
-        await txn.update(
-          'local_ledger_entries',
-          {'id': serverId, 'sync_status': 'synced'},
-          where: 'id = ?',
-          whereArgs: [localId],
-        );
-      }
-
+    } else {
       await txn.update(
-        'local_disputes',
+        'local_ledger_entries',
+        {'id': serverId, 'sync_status': 'synced'},
+        where: 'id = ?',
+        whereArgs: [localId],
+      );
+    }
+
+    await txn.update(
+      'local_disputes',
+      {'entry_id': serverId},
+      where: 'entry_id = ?',
+      whereArgs: [localId],
+    );
+    final existingServerItems = await txn.query(
+      'local_ledger_entry_items',
+      columns: ['entry_id'],
+      where: 'entry_id = ?',
+      whereArgs: [serverId],
+      limit: 1,
+    );
+    if (existingServerItems.isNotEmpty) {
+      await txn.delete(
+        'local_ledger_entry_items',
+        where: 'entry_id = ?',
+        whereArgs: [localId],
+      );
+    } else {
+      await txn.update(
+        'local_ledger_entry_items',
         {'entry_id': serverId},
         where: 'entry_id = ?',
         whereArgs: [localId],
       );
-      final existingServerItems = await txn.query(
-        'local_ledger_entry_items',
-        columns: ['entry_id'],
-        where: 'entry_id = ?',
-        whereArgs: [serverId],
-        limit: 1,
-      );
-      if (existingServerItems.isNotEmpty) {
-        await txn.delete(
-          'local_ledger_entry_items',
-          where: 'entry_id = ?',
-          whereArgs: [localId],
-        );
-      } else {
-        await txn.update(
-          'local_ledger_entry_items',
-          {'entry_id': serverId},
-          where: 'entry_id = ?',
-          whereArgs: [localId],
-        );
-      }
-      await _rewritePayloadsForReconciledId(txn, localId, serverId);
-    });
+    }
+    await _rewritePayloadsForReconciledId(txn, localId, serverId);
   }
 
   /// إعادة كتابة المعرّفات المحلية في حمولات الأوامر المعلقة بعد التسوية
@@ -4075,6 +5154,7 @@ class AppDatabase {
     await db.transaction((txn) async {
       await txn.delete('local_customer_currency_balances');
       await txn.delete('local_disputes');
+      await txn.delete('local_ledger_entry_amendments');
       await txn.delete('local_ledger_entries');
       await txn.delete('local_business_customers');
       await txn.delete('local_businesses');

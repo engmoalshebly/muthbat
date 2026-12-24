@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -10,10 +12,15 @@ import 'package:muthbat/core/config/supabase_config.dart';
 import 'package:muthbat/core/database/app_database.dart';
 import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/core/services/cloud_error_text.dart';
+import 'package:muthbat/core/security/cloud_session.dart';
 import 'package:muthbat/core/sync/sync_engine.dart';
+import 'package:muthbat/core/sync/sync_policy.dart';
+import 'package:muthbat/features/merchant/data/correction_refusals.dart';
 import 'package:muthbat/features/merchant/data/models/ledger_entry_item_model.dart';
 import 'package:muthbat/features/merchant/data/models/ledger_entry_model.dart';
 import 'package:muthbat/core/finance/amount_input_formatter.dart';
+import 'package:muthbat/shared/widgets/form_sheet_components.dart';
+import 'package:muthbat/shared/widgets/offline_note.dart';
 
 class LedgerAmendment {
   const LedgerAmendment({
@@ -24,7 +31,25 @@ class LedgerAmendment {
     required this.after,
     required this.originalEntryId,
     required this.replacementEntryId,
+    this.syncStatus = 'synced',
   });
+
+  /// A row of this device's copy, including amendments not sent yet.
+  factory LedgerAmendment.fromLocalMap(Map<String, dynamic> map) =>
+      LedgerAmendment(
+        id: map['id'] as String,
+        reason: map['reason'] as String,
+        createdAt: DateTime.parse(map['created_at'] as String).toLocal(),
+        before: Map<String, dynamic>.from(
+          jsonDecode(map['before_json'] as String) as Map,
+        ),
+        after: Map<String, dynamic>.from(
+          jsonDecode(map['after_json'] as String) as Map,
+        ),
+        originalEntryId: map['original_entry_id'] as String,
+        replacementEntryId: map['replacement_entry_id'] as String,
+        syncStatus: map['sync_status'] as String,
+      );
 
   factory LedgerAmendment.fromMap(Map<String, dynamic> map) => LedgerAmendment(
     id: map['id'] as String,
@@ -36,7 +61,7 @@ class LedgerAmendment {
     replacementEntryId: map['replacement_entry_id'] as String,
   );
 
-  final String id, reason, originalEntryId, replacementEntryId;
+  final String id, reason, originalEntryId, replacementEntryId, syncStatus;
   final DateTime createdAt;
   final Map<String, dynamic> before, after;
 }
@@ -69,18 +94,57 @@ class LedgerEntryEvent {
   };
 }
 
-/// Server-side amendment of a posted entry (reversal + replacement + audit).
+/// What became of an amendment by the time its form closes.
+enum AmendmentOutcome {
+  /// The server posted it.
+  posted,
+
+  /// It is saved here and will be sent when the server can be reached.
+  saved,
+}
+
+/// The server refused an amendment that was just saved here.
+class AmendmentRefused implements Exception {
+  const AmendmentRefused(this.message, this.code);
+  final String message;
+  final String? code;
+
+  @override
+  String toString() => message;
+}
+
+/// Amends a posted entry (reversal + replacement + audit record). It is saved
+/// on this device first and sent by the sync engine.
 class LedgerAmendmentRepository {
-  LedgerAmendmentRepository({SupabaseClient? client})
-    : _client = client ?? Supabase.instance.client;
-  final SupabaseClient _client;
+  LedgerAmendmentRepository({
+    SupabaseClient? client,
+    Future<void> Function()? sync,
+    bool Function()? syncing,
+  }) : _injected = client,
+       _sync = sync ?? SyncEngine.instance.triggerSync,
+       _syncing = syncing ?? (() => SyncEngine.instance.isBusy);
+  final SupabaseClient? _injected;
+  final Future<void> Function() _sync;
+  final bool Function() _syncing;
   static const _timeout = Duration(seconds: 20);
+
+  /// How long the form waits for the server's answer before it closes with
+  /// the amendment still to be sent.
+  static const _answerWait = Duration(seconds: 8);
+
+  /// The signed-in client; throws when the server cannot be asked now.
+  Future<SupabaseClient> _open() async {
+    await openCloudSession(injected: _injected != null);
+    return _injected ?? Supabase.instance.client;
+  }
 
   Future<String> resolveServerId(String entryId) async {
     if (AppDatabase.instance.accountId == null) return entryId;
     return await AppDatabase.instance.getServerId(entryId) ?? entryId;
   }
 
+  /// The entry's items, or an error when this device does not have them and
+  /// the server cannot be asked: not the same as an entry without items.
   Future<List<LedgerEntryItemModel>> fetchItems(String entryId) async {
     if (AppDatabase.instance.accountId != null) {
       final local = await AppDatabase.instance.getLedgerEntryItems(entryId);
@@ -88,11 +152,14 @@ class LedgerAmendmentRepository {
         return local.map(LedgerEntryItemModel.fromMap).toList();
       }
     }
-    if (!SupabaseConfig.cloudReady || _client.auth.currentUser == null) {
+    final serverId = await resolveServerId(entryId);
+    if (AppDatabase.instance.accountId != null &&
+        await AppDatabase.instance.wasEntryRecordedHere(serverId)) {
+      // Its items would be on this device if it had any.
       return const [];
     }
-    final serverId = await resolveServerId(entryId);
-    final rows = await _client
+    final client = await _open();
+    final rows = await client
         .from('ledger_entry_items')
         .select(
           'entry_id, line_no, item_name, unit, quantity, unit_price, line_total',
@@ -110,7 +177,10 @@ class LedgerAmendmentRepository {
     return parsed;
   }
 
-  Future<Map<String, dynamic>> amend({
+  /// Saves the amendment here, sends it, and waits a moment for the answer.
+  /// Throws [AmendmentRefused] when the server refuses it meanwhile; it is then
+  /// in the list of refused operations until [discard] removes it.
+  Future<AmendmentOutcome> amend({
     required String entryId,
     required double amount,
     required String description,
@@ -119,36 +189,69 @@ class LedgerAmendmentRepository {
     required String reversalRequestId,
     required String expectedRequestId,
     List<Map<String, dynamic>>? items,
+    List<Map<String, dynamic>>? localItems,
   }) async {
-    final params = <String, dynamic>{
-      'p_entry_id': entryId,
-      'p_amount': amount,
-      'p_description': description.trim(),
-      'p_request_id': requestId,
-      'p_reversal_request_id': reversalRequestId,
-      'p_reason': reason.trim(),
-      'p_expected_request_id': expectedRequestId,
-      if (items != null) 'p_items': items,
-    };
-    final result = await _client
-        .rpc('amend_ledger_entry', params: params)
-        .timeout(_timeout);
-    return Map<String, dynamic>.from(result as Map);
+    final store = AppDatabase.instance;
+    await store.saveEntryAmendmentOptimistic(
+      entryId: entryId,
+      amount: amount,
+      description: description,
+      reason: reason,
+      requestId: requestId,
+      reversalRequestId: reversalRequestId,
+      expectedRequestId: expectedRequestId,
+      rpcItems: items,
+      localItems: localItems,
+    );
+    var ended = false;
+    _sync().whenComplete(() => ended = true).ignore();
+    final waited = Stopwatch()..start();
+    while (true) {
+      final idle = ended && !_syncing();
+      final command = await store.getMutationByClientRequestId(requestId);
+      if (command == null) return AmendmentOutcome.posted;
+      final status = command['status'];
+      final code = command['last_error_code'] as String?;
+      if (status == 'dead_letter' && code != 'dependency_failed') {
+        throw AmendmentRefused(command['last_error'] as String? ?? '', code);
+      }
+      if (idle || status == 'failed' || waited.elapsed > _answerWait) {
+        return AmendmentOutcome.saved;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
   }
 
-  /// Amendments where [entryId] is either the original or the replacement.
+  /// Removes a refused amendment; the original entry already stands again.
+  Future<void> discard(String requestId) =>
+      AppDatabase.instance.discardDeadLetterMutation(requestId);
+
+  /// Amendments kept on this device where [entryId] is either the original or
+  /// the replacement, oldest first.
+  Future<List<LedgerAmendment>> localAmendmentsFor(String entryId) async {
+    if (AppDatabase.instance.accountId == null) return const [];
+    final rows = await AppDatabase.instance.getLocalEntryAmendments(entryId);
+    return rows.map(LedgerAmendment.fromLocalMap).toList();
+  }
+
+  /// The server's amendments of [entryId], which are also kept here.
   Future<List<LedgerAmendment>> amendmentsFor(String entryId) async {
-    final rows = await _client
+    final client = await _open();
+    final rows = await client
         .from('ledger_entry_amendments')
         .select()
         .or('original_entry_id.eq.$entryId,replacement_entry_id.eq.$entryId')
         .order('created_at')
         .timeout(_timeout);
+    if (AppDatabase.instance.accountId != null) {
+      await AppDatabase.instance.saveEntryAmendments(rows);
+    }
     return rows.map(LedgerAmendment.fromMap).toList();
   }
 
   Future<List<LedgerEntryEvent>> events(String entryId) async {
-    final rows = await _client
+    final client = await _open();
+    final rows = await client
         .from('ledger_entry_events')
         .select('event_type, created_at')
         .eq('entry_id', entryId)
@@ -163,30 +266,32 @@ class LedgerAmendmentRepository {
     ];
   }
 
-  static String errorText(Object e) => cloudErrorText(
-    e,
-    known: const {
-      'Only the author can amend':
-          'لا يمكن تعديل هذا القيد إلا من الشخص الذي سجّله.',
-      'refresh before editing':
-          'تغيّر القيد أو صُحّح سابقًا. حدّث الحساب ثم أعد المحاولة.',
-      'Resolve the active dispute first':
-          'على هذا القيد اعتراض مفتوح. احسم الاعتراض أولًا ثم عدّل القيد.',
-      'below zero':
-          'التعديل سيجعل رصيد العميل دائنًا، وإعدادات المحل لا تسمح بذلك.',
-      'Invalid amendment data':
-          'تحقق من المبلغ (أكبر من صفر)، والبيان والسبب (من 2 إلى 500 حرف).',
-      'Entry not found':
-          'القيد غير موجود على الخادم بعد. انتظر المزامنة ثم أعد المحاولة.',
-      'Amendment request changed':
-          'تعارض في طلب التعديل. أغلق النافذة وأعد المحاولة.',
-      'Amendment identifier already used':
-          'تعارض في طلب التعديل. أغلق النافذة وأعد المحاولة.',
-      'credit limit': 'المبلغ الجديد يتجاوز الحد الائتماني للعميل.',
-      'Items': 'تحقق من صحة قائمة الأصناف ومجموعها.',
-    },
-    fallback: 'تعذر تعديل القيد. أعد المحاولة.',
-  );
+  static String errorText(Object e) {
+    // This device's own checks already explain themselves.
+    if (e is FormatException) return e.message;
+    if (e is StateError && RegExp(r'[\u0600-\u06FF]').hasMatch(e.message)) {
+      return e.message;
+    }
+    return cloudErrorText(
+      e is AmendmentRefused
+          ? PostgrestException(message: e.message, code: e.code)
+          : e,
+      known: const {
+        ...correctionRefusals,
+        'Accounting period is closed': closedPeriodAmendment,
+        'Invalid amendment data':
+            'تحقق من المبلغ (أكبر من صفر)، والبيان والسبب (حرفان على الأقل).',
+        'Entry not found':
+            'القيد غير موجود على الخادم بعد. انتظر المزامنة ثم أعد المحاولة.',
+        'Amendment request changed':
+            'تعارض في طلب التعديل. أغلق النافذة وأعد المحاولة.',
+        'Amendment identifier already used':
+            'تعارض في طلب التعديل. أغلق النافذة وأعد المحاولة.',
+        'Items': 'تحقق من صحة قائمة الأصناف ومجموعها.',
+      },
+      fallback: 'تعذر تعديل القيد. أعد المحاولة.',
+    );
+  }
 }
 
 class _EditableAmendmentItem {
@@ -230,8 +335,10 @@ class AmendEntrySheet extends StatefulWidget {
       }.contains(entry.entryType) &&
       entry.disputeStatus != 'open';
 
-  static Future<bool?> open(BuildContext context, LedgerEntryModel entry) =>
-      showModalBottomSheet<bool>(
+  static Future<AmendmentOutcome?> open(
+    BuildContext context,
+    LedgerEntryModel entry,
+  ) => showModalBottomSheet<AmendmentOutcome>(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
@@ -252,13 +359,15 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
   );
   final _reason = TextEditingController();
   final _formKey = GlobalKey<FormState>();
-  // Kept for the lifetime of the sheet so a retried submit is idempotent.
   static const _uuid = Uuid();
-  final _requestId = _uuid.v4();
-  final _reversalId = _uuid.v4();
+  String _requestId = _uuid.v4();
+  String _reversalId = _uuid.v4();
   final List<_EditableAmendmentItem> _items = [];
   bool _loadingItems = false;
   bool _hadOriginalItems = false;
+
+  /// Whether the entry has items could not be checked without the server.
+  bool _itemsUnknown = false;
   bool _saving = false;
   String? _error;
 
@@ -302,6 +411,7 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
       }
     } catch (_) {
       // Non-blocking: user can still amend amount and description.
+      if (mounted) setState(() => _itemsUnknown = true);
     } finally {
       if (mounted) setState(() => _loadingItems = false);
     }
@@ -411,7 +521,7 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
               ?.map((e) => e.toRpcJson(decimalScale: _decimalScale))
               .toList() ??
           (_hadOriginalItems ? const <Map<String, dynamic>>[] : null);
-      final result = await _repository.amend(
+      final outcome = await _repository.amend(
         entryId: serverId,
         amount: amount,
         description: _description.text,
@@ -420,27 +530,36 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
         reversalRequestId: _reversalId,
         expectedRequestId: widget.entry.clientRequestId,
         items: rpcItems,
+        localItems: validatedItems
+            ?.map((e) => e.toLocalMap('entry-$_requestId'))
+            .toList(),
       );
-      final replacementId = result['replacement_id']?.toString();
-      if (replacementId != null &&
-          validatedItems != null &&
-          AppDatabase.instance.accountId != null) {
-        await AppDatabase.instance.saveLedgerEntryItems(
-          replacementId,
-          validatedItems.map((e) => e.toLocalMap(replacementId)).toList(),
-        );
+      if (mounted) Navigator.pop(context, outcome);
+    } on AmendmentRefused catch (e) {
+      // Closed meanwhile: it stays in the list of refused operations.
+      if (!mounted) return;
+      final refused = _requestId;
+      // The reason is shown here, so the merchant can correct it and send
+      // again as a new amendment.
+      _requestId = _uuid.v4();
+      _reversalId = _uuid.v4();
+      try {
+        await _repository.discard(refused);
+      } catch (_) {
+        // Still listed among the refused operations.
       }
-      // Pull the reversal and replacement rows into the local book.
-      await SyncEngine.instance.triggerSync();
-      if (mounted) Navigator.pop(context, true);
+      _showError(LedgerAmendmentRepository.errorText(e));
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _error = LedgerAmendmentRepository.errorText(e);
-        });
-      }
+      _showError(LedgerAmendmentRepository.errorText(e));
     }
+  }
+
+  void _showError(String text) {
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _error = text;
+    });
   }
 
   @override
@@ -484,6 +603,13 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
                   child: LinearProgressIndicator(minHeight: 2),
+                ),
+              if (_itemsUnknown)
+                const FormNote(
+                  icon: Icons.info_outline_rounded,
+                  text:
+                      'أصناف هذا القيد لم تُنزَّل على جهازك. إن كانت له أصناف '
+                      'وغيّرت المبلغ فلن تظهر في القيد البديل.',
                 ),
               if (hasItems) ...[
                 const SizedBox(height: 12),
@@ -654,7 +780,7 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
               TextFormField(
                 controller: _reason,
                 enabled: !_saving,
-                maxLength: 500,
+                maxLength: maxAmendmentReason,
                 minLines: 2,
                 maxLines: 4,
                 decoration: const InputDecoration(
@@ -710,15 +836,20 @@ class EntryHistorySection extends StatefulWidget {
 
 class _EntryHistorySectionState extends State<EntryHistorySection> {
   late final _repository = widget.repository ?? LedgerAmendmentRepository();
-  List<LedgerAmendment>? _amendments;
-  List<LedgerEntryEvent>? _events;
+  List<LedgerAmendment> _amendments = const [];
+  List<LedgerEntryEvent> _events = const [];
   String? _resolvedId;
-  bool _failed = false;
+  late bool _loading = _asksServer;
+
+  /// Why the server's part of the history is not shown.
+  String? _note;
+
+  bool get _asksServer => widget.isSynced && SupabaseConfig.cloudReady;
 
   @override
   void initState() {
     super.initState();
-    if (widget.isSynced && SupabaseConfig.cloudReady) _load();
+    _load();
   }
 
   @override
@@ -726,54 +857,67 @@ class _EntryHistorySectionState extends State<EntryHistorySection> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.entryId != widget.entryId ||
         oldWidget.isSynced != widget.isSynced) {
-      if (widget.isSynced && SupabaseConfig.cloudReady) _load();
+      _amendments = const [];
+      _events = const [];
+      _load();
     }
   }
 
+  /// Shows what this device knows at once, then adds what the server has.
   Future<void> _load() async {
+    final entryId = widget.entryId;
+    bool current() => mounted && widget.entryId == entryId;
+    String id = entryId;
+    var local = const <LedgerAmendment>[];
     try {
-      final id = await _repository.resolveServerId(widget.entryId);
+      id = await _repository.resolveServerId(entryId);
+      local = await _repository.localAmendmentsFor(id);
+    } catch (e) {
+      debugPrint('[EntryHistory] local copy unavailable: $e');
+    }
+    if (!current()) return;
+    setState(() {
+      _resolvedId = id;
+      _amendments = local;
+      _note = null;
+      _loading = _asksServer;
+    });
+    if (!_asksServer) return;
+    try {
       final results = await Future.wait([
         _repository.amendmentsFor(id),
         _repository.events(id),
       ]);
-      if (!mounted) return;
+      final remote = results[0] as List<LedgerAmendment>;
+      final known = {for (final a in remote) a.id};
+      if (!current()) return;
       setState(() {
-        _resolvedId = id;
-        _amendments = results[0] as List<LedgerAmendment>;
+        _amendments = [
+          ...remote,
+          for (final a in local)
+            if (!known.contains(a.id)) a,
+        ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
         _events = results[1] as List<LedgerEntryEvent>;
-        _failed = false;
+        _loading = false;
       });
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
+    } catch (e) {
+      final signIn = await needsSignIn(e);
+      if (!current()) return;
+      setState(() {
+        _loading = false;
+        _note = signIn
+            ? OfflineNote.signIn
+            : isWaitingForConnection(e)
+            ? 'يكتمل سجل القيد عند الاتصال بالإنترنت.'
+            : 'تعذر تحميل سجل القيد. أعد فتح التفاصيل للمحاولة مرة أخرى.';
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.isSynced || !SupabaseConfig.cloudReady) {
+    if (_amendments.isEmpty && _events.isEmpty && !_loading && _note == null) {
       return const SizedBox.shrink();
-    }
-    if (_failed) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Text(
-          'سجل القيد متاح عند الاتصال بالإنترنت.',
-          style: AppTypography.caption(color: AppColors.textMuted),
-        ),
-      );
-    }
-    if (_amendments == null) {
-      return const Padding(
-        padding: EdgeInsets.all(12),
-        child: Center(
-          child: SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-      );
     }
     final date = DateFormat('yyyy/MM/dd - hh:mm a', 'ar');
     final number = NumberFormat('#,##0.##');
@@ -781,7 +925,7 @@ class _EntryHistorySectionState extends State<EntryHistorySection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_amendments!.isNotEmpty) ...[
+        if (_amendments.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(
             'سجل التعديلات',
@@ -790,7 +934,7 @@ class _EntryHistorySectionState extends State<EntryHistorySection> {
             ).copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
-          for (final a in _amendments!)
+          for (final a in _amendments)
             Container(
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.all(12),
@@ -826,11 +970,24 @@ class _EntryHistorySectionState extends State<EntryHistorySection> {
                     'السبب: ${a.reason}',
                     style: AppTypography.bodySmall(color: AppColors.textPrimary),
                   ),
+                  if (a.syncStatus != 'synced') ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      a.syncStatus == 'dead_letter'
+                          ? 'رفضه الخادم. راجعه في «عمليات رفضها الخادم».'
+                          : 'محفوظ على جهازك، ويُرسل عند توفر الإنترنت.',
+                      style: AppTypography.caption(
+                        color: a.syncStatus == 'dead_letter'
+                            ? AppColors.error
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
         ],
-        if (_events?.isNotEmpty == true) ...[
+        if (_events.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(
             'الخط الزمني للقيد',
@@ -839,7 +996,7 @@ class _EntryHistorySectionState extends State<EntryHistorySection> {
             ).copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
-          for (final e in _events!)
+          for (final e in _events)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
@@ -862,6 +1019,25 @@ class _EntryHistorySectionState extends State<EntryHistorySection> {
               ),
             ),
         ],
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          ),
+        if (_note != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              _note!,
+              style: AppTypography.caption(color: AppColors.textMuted),
+            ),
+          ),
       ],
     );
   }

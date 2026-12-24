@@ -1328,6 +1328,9 @@ class MerchantRepository {
     return true;
   }
 
+  /// Saves the decision and its effect on the balance at once; the sync engine
+  /// sends it.
+  ///
   /// حل نزاع — RPC `resolve_dispute` مع `p_resolution_note`
   /// (تصحيح الاسم + p_note → p_resolution_note، خطة 06 خطوة 3.2).
   Future<bool> resolveDispute({
@@ -1341,70 +1344,13 @@ class MerchantRepository {
         note.trim().length > 4000) {
       throw const FormatException('حدد القرار واكتب سببًا واضحًا.');
     }
-    final db = await AppDatabase.instance.database;
-    await db.transaction((tx) async {
-      final disputes = await tx.query(
-        'local_disputes',
-        where: 'id=?',
-        whereArgs: [disputeId],
-        limit: 1,
-      );
-      if (disputes.isEmpty || !DisputeModel.fromMap(disputes.single).isOpen) {
-        throw StateError('هذا الاعتراض غير متاح للمعالجة. حدّث بيانات الحساب.');
-      }
-      final entries = await tx.query(
-        'local_ledger_entries',
-        columns: ['amount'],
-        where: 'id=?',
-        whereArgs: [disputes.single['entry_id']],
-        limit: 1,
-      );
-      final amount = entries.isEmpty
-          ? null
-          : (entries.single['amount'] as num).toDouble();
-      if (resolution == 'partially_accepted' &&
-          (amount == null ||
-              correctedAmount == null ||
-              !correctedAmount.isFinite ||
-              correctedAmount <= 0 ||
-              correctedAmount >= amount)) {
-        throw const FormatException(
-          'المبلغ المصحح يجب أن يكون أكبر من صفر وأقل من مبلغ العملية.',
-        );
-      }
-      if (resolution != 'partially_accepted' && correctedAmount != null) {
-        throw const FormatException(
-          'إدخال مبلغ جديد متاح عند اختيار تصحيح المبلغ فقط.',
-        );
-      }
-      final pending = await tx.query(
-        'offline_mutations_queue',
-        where: "command_type='resolve_dispute' AND local_ref_id=?",
-        whereArgs: [disputeId],
-        limit: 1,
-      );
-      if (pending.isNotEmpty) {
-        throw StateError(
-          'يوجد قرار محفوظ لهذا الاعتراض. راجع نتيجة إرساله أولًا.',
-        );
-      }
-      final request = _uuid.v4();
-      await tx.insert('offline_mutations_queue', {
-        'client_request_id': request,
-        'command_type': 'resolve_dispute',
-        'payload_json': jsonEncode({
-          'p_dispute_id': disputeId,
-          'p_resolution': resolution,
-          'p_resolution_note': note.trim(),
-          'p_corrected_amount': correctedAmount,
-          'p_client_request_id': request,
-        }),
-        'local_ref_id': disputeId,
-        'status': 'pending',
-        'attempt_count': 0,
-        'created_at': DateTime.now().toUtc().toIso8601String(),
-      });
-    });
+    await AppDatabase.instance.saveDisputeDecisionOptimistic(
+      disputeId: disputeId,
+      resolution: resolution,
+      note: note,
+      correctedAmount: correctedAmount,
+      clientRequestId: _uuid.v4(),
+    );
     _requestSync();
     return true;
   }
