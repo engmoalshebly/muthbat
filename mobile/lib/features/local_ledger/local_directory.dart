@@ -614,6 +614,31 @@ class _LocalDirectoryState extends State<LocalDirectory> {
                                 ),
                               ),
                             ),
+                          // A wrong entry is corrected by an opposite one; a
+                          // reversal and a reversed entry are final.
+                          if (expanded &&
+                              detail &&
+                              !undone &&
+                              item['type'] != 'reversal' &&
+                              d['transfer_state'] == 'local')
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton.icon(
+                                onPressed: widget.busy
+                                    ? null
+                                    : () => widget.onReverse(
+                                        JsonMap.from(item as Map),
+                                      ),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                icon: Icon(
+                                  AppIcons.transaction('reversal'),
+                                  size: 16,
+                                ),
+                                label: const Text('عكس العملية'),
+                              ),
+                            ),
                         ],
                       ),
                     ),

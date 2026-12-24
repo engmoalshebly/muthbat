@@ -10,6 +10,8 @@ import 'app/app.dart';
 import 'app/theme/app_colors.dart';
 import 'core/config/supabase_config.dart';
 import 'core/telemetry/crash_reporting.dart';
+import 'core/services/app_build_info.dart';
+import 'core/services/app_version_gate.dart';
 import 'core/services/push_notification_service.dart';
 import 'core/sync/sync_engine.dart';
 import 'core/sync/background_sync.dart';
@@ -58,6 +60,12 @@ Future<void> _bootstrap() async {
     debugPrint('[Main] Local notebook failed to open: $e\n$stackTrace');
   }
 
+  // Which build is installed, asked from the device, and the version policy
+  // remembered from the last answer: both are ready before the first request
+  // and the first sync. Neither throws.
+  final build = await AppBuildInfo.load();
+  await AppVersionGate.instance.load();
+
   try {
     // Cloud failure must not prevent opening the independent local notebook.
     await SupabaseConfig.init();
@@ -66,6 +74,8 @@ Future<void> _bootstrap() async {
     await Supabase.initialize(
       url: SupabaseConfig.effectiveUrl,
       publishableKey: SupabaseConfig.effectiveAnonKey,
+      // Every request says which build sent it (X-App-Build, X-App-Version).
+      headers: build.requestHeaders,
       authOptions: secureAuthOptions(SupabaseConfig.effectiveUrl),
     );
     SupabaseConfig.cloudReady = true;

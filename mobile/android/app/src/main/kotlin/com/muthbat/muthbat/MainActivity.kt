@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -33,6 +34,33 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // The installed package's own version, so the app never reports a
+        // number kept by hand in its code.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_INFO_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method != "getBuildInfo") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                try {
+                    @Suppress("DEPRECATION")
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    @Suppress("DEPRECATION")
+                    val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        info.longVersionCode
+                    } else {
+                        info.versionCode.toLong()
+                    }
+                    result.success(
+                        mapOf(
+                            "versionName" to (info.versionName ?: ""),
+                            "versionCode" to versionCode,
+                        ),
+                    )
+                } catch (e: Exception) {
+                    result.error("unavailable", e.message, null)
+                }
+            }
         // Saves a file where the user picks in the system "save to" screen
         // (Downloads, Drive, ...). Answers the saved file's name, null when
         // the user backs out, and an error only when the write itself failed,
@@ -114,6 +142,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private companion object {
+        const val APP_INFO_CHANNEL = "muthbat/app_info"
         const val SAVE_CHANNEL = "muthbat/file_save"
         const val SAVE_REQUEST = 0x4D53
     }

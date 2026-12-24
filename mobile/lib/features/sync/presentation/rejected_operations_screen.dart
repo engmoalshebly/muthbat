@@ -198,67 +198,85 @@ class _RejectedOperationCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (isPlanLimit && !staff) ...[
-                  OutlinedButton.icon(
-                    onPressed: () => MyPlanScreen.open(context),
-                    icon: const Icon(
-                      Icons.workspace_premium_outlined,
-                      size: 18,
+            // Up to three buttons, which do not fit one line on a small phone.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  if (isPlanLimit && !staff)
+                    OutlinedButton.icon(
+                      onPressed: () => MyPlanScreen.open(context),
+                      icon: const Icon(
+                        Icons.workspace_premium_outlined,
+                        size: 18,
+                      ),
+                      label: const Text('ترقية الخطة'),
                     ),
-                    label: const Text('ترقية الخطة'),
+                  if (isCustomerCreationCommand(command) &&
+                      code != 'dependency_failed')
+                    TextButton(
+                      onPressed: () => _confirmDiscardCustomer(
+                        context,
+                        requestId,
+                        entries:
+                            (operation['customer_entry_count'] as num?)
+                                ?.toInt() ??
+                            0,
+                      ),
+                      child: const Text('حذف العميل'),
+                    )
+                  else if (canDiscardSyncCommand(command))
+                    TextButton(
+                      onPressed: () => _confirmDiscard(context, requestId),
+                      child: const Text('تجاهل العملية'),
+                    )
+                  else if (_correctionDialogs.containsKey(command) &&
+                      code != 'dependency_failed')
+                    TextButton(
+                      onPressed: () => _confirmDiscardCorrection(
+                        context,
+                        requestId,
+                        _correctionDialogs[command]!,
+                      ),
+                      child: Text(_correctionDialogs[command]!.action),
+                    )
+                  else if (isFinancialSyncCommand(command) &&
+                      code != 'dependency_failed')
+                    TextButton(
+                      onPressed: () => _confirmDiscard(
+                        context,
+                        requestId,
+                        financial: true,
+                        dependents: dependents.toInt(),
+                      ),
+                      child: const Text('حذف من هذا الجهاز'),
+                    )
+                  else if (command == customerProfileCommand &&
+                      code != 'dependency_failed')
+                    TextButton(
+                      onPressed: () => _confirmDiscardCustomerChange(
+                        context,
+                        requestId,
+                        isRestore: payload['p_action'] == 'restore',
+                        dependents: dependents.toInt(),
+                      ),
+                      child: const Text('تجاهل التعديل'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: () => onRetry(requestId),
+                    icon: const Icon(AppIcons.sync),
+                    label: Text(
+                      code == 'dependency_failed'
+                          ? 'إعادة محاولة العملية الأصلية'
+                          : 'إعادة المحاولة',
+                    ),
                   ),
-                  const SizedBox(width: 8),
                 ],
-                if (canDiscardSyncCommand(command))
-                  TextButton(
-                    onPressed: () => _confirmDiscard(context, requestId),
-                    child: const Text('تجاهل العملية'),
-                  )
-                else if (_correctionDialogs.containsKey(command) &&
-                    code != 'dependency_failed')
-                  TextButton(
-                    onPressed: () => _confirmDiscardCorrection(
-                      context,
-                      requestId,
-                      _correctionDialogs[command]!,
-                    ),
-                    child: Text(_correctionDialogs[command]!.action),
-                  )
-                else if (isFinancialSyncCommand(command) &&
-                    code != 'dependency_failed')
-                  TextButton(
-                    onPressed: () => _confirmDiscard(
-                      context,
-                      requestId,
-                      financial: true,
-                      dependents: dependents.toInt(),
-                    ),
-                    child: const Text('حذف من هذا الجهاز'),
-                  )
-                else if (command == customerProfileCommand &&
-                    code != 'dependency_failed')
-                  TextButton(
-                    onPressed: () => _confirmDiscardCustomerChange(
-                      context,
-                      requestId,
-                      isRestore: payload['p_action'] == 'restore',
-                      dependents: dependents.toInt(),
-                    ),
-                    child: const Text('تجاهل التعديل'),
-                  ),
-                FilledButton.icon(
-                  onPressed: () => onRetry(requestId),
-                  icon: const Icon(AppIcons.sync),
-                  label: Text(
-                    code == 'dependency_failed'
-                        ? 'إعادة محاولة العملية الأصلية'
-                        : 'إعادة المحاولة',
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),
@@ -299,6 +317,38 @@ class _RejectedOperationCard extends StatelessWidget {
                 : null,
             onPressed: () => Navigator.pop(context, true),
             child: Text(financial ? 'حذف القيد' : 'تجاهل'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await onDiscard(requestId);
+  }
+
+  Future<void> _confirmDiscardCustomer(
+    BuildContext context,
+    String requestId, {
+    required int entries,
+  }) async {
+    final recorded = entries == 0
+        ? ''
+        : '، ومعه $entries من القيود المسجلة له على هذا الجهاز ولم تُرسل';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف العميل المرفوض؟'),
+        content: Text(
+          'رفض الخادم إضافة هذا العميل. سيُحذف من هذا الجهاز$recorded. '
+          'لا يمكن التراجع؛ إن كانت ديونه صحيحة فدوّنها أولًا لتسجلها من جديد.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('حذف العميل'),
           ),
         ],
       ),
@@ -414,7 +464,9 @@ class _RejectedOperationCard extends StatelessWidget {
           'partially_accepted' => 'تصحيح مبلغ بعد اعتراض مرفوض',
           _ => 'قبول اعتراض لم يعتمده الخادم',
         },
-        'customer_directory' => 'إضافة عميل مرفوضة',
+        'customer_directory' ||
+        'pending_directory' ||
+        'add_business_customer' => 'إضافة عميل مرفوضة',
         _ => 'عملية مرفوضة ($command)',
       };
 }
@@ -446,6 +498,7 @@ String rejectionReason(String? serverError, {String? code, String? command}) {
     'Currencies with ledger entries':
         'لا يمكن إيقاف عملة عليها قيود مسجلة؛ بقيت العملات كما كانت.',
     'Business is not active': 'المتجر مغلق، فلا تُقبل عمليات جديدة عليه.',
+    'business_inactive': 'المتجر مغلق، فلا تُقبل عمليات جديدة عليه.',
     'store_suspended':
         'المتجر موقوف مؤقتًا، فلا تُقبل ديون جديدة. العملية محفوظة هنا؛ أعد المحاولة بعد رفع الإيقاف.',
     'Not authorized': 'لم تعد لديك صلاحية لهذه العملية في المتجر.',
@@ -454,6 +507,12 @@ String rejectionReason(String? serverError, {String? code, String? command}) {
   };
   for (final entry in known.entries) {
     if (text.contains(entry.key)) return entry.value;
+  }
+  // A server function answers with a message meant for the merchant; show it
+  // rather than the exception around it.
+  if (text.startsWith('FunctionException')) {
+    final message = RegExp(r'message: (.+?)\}').firstMatch(text)?.group(1);
+    if (message != null) return message;
   }
   return text;
 }

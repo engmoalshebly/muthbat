@@ -151,7 +151,10 @@ select lives_ok(format(
   current_setting('test.bc')),
   'MC-09c: a payment equal to the same-currency balance is allowed');
 
+-- Members cannot write the table themselves, so the limit is set as its owner.
+reset role;
 update public.business_customers set credit_limit=60 where id=current_setting('test.bc')::uuid;
+set local role authenticated;
 select throws_ok(format(
   'select public.create_ledger_entry(p_business_customer_id := %L::uuid, p_entry_type := ''debt'', p_amount := 70, p_description := ''YER limit probe'', p_client_request_id := ''a4cccccc-cccc-4ccc-cccc-cccccccccccc''::uuid)',
   current_setting('test.bc')),
