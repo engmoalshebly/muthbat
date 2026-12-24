@@ -1,3 +1,5 @@
+import '../../../../core/formatting/entry_description.dart';
+
 // نماذج بيانات شاشة العميل من عروض Supabase العامة المحمية بالصلاحيات.
 
 /// ملخص علاقة العميل بمحل واحد بعملة واحدة (صف من عرض customer_business_summary)
@@ -129,7 +131,7 @@ class CustomerPendingEntry {
       direction: map['direction'] as String? ?? 'debit',
       amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
       currencyCode: (map['currency_code'] as String?)?.toUpperCase() ?? 'YER',
-      description: map['description'] as String? ?? '',
+      description: readableEntryDescription(map['description']),
       occurredAt: map['occurred_at'] as String? ?? '',
     );
   }

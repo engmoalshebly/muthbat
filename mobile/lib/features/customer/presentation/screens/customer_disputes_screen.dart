@@ -1,3 +1,4 @@
+import '../../../../core/formatting/entry_description.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'package:muthbat/core/formatting/date_display.dart';
@@ -462,7 +463,9 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      entry['description']?.toString() ?? 'عملية مسجلة',
+                      entry['description'] == null
+                          ? 'عملية مسجلة'
+                          : readableEntryDescription(entry['description']),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.titleSmall(
