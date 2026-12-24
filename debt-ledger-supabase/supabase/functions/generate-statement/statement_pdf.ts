@@ -26,6 +26,7 @@ import {
   formatDateInZone,
   formatDateTimeInZone,
   formatPeriodEnd,
+  readableEntryDescription,
   signedDocumentAmount,
   slashDate,
 } from "./format.ts";
@@ -591,7 +592,7 @@ export async function buildStatementPdf(
     details: [],
   }];
   for (const item of items) {
-    const description = item.description_snapshot?.trim() || "حركة مالية";
+    const description = readableEntryDescription(item.description_snapshot) || "حركة مالية";
     const note = confirmationNote(item.confirmation_status);
     rows.push({
       cells: [

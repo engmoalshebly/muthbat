@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  actionText, amountCheck, byDay, changesOf, countText, inputDay, numberOf, waitText, endsSession, errorText, fullPhone, matchStaff, screensFor, type LogEntry, sizeText, minutesLeft,
+  actionText, amountCheck, byDay, changesOf, countText, entryText, inputDay, numberOf, waitText, endsSession, errorText, fullPhone, matchStaff, screensFor, type LogEntry, sizeText, minutesLeft,
 } from './logic';
 import { groups } from './sections';
 import { tasksOf } from './tasks';
@@ -12,6 +12,13 @@ test('the same number signs in however it is typed', () => {
   expect(fullPhone('0501234567', '966')).toBe('+966501234567');
   expect(fullPhone('12', '967')).toBeNull();
   expect(fullPhone('', '967')).toBeNull();
+});
+
+test('a corrected entry is described without the disputed entry id', () => {
+  const written = 'قيمة مصححة للعملية c7afb9d8-2624-413f-87e1-4b781d406785';
+  expect(entryText(written)).toBe('قيمة مصححة بعد اعتراض');
+  for (const own of ['بضاعة', '', 'قيمة مصححة للعملية رقم 12', `${written} حسب الاتفاق`]) expect(entryText(own)).toBe(own);
+  expect(entryText(null)).toBe('');
 });
 
 test('each role sees only its own screens', () => {
