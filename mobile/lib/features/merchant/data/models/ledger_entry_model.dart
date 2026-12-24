@@ -1,3 +1,5 @@
+import '../../../../core/formatting/entry_description.dart';
+
 class LedgerEntryModel {
   final String id;
   final String businessId;
@@ -69,7 +71,7 @@ class LedgerEntryModel {
       bankOrAgentName: map['bank_or_agent_name'] as String?,
       attachmentPath:
           (map['attachment_path'] ?? map['attachment_url']) as String?,
-      description: map['description'] as String? ?? '',
+      description: readableEntryDescription(map['description']),
       occurredAt:
           map['occurred_at'] as String? ?? DateTime.now().toUtc().toIso8601String(),
       dueDate: map['due_date'] as String?,

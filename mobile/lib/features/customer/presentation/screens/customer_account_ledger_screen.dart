@@ -1,3 +1,4 @@
+import '../../../../core/formatting/entry_description.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/shared/widgets/empty_state.dart';
 import 'package:muthbat/core/formatting/date_display.dart';
@@ -536,9 +537,9 @@ class _CustomerAccountLedgerScreenState
         .where(
           (row) =>
               (_filter == 'all' || row['entry_type'] == _filter) &&
-              (row['description'] ?? '').toString().toLowerCase().contains(
-                _query,
-              ),
+              readableEntryDescription(
+                row['description'],
+              ).toLowerCase().contains(_query),
         )
         .toList();
     return Scaffold(

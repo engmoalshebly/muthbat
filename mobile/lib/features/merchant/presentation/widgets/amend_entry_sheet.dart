@@ -12,6 +12,7 @@ import 'package:muthbat/core/config/supabase_config.dart';
 import 'package:muthbat/core/database/app_database.dart';
 import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/core/services/cloud_error_text.dart';
+import 'package:muthbat/core/formatting/entry_description.dart';
 import 'package:muthbat/core/security/cloud_session.dart';
 import 'package:muthbat/core/sync/sync_engine.dart';
 import 'package:muthbat/core/sync/sync_policy.dart';
@@ -962,8 +963,8 @@ class _EntryHistorySectionState extends State<EntryHistorySection> {
                   ),
                   _diff(
                     'البيان',
-                    '${a.before['description'] ?? ''}',
-                    '${a.after['description'] ?? ''}',
+                    readableEntryDescription(a.before['description']),
+                    readableEntryDescription(a.after['description']),
                   ),
                   const SizedBox(height: 4),
                   Text(

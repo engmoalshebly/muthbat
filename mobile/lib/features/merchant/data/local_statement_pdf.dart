@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import '../../../core/formatting/entry_description.dart';
 import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/core/pdf/official_document.dart';
 import 'package:muthbat/core/pdf/pdf_text.dart';
@@ -92,7 +93,9 @@ Future<Uint8List> localStatementPdf(
         if (reversed) 'معكوس',
         if (unsynced) 'لم يُرسل بعد',
       ];
-      final description = pdfSafe(e['description']?.toString().trim() ?? '');
+      final description = pdfSafe(
+        readableEntryDescription(e['description']).trim(),
+      );
       final entryId = e['id']?.toString() ?? '';
       final items = itemsByEntryId[entryId] ?? const [];
       final detail = [
