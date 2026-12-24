@@ -175,6 +175,22 @@ void main() {
     },
   );
 
+  test('an older copy opens beside the changed notebook and says so', () async {
+    await store.create('الدكان', 'YER');
+    await debt('10');
+    await backup.enable();
+    expect(await backup.backUp(), CloudBackupOutcome.saved);
+    await backup.disable();
+    const copy = 'c6600000-0000-0000-0000-000000000001';
+    expect((await backup.restore(copy)).added, 0, reason: 'nothing differs');
+    await debt('5');
+    expect((await backup.restore(copy)).added, 1);
+    expect(await store.notebooks(), hasLength(2));
+    expect((await store.current())!['entries'], hasLength(1));
+    expect((await backup.restore(copy)).added, 0, reason: 'already opened');
+    expect(await store.notebooks(), hasLength(2));
+  });
+
   test('another account on the same phone sends nothing', () async {
     await store.create('الدكان', 'YER');
     await debt('10');

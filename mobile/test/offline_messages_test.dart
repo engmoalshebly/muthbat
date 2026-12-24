@@ -210,6 +210,14 @@ void main() {
       tester.getRect(find.text('حفظ الدين')).bottom,
       lessThanOrEqualTo(800 - 320),
     );
+
+    // A refused save says why where it can be read while typing.
+    await tester.tap(find.text('حفظ الدين'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.textContaining('اختر العميل أولًا')).bottom,
+      lessThanOrEqualTo(800 - 320),
+    );
     expect(tester.takeException(), isNull);
   });
 
