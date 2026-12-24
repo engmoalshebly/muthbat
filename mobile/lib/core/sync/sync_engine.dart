@@ -14,6 +14,7 @@ import '../database/app_database.dart';
 import '../security/cloud_session.dart';
 import '../services/cloud_error_text.dart';
 import 'sync_policy.dart';
+export 'sync_policy.dart' show overpaymentPolicyKey;
 import 'business_logo_upload.dart';
 
 enum SyncState { idle, syncing, synced, offline, error }
@@ -62,10 +63,6 @@ class SyncProgress {
       now.difference(oldestUnsyncedAt!) >= staleAfter;
 }
 
-/// Local cache key of a business's `allow_customer_credit_balance` setting.
-String overpaymentPolicyKey(String businessId) =>
-    'allow_credit_balance:$businessId';
-
 /// How many times a command that refers to something the server does not have
 /// (23503) is tried before it goes to review. A network or server outage has
 /// no limit: see [syncAttemptLimit].
@@ -96,7 +93,10 @@ SyncErrorClassification classifySyncError(Object error) {
       'PLN01', // plan_limit_reached — waiting will not raise the limit
       '400', '401', '403', '404', '409', '422',
     };
-    if (permanentCodes.contains(code)) {
+    if (permanentCodes.contains(code) ||
+        // Sent with the code of a serialization failure (40001), which is
+        // retried without a limit, but this refusal never changes.
+        message.contains('Entry changed or already corrected')) {
       return SyncErrorClassification(
         SyncErrorClass.permanent,
         message,
@@ -232,6 +232,8 @@ bool _isPermanentGuardMessage(String message) {
     'Credit limit exceeded',
     'Payment exceeds current balance',
     'Entry already reversed',
+    'Discount cannot exceed the outstanding debit balance',
+    'would push the customer balance below zero',
     'Not authorized',
     'not a member',
     'invalid input syntax',
@@ -305,6 +307,9 @@ class SyncEngine with WidgetsBindingObserver {
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   Timer? _periodicTimer;
   bool _isProcessing = false;
+
+  /// A sync is running now, and whatever is queued may still be sent by it.
+  bool get isBusy => _isProcessing;
   bool _syncRequested = false;
   bool _retryNowRequested = false;
   bool _paused = false;
@@ -690,7 +695,7 @@ class SyncEngine with WidgetsBindingObserver {
 
       // One customer's entries are sent in the order they were recorded; a
       // later entry waits while an earlier one is still retrying.
-      if (isFinancialSyncCommand(commandType) &&
+      if (isSentInCustomerOrder(commandType) &&
           await db.hasEarlierUnsentEntryForCustomer(
             clientRequestId,
             (mutation['id'] as num).toInt(),
@@ -935,6 +940,15 @@ class SyncEngine with WidgetsBindingObserver {
         );
         return result as String?;
 
+      case amendEntryCommand:
+        final result = await client.rpc('amend_ledger_entry', params: payload);
+        if (result is! Map ||
+            result['replacement_id'] is! String ||
+            result['reversal_id'] is! String) {
+          throw StateError('لم يؤكد الخادم حفظ تعديل القيد.');
+        }
+        return jsonEncode(result);
+
       case 'confirm_ledger_entry':
         await client.rpc('confirm_ledger_entry', params: payload);
         return null;
@@ -1111,6 +1125,26 @@ class SyncEngine with WidgetsBindingObserver {
     final String? localRefId = mutation['local_ref_id'] as String?;
     if (commandType == 'mutate_customer_profile' && localRefId != null) {
       await db.completeCustomerProfileMutation(clientRequestId, localRefId);
+      return;
+    }
+    if (commandType == amendEntryCommand) {
+      final payload = jsonDecode(mutation['payload_json'] as String) as Map;
+      final posted = jsonDecode(serverEntityId!) as Map;
+      await db.completeEntryAmendment(
+        clientRequestId: clientRequestId,
+        reversalRequestId: payload['p_reversal_request_id'] as String,
+        replacementServerId: posted['replacement_id'] as String,
+        reversalServerId: posted['reversal_id'] as String,
+      );
+      return;
+    }
+    if (commandType == disputeDecisionCommand) {
+      final payload = jsonDecode(mutation['payload_json'] as String) as Map;
+      await db.completeDisputeDecision(
+        clientRequestId: clientRequestId,
+        resolution: payload['p_resolution'] as String,
+        serverEntryId: serverEntityId,
+      );
       return;
     }
 
