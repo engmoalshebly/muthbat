@@ -32,6 +32,8 @@ import '../../core/database/app_database.dart';
 import '../auth/presentation/controllers/auth_controller.dart';
 import '../auth/presentation/validators/auth_validators.dart';
 import 'local_ledger_store.dart';
+import 'notebook_cloud_backup.dart';
+import 'notebook_cloud_backup_screen.dart';
 import '../../core/services/cloud_error_text.dart';
 import '../../core/services/network_status.dart';
 import '../../core/services/push_notification_service.dart';
@@ -352,6 +354,13 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                         'اختيار نسخة احتياطية بصيغة JSON',
                         restore,
                       ),
+                      if (SupabaseConfig.cloudReady)
+                        option(
+                          Icons.cloud_outlined,
+                          'النسخ السحابي',
+                          'نسخ تلقائي إلى حسابك واستعادة على أي هاتف',
+                          cloudBackup,
+                        ),
                     ],
                   ),
                   AccountOptionGroup(
@@ -1185,6 +1194,32 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
       // Our own checks explain in Arabic; a parser error is not shown as is.
       throw FormatException(_isArabic(e.message) ? e.message : _notABackup);
     }
+    await showRestored(outcome);
+  }
+
+  Future<void> cloudBackup() async {
+    final outcome = await Navigator.push<LocalRestoreResult>(
+      context,
+      MaterialPageRoute(
+        builder: (pageContext) => NotebookCloudBackupScreen(
+          backup: widget.store == null
+              ? NotebookCloudBackup.instance
+              : NotebookCloudBackup(store: store),
+          onSignIn: () => Navigator.push<void>(
+            pageContext,
+            MaterialPageRoute(
+              builder: (_) => LocalAccountScreen(
+                businessName: doc?['name']?.toString() ?? 'دفتر حساب',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (outcome != null) await showRestored(outcome);
+  }
+
+  Future<void> showRestored(LocalRestoreResult outcome) async {
     if (!mounted) return;
     setState(() {
       selected = null;

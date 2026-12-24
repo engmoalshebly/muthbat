@@ -11,6 +11,7 @@ import '../config/supabase_config.dart';
 import '../finance/currency_info.dart';
 import '../finance/money.dart';
 import '../sync/sync_policy.dart';
+import '../../features/store_cash/data/store_cash_repository.dart';
 import 'db_encryption.dart';
 import 'sqlcipher_migration.dart';
 
@@ -219,6 +220,7 @@ class AppDatabase {
       if (store.isNotEmpty && store.first['owner_user_id'] == _accountId) {
         return;
       }
+      await StoreCashRepository.createTable(txn);
       await txn.rawDelete(
         'DELETE FROM local_dispute_messages WHERE dispute_id IN '
         '(SELECT id FROM local_disputes WHERE business_id=?)',
@@ -235,6 +237,7 @@ class AppDatabase {
         'local_customer_currency_balances',
         'local_business_customers',
         'local_sync_checkpoints',
+        StoreCashRepository.table,
       ]) {
         await txn.delete(
           table,
@@ -246,6 +249,12 @@ class AppDatabase {
         'local_businesses',
         where: 'id=?',
         whereArgs: [businessId],
+      );
+      // Back in the store later, its entries are read from the start.
+      await txn.delete(
+        'local_sync_state',
+        where: "key LIKE 'store_cash_cursor:%' AND key LIKE ?",
+        whereArgs: ['%:$businessId'],
       );
     });
   }

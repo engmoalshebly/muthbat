@@ -24,6 +24,8 @@ import '../customer/presentation/screens/customer_disputes_screen.dart';
 import '../auth/presentation/controllers/auth_controller.dart';
 import '../auth/presentation/customer_entry_mode.dart';
 import '../auth/presentation/workspace_preference.dart';
+import '../store_team/presentation/store_invites_screen.dart';
+import '../store_team/presentation/store_team_screen.dart';
 import '../merchant/data/models/dispute_model.dart';
 import '../merchant/data/models/business_customer_model.dart';
 import '../shop_requests/presentation/shop_request_chat_screen.dart';
@@ -410,6 +412,18 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
         if (mounted) await SupportInboxScreen.open(context);
         return;
       }
+      if (row['entity_type'] == 'store_invite') {
+        if (mounted) await StoreInvitesScreen.open(context);
+        return;
+      }
+      if (row['entity_type'] == 'store_team') {
+        final auth = ref.read(authControllerProvider);
+        final businessId = auth.activeBusinessId;
+        if (mounted && businessId != null && auth.businessRole == 'owner') {
+          await StoreTeamScreen.open(context, businessId);
+          return;
+        }
+      }
       final shopRequestId = notificationShopRequestId(row);
       if (shopRequestId != null) {
         if (!mounted) return;
@@ -641,6 +655,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
         Icons.pause_circle_outline_rounded,
         AppColors.warningStrong,
       ),
+      'store_invite' ||
+      'store_team' => (Icons.groups_outlined, AppColors.primary),
       'store_access' => (Icons.visibility_outlined, AppColors.primary),
       'admin_alert' => (Icons.monitor_heart_outlined, AppColors.warningStrong),
       'business_customer' => (Icons.speed_rounded, AppColors.warningStrong),

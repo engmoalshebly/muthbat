@@ -8,6 +8,8 @@ import '../../../core/finance/currency_info.dart';
 import '../../../core/finance/money.dart';
 import '../../../core/pdf/official_document.dart';
 import '../../../core/pdf/pdf_text.dart';
+import '../../store_cash/data/store_cash_entry.dart';
+import '../../store_cash/data/store_profit.dart';
 import 'local_statement_totals.dart';
 import 'models/ledger_entry_model.dart';
 import 'period_activity.dart';
@@ -50,6 +52,7 @@ class ReportExportData {
     required Iterable<LedgerEntryModel> ledgerEntries,
     required this.balances,
     required this.customerNames,
+    this.profit,
   }) : activity = PeriodActivity.calculate(
          ledgerEntries,
          currency: currency,
@@ -79,6 +82,10 @@ class ReportExportData {
   /// Current balance per customer in [currency], positive = owes the shop.
   final List<(String, double)> balances;
   final Map<String, String> customerNames;
+
+  /// Null for a member who may not see the store's profit, or with nothing
+  /// to show.
+  final StoreProfit? profit;
   late final List<LedgerEntryModel> entries;
 
   String get currencyName => CurrencyCatalog.forCode(currency).name;
@@ -138,6 +145,33 @@ List<List<String>> _kpis(ReportExportData d) {
   ];
 }
 
+List<List<String>> _profitRows(ReportExportData d) {
+  final p = d.profit!;
+  return [
+    ['مبيعات آجلة', _minor(p.creditSales, d.currency)],
+    ['دخل نقدي', _minor(p.cashIncome, d.currency)],
+    ['خصومات', _minor(-p.discounts, d.currency)],
+    ['مصروفات', _minor(-p.expenses, d.currency)],
+    [
+      p.profit < 0 ? 'خسارة تقديرية' : 'الربح التقديري',
+      _minor(p.profit, d.currency),
+    ],
+    ['صافي النقد خلال الفترة', _minor(p.netCash, d.currency)],
+  ];
+}
+
+List<List<String>> _expenseRows(ReportExportData d) => [
+  for (final item in d.profit!.categoriesBySize)
+    [
+      cashCategory(CashEntryKind.expense, item.key).$2,
+      _minor(item.value, d.currency),
+    ],
+];
+
+const _profitNote =
+    'الربح تقدير من العمليات المسجلة: المبيعات الآجلة والدخل النقدي ناقص '
+    'الخصومات والمصروفات. شراء البضاعة يُحسب يوم الشراء لا يوم البيع.';
+
 List<List<String>> _movementRows(ReportExportData d) => [
   for (final b in d.activity.buckets)
     [
@@ -188,6 +222,13 @@ Uint8List buildReportCsv(ReportExportData d, ReportLevel level) {
   row(['الفترة', d.periodLabel]);
   row(['تاريخ الإنشاء', _dateTime.format(d.generatedAt)]);
   section('المؤشرات الرئيسية', ['المؤشر', 'القيمة'], _kpis(d));
+  if (d.profit != null) {
+    section('الأرباح والمصروفات', ['البند', 'القيمة'], _profitRows(d));
+    row([_profitNote]);
+    if (d.profit!.byCategory.isNotEmpty) {
+      section('المصروفات حسب النوع', ['النوع', 'القيمة'], _expenseRows(d));
+    }
+  }
   section('حركة الفترة', [
     'الفترة',
     'مدين',
@@ -275,6 +316,33 @@ Future<Uint8List> buildReportPdf(ReportExportData d, ReportLevel level) async {
         'المبالغ بعملة ${d.currencyName}. تستبعد المؤشرات القيود الملغاة، '
         'ويشمل صافي الحركة قيود العكس.',
       ),
+      if (d.profit != null) ...[
+        doc.section('الأرباح والمصروفات'),
+        doc.table(
+          columns: const [
+            DocumentColumn('البند', flex: 3),
+            DocumentColumn('القيمة', flex: 1.6, numeric: true),
+          ],
+          rows: [
+            for (final item in _profitRows(d))
+              [DocumentCell(item[0]), DocumentCell(item[1])],
+          ],
+        ),
+        if (d.profit!.byCategory.isNotEmpty) ...[
+          pw.SizedBox(height: 8),
+          doc.table(
+            columns: const [
+              DocumentColumn('المصروفات حسب النوع', flex: 3),
+              DocumentColumn('القيمة', flex: 1.6, numeric: true),
+            ],
+            rows: [
+              for (final item in _expenseRows(d))
+                [DocumentCell(item[0]), DocumentCell(item[1])],
+            ],
+          ),
+        ],
+        doc.note(_profitNote),
+      ],
       doc.section('حركة المدين والدائن'),
       doc.table(
         columns: const [

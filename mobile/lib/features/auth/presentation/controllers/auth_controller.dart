@@ -24,6 +24,7 @@ import '../../../../core/sync/user_contact_bootstrap.dart';
 import '../validators/auth_validators.dart';
 import '../widgets/auth_message_banner.dart';
 import '../../data/business_access_repository.dart';
+import '../../../store_cash/data/store_cash_repository.dart';
 
 /// متحكم المصادقة — «مُثبَت | MUTHBAT»
 ///
@@ -1267,7 +1268,10 @@ class AuthController extends StateNotifier<AuthState> {
         try {
           preservedPendingCount =
               await AppDatabase.instance.getPendingMutationsCount() +
-              await AppDatabase.instance.getDeadLetterCount();
+              await AppDatabase.instance.getDeadLetterCount() +
+              await StoreCashRepository.instance.unsentCount(
+                AppDatabase.instance.accountId!,
+              );
           final db = await AppDatabase.instance.database;
           final exists = await db.rawQuery(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='customer_outbox'",

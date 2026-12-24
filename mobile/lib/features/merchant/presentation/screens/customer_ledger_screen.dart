@@ -20,6 +20,7 @@ import '../../../../app/theme/app_icons.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../data/models/business_customer_model.dart';
 import '../../data/models/ledger_entry_model.dart';
+import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../controllers/merchant_controller.dart';
 import '../widgets/create_ledger_entry_sheet.dart';
 import '../widgets/discount_entry_sheet.dart';
@@ -181,6 +182,15 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     }
   }
 
+  /// Discounts, reversals and statements: the server refuses them to a cashier.
+  bool get _keepsBooks =>
+      ref.read(merchantControllerProvider).isBusinessOwner ||
+      const {
+        'owner',
+        'admin',
+        'accountant',
+      }.contains(ref.read(authControllerProvider).businessRole);
+
   void _openCreateEntry(String type) async {
     final result = await CreateLedgerEntrySheet.open(
       context,
@@ -257,14 +267,15 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 title: const Text('تسجيل سداد'),
                 onTap: () => Navigator.pop(sheetContext, 'payment'),
               ),
-              ListTile(
-                leading: const Icon(
-                  AppIcons.discount,
-                  color: AppColors.accentGold,
+              if (_keepsBooks)
+                ListTile(
+                  leading: const Icon(
+                    AppIcons.discount,
+                    color: AppColors.accentGold,
+                  ),
+                  title: const Text('إضافة خصم'),
+                  onTap: () => Navigator.pop(sheetContext, 'discount'),
                 ),
-                title: const Text('إضافة خصم'),
-                onTap: () => Navigator.pop(sheetContext, 'discount'),
-              ),
             ],
           ),
         ),
@@ -555,32 +566,33 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 ),
                 const SizedBox(height: 8),
               ],
-              ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.warning.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(
-                      AppDecorations.radiusControl,
+              if (_keepsBooks)
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
+                    ),
+                    child: const Icon(
+                      AppIcons.reversal,
+                      color: AppColors.warning,
                     ),
                   ),
-                  child: const Icon(
-                    AppIcons.reversal,
-                    color: AppColors.warning,
+                  title: const Text(
+                    'عكس القيد (إلغاء العملية)',
+                    style: TextStyle(fontWeight: FontWeight.w500),
                   ),
+                  subtitle: const Text(
+                    'إدراج قيد تسوية معاكس للحفاظ على تدقيق السجل',
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openReversal(entry);
+                  },
                 ),
-                title: const Text(
-                  'عكس القيد (إلغاء العملية)',
-                  style: TextStyle(fontWeight: FontWeight.w500),
-                ),
-                subtitle: const Text(
-                  'إدراج قيد تسوية معاكس للحفاظ على تدقيق السجل',
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _openReversal(entry);
-                },
-              ),
             ],
             const SizedBox(height: 8),
             if (entry.entryType != 'reversal')
@@ -741,7 +753,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           ? null
           : FloatingActionButton.extended(
               onPressed: _showAddEntryActions,
-              tooltip: 'إضافة دين أو سداد أو خصم',
+              tooltip: _keepsBooks
+                  ? 'إضافة دين أو سداد أو خصم'
+                  : 'إضافة دين أو سداد',
               backgroundColor: AppColors.primary,
               foregroundColor: AppColors.white,
               icon: const Icon(Icons.add_rounded),
@@ -776,13 +790,15 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            style: pageActionStyle,
-            icon: const Icon(Icons.file_download_outlined),
-            tooltip: 'تصدير كشف حساب',
-            onPressed: _openStatement,
-          ),
-          const SizedBox(width: 8),
+          if (_keepsBooks) ...[
+            IconButton(
+              style: pageActionStyle,
+              icon: const Icon(Icons.file_download_outlined),
+              tooltip: 'تصدير كشف حساب',
+              onPressed: _openStatement,
+            ),
+            const SizedBox(width: 8),
+          ],
           PopupMenuButton<String>(
             tooltip: 'خيارات العميل',
             position: PopupMenuPosition.under,

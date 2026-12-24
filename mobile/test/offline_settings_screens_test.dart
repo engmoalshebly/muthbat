@@ -40,6 +40,9 @@ import 'package:muthbat/features/shop_requests/data/shop_local_store.dart';
 import 'package:muthbat/features/shop_requests/data/shop_request_repository.dart';
 import 'package:muthbat/features/shop_requests/presentation/shop_request_chat_screen.dart';
 import 'package:muthbat/features/shop_requests/presentation/shop_requests_screen.dart';
+import 'package:muthbat/features/store_cash/presentation/store_cash_screen.dart';
+import 'package:muthbat/features/store_team/presentation/store_invites_screen.dart';
+import 'package:muthbat/features/store_team/presentation/store_team_screen.dart';
 import 'package:muthbat/features/subscription/presentation/my_plan_screen.dart';
 import 'package:muthbat/features/support/presentation/account_services_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -192,6 +195,17 @@ void main() {
       'accounts': <Object>[],
       'periods': <Object>[],
     });
+    await SavedPages.write(_user, 'store_team:$_biz', {
+      'members': [
+        {
+          'user_id': _empty,
+          'role': 'cashier',
+          'status': 'active',
+          'name': 'سعيد',
+        },
+      ],
+      'invites': <Object>[],
+    });
     await SavedPages.write(_user, 'my_plan', {
       'plan_code': 'free',
       'plan_name_ar': 'الخطة المجانية',
@@ -256,6 +270,9 @@ void main() {
       (_) => const _Opens(openLegalAndPrivacySheet),
       'سياسة الخصوصية',
     ),
+    'expenses': ((_) => const StoreCashScreen(), 'عملية جديدة'),
+    'team': ((_) => const StoreTeamScreen(businessId: _biz), 'سعيد'),
+    'invitations': ((_) => const StoreInvitesScreen(), null),
     'rejected operations': ((_) => const RejectedOperationsScreen(), null),
     'notifications': ((_) => const NotificationsScreen(), null),
     'password': ((_) => const ChangePasswordScreen(), 'يحتاج إنترنت'),
@@ -320,6 +337,11 @@ void main() {
         const ShopRequestChatScreen(requestId: 'r1', workspace: 'customer'),
       ),
       (_user, const CustomerDisputesScreen()),
+      (_user, const StoreCashScreen()),
+      for (final user in [_user, _empty]) ...[
+        (user, const StoreTeamScreen(businessId: _biz)),
+        (user, const StoreInvitesScreen()),
+      ],
       (
         _user,
         const CustomerAccountLedgerScreen(

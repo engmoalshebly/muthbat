@@ -18,6 +18,11 @@ import '../widgets/customer_sync_notice.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../store_cash/data/store_cash_entry.dart';
+import '../../../store_cash/data/store_cash_repository.dart';
+import '../../../store_cash/data/store_profit.dart';
+import '../../../store_cash/presentation/profit_card.dart';
+import '../../../store_team/presentation/store_team_screen.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -75,6 +80,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   int _analyticsDays = 30;
   String? _analyticsCurrency;
   int _openShopRequestsCount = 0;
+  List<StoreCashEntry> _cashEntries = const [];
   PlanAccess _planAccess = PlanAccess.open;
 
   /// The platform's message while the store is suspended.
@@ -86,6 +92,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     _currentTab = widget.initialTab.clamp(0, 3).toInt();
     _bannerController = PageController();
 
+    StoreCashRepository.changes.addListener(_cashEntriesChanged);
     _startBannerAutoScroll();
     _syncProgressSubscription = SyncEngine.instance.progressStream.listen((
       progress,
@@ -170,6 +177,33 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     if (mounted) _refreshShopRequestsCount();
   }
 
+  Future<void> _loadCashEntries() async {
+    final owner = AppDatabase.instance.accountId;
+    final businessId = ref.read(merchantControllerProvider).businessId;
+    if (owner == null || businessId.isEmpty) return;
+    try {
+      final entries = await StoreCashRepository.instance.list(
+        owner,
+        businessId,
+        ref.read(authControllerProvider).businessRole ??
+            (ref.read(merchantControllerProvider).isBusinessOwner
+                ? 'owner'
+                : null),
+      );
+      if (mounted && AppDatabase.instance.accountId == owner) {
+        setState(() => _cashEntries = entries);
+      }
+    } catch (e) {
+      debugPrint('[MerchantHomeScreen] Cash entries: ${e.runtimeType}');
+    }
+  }
+
+  void _cashEntriesChanged() {
+    if (mounted && _currentTab == 2) unawaited(_loadCashEntries());
+  }
+
+  void _openCashEntries() => Navigator.pushNamed(context, AppRoutes.storeCash);
+
   Future<void> _refreshReports({bool silent = false}) async {
     if (!mounted || _reportsRefreshInFlight) return;
     _reportsRefreshInFlight = true;
@@ -186,6 +220,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       final controller = ref.read(merchantControllerProvider.notifier);
       await controller.loadDashboard(silent: silent);
       await controller.loadReportEntries();
+      await _loadCashEntries();
       if (mounted && _reportsError != null) {
         setState(() => _reportsError = null);
       }
@@ -237,6 +272,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   void dispose() {
     _bannerTimer?.cancel();
     _searchDebounce?.cancel();
+    StoreCashRepository.changes.removeListener(_cashEntriesChanged);
     _syncProgressSubscription?.cancel();
     _bannerController.dispose();
 
@@ -781,6 +817,8 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
 
   /// شبكة خدمات مدمجة: أيقونة ونص قصير لكل خدمة، ثلاثة في كل صف.
   Widget _buildServicesGrid(MerchantDashboardState state) => ServiceGrid(
+    // Seven shortcuts read better as four and three than with one left over.
+    columns: _managesStore && _recordsCash ? 4 : 3,
     items: [
       ServiceItem(
         label: 'تسجيل دين',
@@ -800,12 +838,21 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
         accent: AppColors.secondary,
         onTap: _openAddCustomer,
       ),
-      ServiceItem(
-        label: 'كشف حساب',
-        icon: AppIcons.statement,
-        accent: AppColors.primary,
-        onTap: () => _switchTab(1),
-      ),
+      // The server makes statements for keepers of the books only.
+      if (_keepsBooks)
+        ServiceItem(
+          label: 'كشف حساب',
+          icon: AppIcons.statement,
+          accent: AppColors.primary,
+          onTap: () => _switchTab(1),
+        ),
+      if (_recordsCash)
+        ServiceItem(
+          label: 'المصروفات',
+          icon: Icons.trending_down_rounded,
+          accent: AppColors.warning,
+          onTap: _openCashEntries,
+        ),
       ServiceItem(
         label: 'النزاعات',
         icon: AppIcons.dispute,
@@ -1533,6 +1580,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
       state.currencyCode,
       ...state.supportedCurrencies,
       ...state.ledgerEntries.map((e) => e.currencyCode),
+      if (_keepsBooks) ..._cashEntries.map((e) => e.currency),
     }.map((s) => s.toUpperCase()).toSet();
     final currency = currencies.contains(_analyticsCurrency)
         ? _analyticsCurrency!
@@ -1551,6 +1599,26 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
         '\u2066${formatter.format(Money.fromMinorUnits(minor).toDouble())}\u2069 $symbol';
     final date = DateFormat('yyyy/MM/dd', 'ar');
     final ratio = report.paymentRatio;
+    final profit = StoreProfit.calculate(
+      ledger: state.ledgerEntries,
+      cash: _cashEntries,
+      currency: currency,
+      start: report.start,
+      now: now,
+      periods: [for (final b in report.buckets) (b.start, b.end)],
+    );
+    (String, String) bucketLabel(DateTime start, DateTime end) => (
+      _analyticsDays == 7
+          ? DateFormat('EEEE d/M', 'ar').format(start)
+          : _analyticsDays == 365
+          ? DateFormat('MMMM yyyy', 'ar').format(start)
+          : '${date.format(start)} – ${date.format(end.subtract(const Duration(microseconds: 1)))}',
+      _analyticsDays == 7
+          ? DateFormat('EEE', 'ar').format(start)
+          : _analyticsDays == 365
+          ? DateFormat('MMM', 'ar').format(start)
+          : DateFormat('d/M').format(start),
+    );
 
     final customerDebts = <BusinessCustomerModel, double>{};
     for (final customer in state.dashboardCustomers.where(
@@ -1588,6 +1656,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             ledgerEntries: state.ledgerEntries,
             balances: customers.balances,
             customerNames: customers.names,
+            profit: _keepsBooks && !profit.isEmpty ? profit : null,
           ),
         );
       } catch (error) {
@@ -1743,6 +1812,20 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               style: AppTypography.caption(),
             ),
             const SizedBox(height: 14),
+            // What the store earns and spends is for those who keep its books.
+            if (_keepsBooks) ...[
+              ProfitSection(
+                key: ValueKey('profit-$currency-$_analyticsDays'),
+                profit: profit,
+                money: amount,
+                plain: (v) => formatter.format(v / Money.factor),
+                labels: [
+                  for (final b in profit.buckets) bucketLabel(b.start, b.end),
+                ],
+                onOpenEntries: _openCashEntries,
+              ),
+              const SizedBox(height: 14),
+            ],
             AnalyticsCard(
               title: 'حركة المدين والدائن',
               subtitle:
@@ -1753,16 +1836,8 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 rows: [
                   for (final b in report.buckets)
                     (
-                      _analyticsDays == 7
-                          ? DateFormat('EEEE d/M', 'ar').format(b.start)
-                          : _analyticsDays == 365
-                          ? DateFormat('MMMM yyyy', 'ar').format(b.start)
-                          : '${date.format(b.start)} – ${date.format(b.end.subtract(const Duration(microseconds: 1)))}',
-                      _analyticsDays == 7
-                          ? DateFormat('EEE', 'ar').format(b.start)
-                          : _analyticsDays == 365
-                          ? DateFormat('MMM', 'ar').format(b.start)
-                          : DateFormat('d/M').format(b.start),
+                      bucketLabel(b.start, b.end).$1,
+                      bucketLabel(b.start, b.end).$2,
                       b.debit,
                       b.credit,
                     ),
@@ -1833,6 +1908,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   /// Advanced accounting and the trial balance: also the accountant.
   bool get _keepsBooks =>
       const {'owner', 'admin', 'accountant'}.contains(_role);
+
+  /// Expenses and cash income: also the cashier, for their own entries.
+  bool get _recordsCash => StoreCashRepository.roles.contains(_role);
 
   static const _roleLabels = {
     'owner': 'المالك',
@@ -1906,6 +1984,23 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                       : '${state.supportedCurrencies.length} عملات مفعّلة',
                   onTap: () =>
                       Navigator.pushNamed(context, AppRoutes.currencySettings),
+                ),
+              if (_role == 'owner')
+                _profileSettingsTile(
+                  icon: Icons.groups_outlined,
+                  title: 'الموظفون',
+                  subtitle: 'ادعُ من يعمل معك وحدد دوره وصلاحياته',
+                  note: 'الدعوة والتعديل يحتاجان إنترنت',
+                  onTap: () => StoreTeamScreen.open(context, state.businessId),
+                ),
+              if (_recordsCash)
+                _profileSettingsTile(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'المصروفات والدخل',
+                  subtitle: _keepsBooks
+                      ? 'ما يصرفه المتجر وما يقبضه نقدًا'
+                      : 'تسجيل ما صرفته أو قبضته نقدًا',
+                  onTap: _openCashEntries,
                 ),
               if (_keepsBooks)
                 _profileSettingsTile(

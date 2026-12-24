@@ -15,8 +15,12 @@ Production-ready Edge Functions implemented under Deno runtime with full TypeScr
    - Links customer to business via `add_business_customer` and optionally `request_customer_link`.
 
 3. **`member-invite`**
-   - Lets an owner/admin invite a registered employee by phone number.
-   - Resolves the phone only inside the server, rate-limits lookups, and never exposes `auth.users` to the mobile app.
+   - Retired: answers `410 feature_disabled`. Staff are invited through the
+     `invite_store_member` / `respond_store_invite` database functions.
+
+3. **`notebook-backup`**
+   - Saves and reads the opt-in cloud copy of a device notebook.
+   - Encrypts with a key derived from `PHONE_ENCRYPTION_KEY`, bound to the account.
 
 3. **`signed-document-upload`**
    - Creates temporary signed upload sessions for `ledger-documents`.

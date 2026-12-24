@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/router/app_routes.dart';
 import '../../../core/database/app_database.dart';
 import '../../customer/data/customer_outbox.dart';
+import '../../store_cash/data/store_cash_repository.dart';
 import 'controllers/auth_controller.dart';
 
 Future<void> confirmAccountSignOut(BuildContext context, WidgetRef ref) async {
@@ -92,6 +93,9 @@ Future<int> _unsentOperations() async {
   } catch (_) {}
   try {
     count += (await CustomerOutbox().list(owner)).length;
+  } catch (_) {}
+  try {
+    count += await StoreCashRepository.instance.unsentCount(owner);
   } catch (_) {}
   return count;
 }

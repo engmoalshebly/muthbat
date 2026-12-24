@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../local_ledger/local_ledger_store.dart';
+import '../../../store_team/presentation/store_invites_screen.dart';
 import '../controllers/auth_controller.dart';
 import '../workspace_navigation.dart';
 
@@ -201,7 +202,9 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
                 auth.businessAccessChecked &&
                         auth.activeBusinessId != null &&
                         auth.businessRole != null
-                    ? 'نشاطي التجاري'
+                    ? auth.businessRole == 'owner'
+                          ? 'نشاطي التجاري'
+                          : 'المتجر الذي أعمل فيه'
                     : auth.requiresBusinessSetup
                     ? 'إعداد النشاط التجاري'
                     : 'الرجوع إلى حساب التاجر',
@@ -216,6 +219,14 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
                     : 'اضغط للتحقق من عضوية نشاطك التجاري وفتحه',
                 Icons.storefront_outlined,
                 () => _open('merchant'),
+              ),
+            // An owner, or someone already working in a store, can't join one.
+            if (auth.activeBusinessId == null)
+              _tile(
+                'دعوات العمل',
+                'دعاك صاحب متجر للعمل معه؟ اقبل دعوته من هنا',
+                Icons.mail_outline_rounded,
+                () => StoreInvitesScreen.open(context),
               ),
           ] else
             _tile(
