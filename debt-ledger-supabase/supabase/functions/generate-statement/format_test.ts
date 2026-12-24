@@ -5,6 +5,7 @@ import {
   formatDateInZone,
   formatDateTimeInZone,
   formatPeriodEnd,
+  readableEntryDescription,
   signedDocumentAmount,
   slashDate,
 } from "./format.ts";
@@ -57,6 +58,17 @@ Deno.test("amounts are grouped with at least two decimals", () => {
   assertEquals(documentAmount(-40), "40.00");
   assertEquals(signedDocumentAmount(-250.5), "250.50 له");
   assertEquals(signedDocumentAmount(1200), "1,200.00");
+});
+
+Deno.test("a corrected entry is described without the disputed entry's id", () => {
+  const written = "قيمة مصححة للعملية c7afb9d8-2624-413f-87e1-4b781d406785";
+  assertEquals(readableEntryDescription(written), "قيمة مصححة بعد اعتراض");
+  assertEquals(readableEntryDescription(` ${written} `), "قيمة مصححة بعد اعتراض");
+  // What a person wrote stays, however similar.
+  for (const own of ["بضاعة", "قيمة مصححة للعملية رقم 12", `${written} حسب الاتفاق`]) {
+    assertEquals(readableEntryDescription(own), own);
+  }
+  assertEquals(readableEntryDescription(null), "");
 });
 
 Deno.test("currencies are named in Arabic, unknown codes as themselves", () => {

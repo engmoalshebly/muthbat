@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, type Dispute, type Entry, type StoreCustomer } from './api';
 import { Icon } from './Icon';
 import {
-  countText, dateText, disputeReasonNames, disputeStatusNames, entryNames, minutesLeft, moneyText, sideNames,
+  countText, dateText, disputeReasonNames, disputeStatusNames, entryNames, entryText, minutesLeft, moneyText, sideNames,
 } from './logic';
 import { Empty, needReason, Problem, ReasonField, Sheet, Title, useFreshCode, type Fail } from './ui';
 
@@ -161,7 +161,7 @@ export function StoreView({ store, fail, back }: { store: OpenStore; fail: Fail;
                 <tbody>
                   {view.list.map((e) => (
                     <tr key={e.id}>
-                      <td data-label="العملية"><strong>{entryNames[e.type] ?? e.type}</strong><small>{e.description}</small></td>
+                      <td data-label="العملية"><strong>{entryNames[e.type] ?? e.type}</strong><small>{entryText(e.description)}</small></td>
                       <td data-label="المبلغ">{moneyText(e.amount, e.currency)}<small>{e.direction === 'debit' ? 'على العميل' : 'للعميل'}</small></td>
                       <td data-label="التاريخ" className="date">{dateText(e.occurred_at)}</td>
                       <td data-label="سجّلها">{e.by ?? '—'}</td>
@@ -222,7 +222,7 @@ function DisputeView({ dispute: d, busy, close, closeText }: { dispute: Dispute;
           <dl className="card facts pad">
             <div><dt>العملية</dt><dd>{entryNames[d.entry.type] ?? d.entry.type}</dd></div>
             <div><dt>المبلغ</dt><dd>{moneyText(d.entry.amount, d.entry.currency)}</dd></div>
-            <div><dt>الوصف</dt><dd>{d.entry.description}</dd></div>
+            <div><dt>الوصف</dt><dd>{entryText(d.entry.description)}</dd></div>
             <div><dt>التاريخ</dt><dd>{dateText(d.entry.occurred_at)}</dd></div>
             <div><dt>سجّلها</dt><dd>{d.entry.by ?? '—'}</dd></div>
             <div><dt>المرفقات</dt><dd>{d.attachments ? `${d.attachments}، لا تُعرض هنا` : 'لا توجد'}</dd></div>

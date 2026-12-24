@@ -58,6 +58,12 @@ export const disputeReasonNames: Record<string, string> = {
 export const entryNames: Record<string, string> = {
   opening_balance: 'رصيد افتتاحي', debt: 'دين', payment: 'دفعة', discount: 'خصم', reversal: 'عكس قيد',
 };
+const serverCorrection = /^قيمة مصححة للعملية [0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** An entry's description without the raw id that resolve_dispute writes in a corrected amount. */
+export const entryText = (description: string | null | undefined) =>
+  serverCorrection.test((description ?? '').trim()) ? 'قيمة مصححة بعد اعتراض' : description ?? '';
+
 export const checkNames: Record<string, string> = {
   ar_reconciliation: 'رصيد العميل يطابق الدفتر المحاسبي', balance_drift: 'الرصيد المحفوظ يطابق مجموع القيود',
   journal_unbalanced: 'كل قيد محاسبي متوازن', journal_missing: 'كل عملية لها قيد محاسبي',

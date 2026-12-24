@@ -84,6 +84,21 @@ export function signedDocumentAmount(amount: number): string {
   return value < 0 ? `${documentAmount(value)} له` : documentAmount(value);
 }
 
+const serverCorrection =
+  /^قيمة مصححة للعملية [0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/**
+ * An entry's description as people read it. resolve_dispute describes a
+ * corrected amount by the id of the disputed entry; statements call it what
+ * the app calls it. Anything a person wrote is returned as it is.
+ */
+export function readableEntryDescription(
+  description: string | null | undefined,
+): string {
+  const text = (description ?? "").trim();
+  return serverCorrection.test(text) ? "قيمة مصححة بعد اعتراض" : text;
+}
+
 export type CurrencyLabel = { name: string; symbol: string };
 
 const currencyLabels: Record<string, CurrencyLabel> = {
