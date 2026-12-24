@@ -7,8 +7,14 @@ import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_scale.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/database/app_database.dart';
+import '../../../core/security/cloud_session.dart';
+import '../../../core/services/cloud_error_text.dart';
 import '../../../shared/widgets/thread_components.dart';
 import '../../../shared/widgets/top_notice.dart';
+import '../../customer/data/customer_outbox.dart';
+import '../../customer/data/customer_repository.dart';
+import '../data/shop_local_store.dart';
 import '../data/shop_request_repository.dart';
 import 'shop_request_widgets.dart';
 
@@ -55,12 +61,24 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
   Timer? _poll;
   RealtimeChannel? _channel;
 
+  /// The customer's side opens from this device and sends from the outbox;
+  /// the merchant's side talks to the server directly.
+  final _local = ShopLocalStore();
+  late final _sender = CustomerRepository();
+  late final String? _owner = _isCustomer
+      ? AppDatabase.instance.accountId
+      : null;
+  List<QueuedShopMessage> _queue = const [];
+  bool _offline = false;
+  int _version = 0;
+
   bool get _isCustomer => widget.workspace == 'customer';
-  String? get _me => _repository.userId;
+  String? get _me => _owner ?? _repository.userId;
 
   @override
   void initState() {
     super.initState();
+    if (_owner != null) CustomerOutbox.changes.addListener(_reload);
     _load();
     _poll = Timer.periodic(
       const Duration(seconds: 12),
@@ -89,13 +107,101 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
   @override
   void dispose() {
     _poll?.cancel();
+    CustomerOutbox.changes.removeListener(_reload);
     if (_channel != null) Supabase.instance.client.removeChannel(_channel!);
     _input.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
+  void _reload() => unawaited(_load(silent: true));
+
+  /// False once a newer load started or another account was opened.
+  bool _isCurrent(String owner, int version) =>
+      mounted && version == _version && AppDatabase.instance.accountId == owner;
+
+  Future<void> _showLocal(
+    String owner,
+    ShopThread? thread,
+    int version, {
+    bool? offline,
+    String? error,
+  }) async {
+    if (!_isCurrent(owner, version)) return;
+    final queue = await _local.queued(owner, requestId: widget.requestId);
+    if (!_isCurrent(owner, version)) return;
+    final sent = {for (final m in thread?.messages ?? _messages) m.id};
+    final grew = queue.length + sent.length != _queue.length + _messages.length;
+    setState(() {
+      _queue = queue;
+      if (thread != null) {
+        _request = thread.request;
+        _messages = thread.messages;
+        _entries = {..._entries, ...thread.entries};
+      } else if (_request == null ||
+          ShopRequestStatus.isLocal(_request!.status)) {
+        // Written here and not sent yet: the first message is the request.
+        _request = ShopLocalStore.newRequests(queue, owner: owner).firstOrNull;
+      }
+      _offline = offline ?? _offline;
+      _error = error;
+      // Before the server answers, an empty thread is still loading.
+      if (_request != null || offline != null) _loading = false;
+    });
+    if (grew) _scrollToEnd();
+  }
+
+  Future<void> _loadCustomer(String owner) async {
+    final version = ++_version;
+    try {
+      await _showLocal(
+        owner,
+        _messages.isEmpty ? await _local.thread(owner, widget.requestId) : null,
+        version,
+      );
+    } catch (_) {
+      // An unreadable copy is replaced by the next download.
+    }
+    try {
+      if (_repository.userId == null) throw CloudSessionUnavailable();
+      await _sender.flushOutbox();
+      final request = await _repository.request(widget.requestId);
+      if (!_isCurrent(owner, version)) return;
+      if (request == null) {
+        await _local.removeThread(owner, widget.requestId);
+        if (!_isCurrent(owner, version)) return;
+        // Not visible to this account any more, or not created yet.
+        _request = null;
+        _messages = const [];
+        await _showLocal(owner, null, version, offline: false);
+        if (_isCurrent(owner, version) && _request == null) {
+          setState(() => _error = 'هذا الطلب غير متاح لحسابك.');
+        }
+        return;
+      }
+      final thread = await _local.fetchThread(
+        owner,
+        _repository,
+        request,
+        known: _entries,
+      );
+      await _showLocal(owner, thread, version, offline: false);
+    } catch (e) {
+      if (!_isCurrent(owner, version)) return;
+      final offline = isOfflineError(e);
+      await _showLocal(
+        owner,
+        null,
+        version,
+        offline: offline,
+        error: offline ? null : ShopRequestRepository.errorText(e),
+      );
+    }
+  }
+
   Future<void> _load({bool silent = false}) async {
+    final owner = _owner;
+    if (owner != null) return _loadCustomer(owner);
     try {
       final results = await Future.wait([
         _repository.request(widget.requestId),
@@ -147,6 +253,7 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
     final item =
         retry ?? _PendingSend(_input.text.trim(), _replyTo?.id, _attach);
     if (item.body.isEmpty) return;
+    if (_owner != null) return _queueMessage(_owner, item);
     if (retry == null) {
       setState(() {
         _pending.add(item);
@@ -179,6 +286,53 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
         ),
       );
     }
+  }
+
+  /// Keeps the message on this device; the outbox sends it now or later.
+  Future<void> _queueMessage(String owner, _PendingSend item) async {
+    // Cleared before saving, so a second tap cannot send it again.
+    setState(() {
+      _input.clear();
+      _replyTo = null;
+      _attach = null;
+    });
+    try {
+      await _local.enqueue(
+        owner,
+        requestId: widget.requestId,
+        messageId: item.id,
+        body: item.body,
+        replyTo: item.replyTo,
+        entry: item.entry,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (_input.text.isEmpty) _input.text = item.body;
+        _attach ??= item.entry;
+      });
+      TopNotice.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تعذر حفظ الرسالة على جهازك. أعد المحاولة.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+  }
+
+  /// A refused first message holds the later ones back, so all go again.
+  Future<void> _retryQueued() async {
+    for (final m in _queue.where((m) => m.failed)) {
+      await _sender.retryAction(m.actionId);
+    }
+  }
+
+  Future<void> _discardQueued(QueuedShopMessage message) async {
+    if (message.businessCustomerId == null) {
+      return _sender.discardAction(message.actionId);
+    }
+    await _sender.discardShopRequest(widget.requestId);
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _changeStatus(String status) async {
@@ -244,12 +398,20 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => _EntryPicker(
-        repository: _repository,
-        businessCustomerId: request.businessCustomerId,
-      ),
+      builder: (_) =>
+          _EntryPicker(load: () => _attachable(request.businessCustomerId)),
     );
     if (picked != null && mounted) setState(() => _attach = picked);
+  }
+
+  Future<List<ShopLinkedEntry>> _attachable(String businessCustomerId) async {
+    try {
+      return await _repository.recentEntries(businessCustomerId);
+    } catch (e) {
+      final owner = _owner;
+      if (owner == null || !isOfflineError(e)) rethrow;
+      return _local.recentEntries(owner, businessCustomerId);
+    }
   }
 
   Widget _actionButton(
@@ -418,14 +580,18 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
-            : _error != null && request == null
+            : request == null
             ? ListView(
                 children: [
                   ThreadEmptyState(
                     icon: Icons.cloud_off_rounded,
                     color: AppColors.warning,
-                    title: 'تعذر فتح الطلب',
-                    message: _error!,
+                    title: _offline
+                        ? 'لم تُنزّل هذه المحادثة بعد'
+                        : 'تعذر فتح الطلب',
+                    message:
+                        _error ??
+                        'تُنزَّل تلقائيًا عند توفر الإنترنت، وبعدها تفتحها دون اتصال.',
                     action: FilledButton.icon(
                       onPressed: _load,
                       icon: const Icon(Icons.refresh_rounded, size: 18),
@@ -436,37 +602,45 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
               )
             : Column(
                 children: [
-                  if (request != null)
-                    ThreadCard(
-                      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            'تفاصيل الطلب',
-                            style: AppTypography.caption(
-                              color: AppColors.textMuted,
-                            ),
+                  ThreadCard(
+                    margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'تفاصيل الطلب',
+                          style: AppTypography.caption(
+                            color: AppColors.textMuted,
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            request.subject,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: AppTypeSize.detail,
-                              height: 1.5,
-                              color: AppColors.textPrimary,
-                            ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          request.subject,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: AppTypeSize.detail,
+                            height: 1.5,
+                            color: AppColors.textPrimary,
                           ),
-                          if (actions.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            Row(children: actions),
-                          ],
+                        ),
+                        if (actions.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Row(children: actions),
                         ],
+                      ],
+                    ),
+                  ),
+                  if (_acting) const LinearProgressIndicator(minHeight: 2),
+                  if (_offline)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
+                      child: ComposerBanner(
+                        icon: Icons.offline_pin_outlined,
+                        text:
+                            'نعرض المحفوظ على جهازك. تُرسل رسائلك تلقائيًا عند الاتصال.',
                       ),
                     ),
-                  if (_acting) const LinearProgressIndicator(minHeight: 2),
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
@@ -549,6 +723,49 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
         ),
       );
     }
+    final refused = _queue.any((q) => q.failed && q.businessCustomerId != null);
+    for (final q in _queue) {
+      items.add(
+        ThreadBubble(
+          body: q.body,
+          mine: true,
+          sending: !q.failed,
+          failed: q.failed,
+          statusText: q.failed
+              ? null
+              : refused
+              ? 'تنتظر إرسال الطلب'
+              : _offline
+              ? 'تُرسل عند الاتصال'
+              : null,
+          header: _header(
+            q.replyTo == null ? null : byId[q.replyTo],
+            q.entry,
+            !q.failed,
+          ),
+          onRetry: q.failed ? _retryQueued : null,
+        ),
+      );
+      if (q.failed) {
+        items.add(
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  q.error ?? 'رفض الخادم الرسالة',
+                  style: AppTypography.caption(color: AppColors.error),
+                ),
+              ),
+              TextButton(
+                onPressed: () => _discardQueued(q),
+                style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                child: const Text('حذف'),
+              ),
+            ],
+          ),
+        );
+      }
+    }
     for (final p in _pending) {
       items.add(
         ThreadBubble(
@@ -630,12 +847,8 @@ class _ShopRequestChatScreenState extends State<ShopRequestChatScreen> {
 }
 
 class _EntryPicker extends StatefulWidget {
-  const _EntryPicker({
-    required this.repository,
-    required this.businessCustomerId,
-  });
-  final ShopRequestRepository repository;
-  final String businessCustomerId;
+  const _EntryPicker({required this.load});
+  final Future<List<ShopLinkedEntry>> Function() load;
 
   @override
   State<_EntryPicker> createState() => _EntryPickerState();
@@ -648,8 +861,8 @@ class _EntryPickerState extends State<_EntryPicker> {
   @override
   void initState() {
     super.initState();
-    widget.repository
-        .recentEntries(widget.businessCustomerId)
+    widget
+        .load()
         .then((v) {
           if (mounted) setState(() => _entries = v);
         })

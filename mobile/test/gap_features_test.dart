@@ -66,14 +66,6 @@ class _FakeShopRequestRepository implements ShopRequestRepository {
       const [];
 
   @override
-  Future<String> createRequest({
-    required String requestId,
-    required String messageId,
-    required String businessCustomerId,
-    required String body,
-  }) async => requestId;
-
-  @override
   Future<void> sendMessage({
     required String requestId,
     required String messageId,

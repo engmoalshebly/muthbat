@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../security/cloud_session.dart';
+
 /// Whether [error] means the server could not be reached.
 bool isNetworkError(Object error) {
   if (error is SocketException ||
@@ -15,6 +17,11 @@ bool isNetworkError(Object error) {
       message.contains('SocketException') ||
       message.contains('ClientException');
 }
+
+/// Whether the work can simply wait for a connection: no network, or a
+/// session that is renewed once there is one. Not a fault to report in red.
+bool isOfflineError(Object error) =>
+    error is CloudSessionUnavailable || isNetworkError(error);
 
 /// Converts server/network failures of online-only features to Arabic text.
 ///

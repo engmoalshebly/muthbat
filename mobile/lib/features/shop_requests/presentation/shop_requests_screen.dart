@@ -6,17 +6,25 @@ import '../../../app/router/app_routes.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/security/cloud_session.dart';
+import '../../../core/services/cloud_error_text.dart';
 import '../../../shared/widgets/account_components.dart';
 import '../../../shared/widgets/home_components.dart';
 import '../../../shared/widgets/thread_components.dart';
 import '../../../shared/widgets/top_notice.dart';
+import '../../customer/data/customer_outbox.dart';
+import '../../customer/data/customer_repository.dart';
+import '../data/shop_local_store.dart';
 import '../data/shop_request_repository.dart';
 import 'shop_request_chat_screen.dart';
 import 'shop_request_widgets.dart';
 
 /// A relationship the customer can send a request to.
 class ShopRequestTarget {
-  const ShopRequestTarget({required this.businessCustomerId, required this.name});
+  const ShopRequestTarget({
+    required this.businessCustomerId,
+    required this.name,
+  });
   final String businessCustomerId, name;
 }
 
@@ -85,38 +93,113 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
   Map<String, String> _names = const {};
   String? _error;
   bool _loading = true;
+  final _local = ShopLocalStore();
+  late final _actions = CustomerRepository();
+  late final String? _owner = AppDatabase.instance.accountId;
+
+  /// The saved requests are shown because the server cannot be reached, and
+  /// whether there were any saved requests to show.
+  bool _offline = false, _saved = false;
+  int _version = 0;
   String _filter = 'open';
   Timer? _poll;
 
   @override
   void initState() {
     super.initState();
+    if (widget.isCustomer) CustomerOutbox.changes.addListener(_reload);
     _load();
-    _poll = Timer.periodic(const Duration(seconds: 30), (_) => _load(silent: true));
+    _poll = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _load(silent: true),
+    );
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    CustomerOutbox.changes.removeListener(_reload);
     super.dispose();
+  }
+
+  void _reload() => unawaited(_load(silent: true));
+
+  /// False once a newer load started or another account was opened.
+  bool _isCurrent(int version) =>
+      mounted &&
+      version == _version &&
+      AppDatabase.instance.accountId == _owner;
+
+  /// Shows [rows] together with the requests still waiting to be sent.
+  Future<void> _showCustomer(List<ShopRequest> rows, int version) async {
+    if (!_isCurrent(version)) return;
+    final known = {for (final r in rows) r.id};
+    final waiting = _owner == null
+        ? const <ShopRequest>[]
+        : ShopLocalStore.newRequests(
+            await _local.queued(_owner),
+            owner: _owner,
+            businessCustomerId: widget.businessCustomerId,
+          );
+    if (!_isCurrent(version)) return;
+    setState(() {
+      _requests = [...waiting.where((r) => !known.contains(r.id)), ...rows];
+      _names = {for (final t in widget.targets!) t.businessCustomerId: t.name};
+      _loading = false;
+    });
+  }
+
+  /// Opens from this device at once, then refreshes from the server.
+  Future<void> _loadCustomer() async {
+    final version = ++_version;
+    var saved = const <ShopRequest>[];
+    try {
+      if (_owner != null) {
+        final rows = await _local.requests(
+          _owner,
+          businessCustomerId: widget.businessCustomerId,
+        );
+        _saved = rows != null;
+        saved = rows ?? const [];
+        if (_saved) await _showCustomer(saved, version);
+      }
+    } catch (_) {
+      // Unreadable saved rows are replaced by the next download.
+    }
+    try {
+      if (_repository.userId == null) throw CloudSessionUnavailable();
+      if (_owner != null) await _actions.flushOutbox();
+      final rows = await _repository.customerRequests(
+        businessCustomerId: widget.businessCustomerId,
+      );
+      if (!_isCurrent(version)) return;
+      _offline = false;
+      _error = null;
+      await _showCustomer(rows, version);
+      if (_owner != null) {
+        await _local.saveRequests(
+          _owner,
+          rows,
+          businessCustomerId: widget.businessCustomerId,
+        );
+      }
+    } catch (e) {
+      if (!_isCurrent(version)) return;
+      _offline = isOfflineError(e);
+      _error = _offline ? null : ShopRequestRepository.errorText(e);
+      await _showCustomer(saved, version);
+    }
   }
 
   Future<void> _load({bool silent = false}) async {
     if (!silent && mounted) setState(() => _loading = _requests.isEmpty);
+    if (widget.isCustomer) return _loadCustomer();
     try {
-      final rows = widget.isCustomer
-          ? await _repository.customerRequests(
-              businessCustomerId: widget.businessCustomerId,
-            )
-          : await _repository.merchantRequests(
-              widget.businessId!,
-              businessCustomerId: widget.businessCustomerId,
-            );
-      final names = widget.isCustomer
-          ? {
-              for (final t in widget.targets!) t.businessCustomerId: t.name,
-            }
-          : await _merchantNames(rows.map((r) => r.businessCustomerId));
+      final rows = await _repository.merchantRequests(
+        widget.businessId!,
+        businessCustomerId: widget.businessCustomerId,
+      );
+      final names = await _merchantNames(rows.map((r) => r.businessCustomerId));
       if (!mounted) return;
       setState(() {
         _requests = rows;
@@ -148,7 +231,8 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
         wanted,
       );
       for (final row in direct) {
-        result[row['id'] as String] = row['local_display_name'] as String? ?? '';
+        result[row['id'] as String] =
+            row['local_display_name'] as String? ?? '';
       }
       final missing = wanted.where((id) => !result.containsKey(id)).toList();
       if (missing.isNotEmpty) {
@@ -170,8 +254,10 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
   }
 
   List<ShopRequest> get _visible => switch (_filter) {
-    'open' => _requests.where((r) => ShopRequestStatus.isOpen(r.status)).toList(),
-    'closed' => _requests.where((r) => !ShopRequestStatus.isOpen(r.status)).toList(),
+    'open' =>
+      _requests.where((r) => ShopRequestStatus.isOpen(r.status)).toList(),
+    'closed' =>
+      _requests.where((r) => !ShopRequestStatus.isOpen(r.status)).toList(),
     _ => _requests,
   };
 
@@ -193,7 +279,9 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
     final targets = widget.targets ?? const [];
     if (targets.isEmpty) {
       TopNotice.of(context).showSnackBar(
-        const SnackBar(content: Text('لا يوجد محل مرتبط بحسابك لإرسال طلب إليه.')),
+        const SnackBar(
+          content: Text('لا يوجد محل مرتبط بحسابك لإرسال طلب إليه.'),
+        ),
       );
       return;
     }
@@ -204,19 +292,40 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
       builder: (_) => _NewRequestSheet(
         targets: targets,
         initialTarget: widget.businessCustomerId,
-        repository: _repository,
+        send: _create,
       ),
     );
-    if (created == null || !mounted) return;
-    await _load(silent: true);
-    if (!mounted) return;
-    final request = _requests.where((r) => r.id == created).firstOrNull;
-    if (request != null) await _openRequest(request);
+    if (created == null || !mounted || _owner == null) return;
+    final request =
+        ShopLocalStore.newRequests(
+          await _local.queued(_owner, requestId: created),
+          owner: _owner,
+        ).firstOrNull ??
+        _requests.where((r) => r.id == created).firstOrNull;
+    if (request != null && mounted) await _openRequest(request);
+  }
+
+  /// Saved on this device first; it is sent now, or when there is internet.
+  Future<void> _create(
+    String requestId,
+    String messageId,
+    String businessCustomerId,
+    String body,
+  ) async {
+    if (_owner == null) throw CloudSessionUnavailable();
+    await _local.enqueue(
+      _owner,
+      requestId: requestId,
+      messageId: messageId,
+      businessCustomerId: businessCustomerId,
+      body: body,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final title = widget.title ??
+    final title =
+        widget.title ??
         (widget.isCustomer ? 'مراسلة المتاجر' : 'طلبات العملاء');
     final open = _requests.where((r) => ShopRequestStatus.isOpen(r.status));
     final waiting = _requests
@@ -282,6 +391,15 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
               onSelected: (value) => setState(() => _filter = value),
             ),
           ),
+          if (_offline)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: ComposerBanner(
+                icon: Icons.offline_pin_outlined,
+                text:
+                    'نعرض المحفوظ على جهازك. تُرسل طلباتك وتتحدث الردود تلقائيًا عند الاتصال.',
+              ),
+            ),
           if (_error != null && _requests.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -328,10 +446,14 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
                   : Icons.move_to_inbox_outlined,
               title: _requests.isNotEmpty
                   ? 'لا توجد طلبات في هذا القسم'
+                  : widget.isCustomer && _offline && !_saved
+                  ? 'لم تُنزّل طلباتك السابقة بعد'
                   : widget.isCustomer
                   ? 'لا توجد طلبات'
                   : 'لا توجد طلبات واردة',
-              message: widget.isCustomer
+              message: widget.isCustomer && _offline && !_saved
+                  ? 'تُنزَّل تلقائيًا عند الاتصال. يمكنك كتابة طلب جديد الآن وسنرسله لاحقًا.'
+                  : widget.isCustomer
                   ? 'أرسل طلبًا للمحل، مثل طلب بضاعة أو استفسار عن حسابك، وتابع الرد هنا.'
                   : 'ستظهر هنا طلبات عملائك ومراسلاتهم، ويمكنك قبولها أو رفضها والرد عليها.',
             ),
@@ -369,11 +491,17 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
 class _NewRequestSheet extends StatefulWidget {
   const _NewRequestSheet({
     required this.targets,
-    required this.repository,
+    required this.send,
     this.initialTarget,
   });
   final List<ShopRequestTarget> targets;
-  final ShopRequestRepository repository;
+  final Future<void> Function(
+    String requestId,
+    String messageId,
+    String businessCustomerId,
+    String body,
+  )
+  send;
   final String? initialTarget;
 
   @override
@@ -385,11 +513,12 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
   // Stable across retries so a timed-out send never creates two requests.
   final _requestId = ShopRequestRepository.newId();
   final _messageId = ShopRequestRepository.newId();
-  late String? _target = widget.targets.any(
-    (t) => t.businessCustomerId == widget.initialTarget,
-  )
+  late String? _target =
+      widget.targets.any((t) => t.businessCustomerId == widget.initialTarget)
       ? widget.initialTarget
-      : (widget.targets.length == 1 ? widget.targets.single.businessCustomerId : null);
+      : (widget.targets.length == 1
+            ? widget.targets.single.businessCustomerId
+            : null);
   bool _sending = false;
   String? _error;
 
@@ -414,12 +543,7 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
       _error = null;
     });
     try {
-      await widget.repository.createRequest(
-        requestId: _requestId,
-        messageId: _messageId,
-        businessCustomerId: _target!,
-        body: text,
-      );
+      await widget.send(_requestId, _messageId, _target!, text);
       if (mounted) Navigator.pop(context, _requestId);
     } catch (e) {
       if (mounted) {
@@ -443,10 +567,13 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('طلب جديد للمحل', style: AppTypography.titleMedium(color: AppColors.textPrimary)),
+        Text(
+          'طلب جديد للمحل',
+          style: AppTypography.titleMedium(color: AppColors.textPrimary),
+        ),
         const SizedBox(height: 4),
         Text(
-          'يصل الطلب للتاجر مع إشعار، ويمكنكما المراسلة حوله حتى يُكمل.',
+          'يصل الطلب للتاجر مع إشعار، ويمكنكما المراسلة حوله حتى يُكمل. دون إنترنت يُحفظ على جهازك ويُرسل عند الاتصال.',
           style: AppTypography.caption(color: AppColors.textSecondary),
         ),
         const SizedBox(height: 16),
@@ -455,7 +582,10 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
           decoration: const InputDecoration(labelText: 'المحل'),
           items: [
             for (final t in widget.targets)
-              DropdownMenuItem(value: t.businessCustomerId, child: Text(t.name)),
+              DropdownMenuItem(
+                value: t.businessCustomerId,
+                child: Text(t.name),
+              ),
           ],
           onChanged: _sending ? null : (v) => setState(() => _target = v),
         ),
@@ -475,7 +605,10 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(_error!, style: AppTypography.bodySmall(color: AppColors.error)),
+            child: Text(
+              _error!,
+              style: AppTypography.bodySmall(color: AppColors.error),
+            ),
           ),
         FilledButton.icon(
           onPressed: _sending ? null : _send,

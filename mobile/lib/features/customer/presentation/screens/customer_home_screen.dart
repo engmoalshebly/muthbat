@@ -463,6 +463,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     final failedConfirms = failed
         .where((a) => _actionKind(a) == 'confirm')
         .length;
+    final failedMessages = failed
+        .where((a) => _actionKind(a) == 'shop_message')
+        .length;
     final controller = ref.read(customerControllerProvider.notifier);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -476,7 +479,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           title: Text(
             '$pending بانتظار الإرسال • ${failed.length} تعذّر إرساله',
           ),
-          subtitle: failedDisputes + failedConfirms == 0
+          subtitle: failedDisputes + failedConfirms + failedMessages == 0
               ? null
               : Text(
                   [
@@ -484,6 +487,8 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                       'الاعتراضات والردود: افتح «اعتراضاتي وردود المتاجر» لإعادة الإرسال.',
                     if (failedConfirms > 0)
                       'التأكيدات: أعد المحاولة من بطاقة القيد في «القيود».',
+                    if (failedMessages > 0)
+                      'الرسائل: افتح «مراسلة المتاجر» لإعادة الإرسال.',
                   ].join('\n'),
                 ),
         ),
@@ -532,24 +537,36 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
       );
     }
 
-    // 2. خطأ التحميل — رسالة واضحة مع إعادة المحاولة (بدل الصمت)
-    if (state.errorMessage != null && state.summaries.isEmpty) {
+    // 2. لا بيانات محفوظة بعد: لا نقول «لا ديون» قبل أن نعرف. أما قائمة
+    // محفوظة فارغة فهي نتيجة صحيحة وتُعرض كما هي دون إنترنت.
+    if (state.updatedAt == null &&
+        state.summaries.isEmpty &&
+        (state.isOffline || state.errorMessage != null)) {
+      final offline = state.isOffline;
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpace.section),
         children: [
           const SizedBox(height: 20),
           const SizedBox(height: 60),
-          const Icon(AppIcons.offline, size: 54, color: AppColors.error),
+          Icon(
+            offline ? Icons.cloud_download_outlined : AppIcons.offline,
+            size: 54,
+            color: offline ? AppColors.primary : AppColors.error,
+          ),
           const SizedBox(height: 16),
           Text(
-            'تعذر تحميل بياناتك',
+            offline
+                ? 'بياناتك لم تُنزّل على هذا الجهاز بعد'
+                : 'تعذر تحميل بياناتك',
             style: AppTypography.titleMedium(color: AppColors.textPrimary),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
           Text(
-            state.errorMessage!,
+            offline
+                ? 'تُنزَّل تلقائيًا عند توفر الإنترنت، وبعدها تتصفح حساباتك دون اتصال.'
+                : state.errorMessage!,
             style: AppTypography.bodySmall(color: AppColors.textSecondary),
             textAlign: TextAlign.center,
           ),
@@ -579,9 +596,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(AppSpace.section),
         children: [
-          const SizedBox(height: 20),
-          const SizedBox(height: 60),
-          if (state.phoneLinkError != null || state.errorMessage != null) ...[
+          if (_showsSavedData(state)) _savedDataBanner(state),
+          const SizedBox(height: 80),
+          if (state.phoneLinkError != null) ...[
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -607,7 +624,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    state.phoneLinkError ?? state.errorMessage!,
+                    state.phoneLinkError!,
                     style: AppTypography.bodySmall(
                       color: AppColors.textSecondary,
                     ),
@@ -665,32 +682,10 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
       children: [
         if (_selectedTab == 0)
           CustomerBalanceOverview(summaries: state.summaries),
-        if (state.isCached || state.errorMessage != null)
+        if (_showsSavedData(state))
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Material(
-              color: AppColors.warningLight,
-              borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-              child: ListTile(
-                dense: true,
-                leading: const Icon(
-                  Icons.cloud_off_outlined,
-                  size: 20,
-                  color: AppColors.warningStrong,
-                ),
-                title: Text(
-                  state.errorMessage != null
-                      ? 'تعذر التحديث؛ نعرض آخر بيانات محفوظة'
-                      : 'تعرض الآن بيانات محفوظة على الجهاز',
-                  style: AppTypography.caption(color: AppColors.textPrimary),
-                ),
-                trailing: IconButton(
-                  tooltip: 'إعادة المحاولة',
-                  onPressed: state.isLoading ? null : _refreshCustomerAccounts,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ),
-            ),
+            child: _savedDataBanner(state),
           ),
         if (_selectedTab == 0) ...[
           _buildHomeShortcuts(state),
@@ -704,6 +699,40 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           _buildPendingEntriesSection(state),
         ],
       ],
+    );
+  }
+
+  bool _showsSavedData(CustomerHomeState state) =>
+      state.isCached || state.isOffline || state.errorMessage != null;
+
+  /// Working without a connection is normal, so it is said calmly; only a
+  /// real failure is shown as a warning.
+  Widget _savedDataBanner(CustomerHomeState state) {
+    final failed = state.errorMessage != null;
+    return Material(
+      color: failed ? AppColors.warningLight : AppColors.primaryContainer,
+      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+      child: ListTile(
+        dense: true,
+        leading: Icon(
+          failed ? Icons.cloud_off_outlined : Icons.offline_pin_outlined,
+          size: 20,
+          color: failed ? AppColors.warningStrong : AppColors.primaryDark,
+        ),
+        title: Text(
+          failed
+              ? 'تعذر التحديث؛ نعرض آخر بيانات محفوظة'
+              : state.isOffline
+              ? 'بياناتك محفوظة على جهازك، وتتحدث تلقائيًا عند الاتصال'
+              : 'تعرض الآن بيانات محفوظة على الجهاز',
+          style: AppTypography.caption(color: AppColors.textPrimary),
+        ),
+        trailing: IconButton(
+          tooltip: 'إعادة المحاولة',
+          onPressed: state.isLoading ? null : _refreshCustomerAccounts,
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+      ),
     );
   }
 

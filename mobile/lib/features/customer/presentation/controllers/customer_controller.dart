@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import '../../../../core/services/cloud_error_text.dart';
 import '../../data/customer_repository.dart';
 import '../../data/customer_cache.dart';
 import '../../data/customer_local_store.dart';
@@ -12,6 +13,9 @@ import '../../data/models/customer_summary_model.dart';
 class CustomerHomeState {
   final List<Map<String, dynamic>> outbox;
   final bool isCached;
+
+  /// The last refresh could not reach the server; it repeats by itself.
+  final bool isOffline;
   final String? updatedAt;
   final bool isLoading;
   final bool hasCustomerAccount; // false = لا سجل customers مرتبط بالمستخدم
@@ -26,6 +30,7 @@ class CustomerHomeState {
   const CustomerHomeState({
     this.outbox = const [],
     this.isCached = false,
+    this.isOffline = false,
     this.updatedAt,
     this.isLoading = false,
     this.hasCustomerAccount = true,
@@ -41,6 +46,7 @@ class CustomerHomeState {
   CustomerHomeState copyWith({
     List<Map<String, dynamic>>? outbox,
     bool? isCached,
+    bool? isOffline,
     String? updatedAt,
     bool? isLoading,
     bool? hasCustomerAccount,
@@ -58,6 +64,7 @@ class CustomerHomeState {
     return CustomerHomeState(
       outbox: outbox ?? this.outbox,
       isCached: isCached ?? this.isCached,
+      isOffline: isOffline ?? this.isOffline,
       updatedAt: updatedAt ?? this.updatedAt,
       isLoading: isLoading ?? this.isLoading,
       hasCustomerAccount: hasCustomerAccount ?? this.hasCustomerAccount,
@@ -185,6 +192,7 @@ class CustomerController extends StateNotifier<CustomerHomeState> {
           state = CustomerHomeState(
             isLoading: false,
             isCached: true,
+            isOffline: state.isOffline,
             updatedAt: saved['updated_at'] as String?,
             customerId: saved['customer_id'] as String?,
             hasCustomerAccount: saved['customer_id'] != null,
@@ -238,6 +246,8 @@ class CustomerController extends StateNotifier<CustomerHomeState> {
           try {
             await _repository.refreshPhoneLinks();
           } catch (e) {
+            // Without a connection nothing is wrong with the phone number.
+            if (isOfflineError(e)) return false;
             requiresPhoneVerification = e is CustomerPhoneVerificationRequired;
             phoneLinkError = e
                 .toString()
@@ -267,7 +277,8 @@ class CustomerController extends StateNotifier<CustomerHomeState> {
       state = state.copyWith(
         isLoading: false,
         isCached: state.updatedAt != null,
-        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+        isOffline: isOfflineError(e),
+        errorMessage: isOfflineError(e) ? null : _repository.friendlyError(e),
       );
     } finally {
       _activeLoads--;
@@ -281,6 +292,7 @@ class CustomerController extends StateNotifier<CustomerHomeState> {
     _lastSuccessfulLoadAt = _now();
     state = state.copyWith(
       isCached: false,
+      isOffline: false,
       updatedAt: snapshot.updatedAt,
       isLoading: false,
       hasCustomerAccount: snapshot.customerId != null,

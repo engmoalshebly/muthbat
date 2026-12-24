@@ -9,6 +9,8 @@ import '../../../core/database/app_database.dart';
 import '../../../core/config/env.dart';
 import '../../../core/security/cloud_session.dart';
 import '../../../core/sync/user_contact_bootstrap.dart';
+import '../../shop_requests/data/shop_local_store.dart';
+import '../../shop_requests/data/shop_request_repository.dart';
 
 /// طبقة بيانات شاشة العميل — قراءة مباشرة من عروض Supabase العامة المحمية بـ RLS
 /// (`customer_business_summary`, `customer_link_requests`, `ledger_timeline`)
@@ -127,24 +129,41 @@ class CustomerRepository {
     try {
       final pending = await _outbox.list(owner);
       final elapsed = Stopwatch()..start();
-      for (final action
-          in pending.where((e) => e['status'] == 'pending').take(50)) {
+      // Store requests with an earlier message still here. Their later ones
+      // wait for it; every other action goes on.
+      final held = <Object?>{};
+      var sent = 0;
+      for (final action in pending) {
+        final payload = Map<String, dynamic>.from(
+          jsonDecode(action['payload'] as String) as Map,
+        );
+        final shop = payload['kind'] == ShopLocalStore.kind;
+        if (shop && held.contains(payload['request_id'])) continue;
+        if (action['status'] != 'pending') {
+          // Without its first message the request does not exist.
+          if (shop && payload['business_customer_id'] != null) {
+            held.add(payload['request_id']);
+          }
+          continue;
+        }
+        if (sent++ >= 50) return;
         if (elapsed.elapsed >= const Duration(seconds: 20)) return;
         if (userId != owner) return;
         try {
-          final result = await _client
-              .rpc(
-                'submit_customer_action',
-                params: {
-                  'p_request_id': action['id'],
-                  'p_payload': jsonDecode(action['payload'] as String),
-                },
-              )
-              .timeout(const Duration(seconds: 8));
-          if (userId != owner) return;
-          if (result is! Map || result['completed'] != true) {
-            throw StateError('لم يؤكد الخادم اكتمال الطلب');
+          if (shop) {
+            await _sendShopMessage(payload);
+          } else {
+            final result = await _client
+                .rpc(
+                  'submit_customer_action',
+                  params: {'p_request_id': action['id'], 'p_payload': payload},
+                )
+                .timeout(const Duration(seconds: 8));
+            if (result is! Map || result['completed'] != true) {
+              throw StateError('لم يؤكد الخادم اكتمال الطلب');
+            }
           }
+          if (userId != owner) return;
           await _outbox.complete(owner, action['id'] as String);
         } on PostgrestException catch (e) {
           // Missing deployment, rate limits and auth errors remain retryable.
@@ -161,7 +180,19 @@ class CustomerRepository {
             '42501',
             '55000',
           ].contains(e.code)) {
-            await _outbox.fail(owner, action['id'] as String, friendlyError(e));
+            if (shop && payload['business_customer_id'] != null) {
+              held.add(payload['request_id']);
+            }
+            await _outbox.fail(
+              owner,
+              action['id'] as String,
+              shop ? ShopRequestRepository.sendErrorText(e) : friendlyError(e),
+            );
+            continue;
+          }
+          // Too many messages in one conversation says nothing of the rest.
+          if (shop && e.code == '54000') {
+            held.add(payload['request_id']);
             continue;
           }
           return;
@@ -172,6 +203,27 @@ class CustomerRepository {
     } finally {
       _flushing = false;
     }
+  }
+
+  /// The first message of a request names the account and so creates it. The
+  /// message id is fixed, which makes a repeated send harmless.
+  Future<void> _sendShopMessage(Map<String, dynamic> payload) => _client
+      .rpc(
+        'send_shop_chat_message',
+        params: {
+          'p_request_id': payload['request_id'],
+          'p_message_id': payload['target_id'],
+          'p_workspace': 'customer',
+          'p_body': payload['body'],
+          'p_business_customer_id': payload['business_customer_id'],
+          'p_reply_to': payload['reply_to'],
+          'p_entry_id': (payload['entry'] as Map?)?['id'],
+        },
+      )
+      .timeout(const Duration(seconds: 8));
+
+  Future<void> discardShopRequest(String requestId) async {
+    if (userId != null) await _outbox.discardShopRequest(userId!, requestId);
   }
 
   Future<void> _enqueue(Map<String, dynamic> payload) async {
@@ -325,7 +377,7 @@ class CustomerRepository {
   void _requireOnlineSession() {
     final session = _client.auth.currentSession;
     if (!canUseCloudSession(session, userId)) {
-      throw StateError(
+      throw CloudSessionUnavailable(
         'بياناتك المحفوظة متاحة. اتصل بالإنترنت وسجّل الدخول لاستكمال التحديث أو إرسال العمليات.',
       );
     }

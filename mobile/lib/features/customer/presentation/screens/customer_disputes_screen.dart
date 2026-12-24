@@ -10,6 +10,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/services/push_notification_service.dart';
+import '../../../../core/services/cloud_error_text.dart';
 import '../../data/customer_disputes_repository.dart';
 import '../../data/customer_outbox.dart';
 import '../../data/customer_repository.dart';
@@ -122,10 +123,12 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
       await _actions.flushOutbox();
       if (!_current) return;
       await _repository.sync(_owner!);
-    } catch (_) {
+    } catch (e) {
       if (_current) {
         setState(
-          () => _error = 'تعذر تحديث الرد الآن. طلباتك محفوظة؛ حاول لاحقًا.',
+          () => _error = isOfflineError(e)
+              ? 'نعرض المحفوظ على جهازك. يتحدث وتُرسل طلباتك تلقائيًا عند الاتصال.'
+              : 'تعذر تحديث الرد الآن. طلباتك محفوظة؛ حاول لاحقًا.',
         );
       }
     } finally {

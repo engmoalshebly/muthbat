@@ -11,6 +11,8 @@ import '../../features/auth/presentation/controllers/auth_controller.dart';
 import '../../features/customer/data/customer_repository.dart';
 import '../../features/customer/data/customer_disputes_repository.dart';
 import '../../features/notifications/notification_repository.dart';
+import '../../features/shop_requests/data/shop_local_store.dart';
+import '../../features/shop_requests/data/shop_request_repository.dart';
 
 /// Account-wide synchronization stays alive when switching workspaces.
 /// Screens can open local projections without depending on this worker.
@@ -100,6 +102,8 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
             final home = await repo.fetchHomeSnapshot();
             if (!current()) return;
             await repo.syncLocalLedgers(home);
+            if (!current() || home.customerId == null) return;
+            await ShopLocalStore().sync(owner, ShopRequestRepository());
           } catch (e) {
             debugPrint('[AccountSync] customer refresh deferred: $e');
           }

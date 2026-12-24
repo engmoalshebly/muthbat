@@ -10,6 +10,8 @@ import '../data/shop_request_repository.dart';
 
 Color shopStatusColor(String status) => switch (status) {
   ShopRequestStatus.pending => AppColors.warning,
+  ShopRequestStatus.queued => AppColors.textMuted,
+  ShopRequestStatus.unsent => AppColors.error,
   ShopRequestStatus.accepted => AppColors.primary,
   ShopRequestStatus.completed => AppColors.success,
   ShopRequestStatus.declined => AppColors.error,
@@ -18,6 +20,8 @@ Color shopStatusColor(String status) => switch (status) {
 
 IconData shopStatusIcon(String status) => switch (status) {
   ShopRequestStatus.pending => Icons.hourglass_top_rounded,
+  ShopRequestStatus.queued => Icons.schedule_rounded,
+  ShopRequestStatus.unsent => Icons.error_outline_rounded,
   ShopRequestStatus.accepted => Icons.thumb_up_alt_outlined,
   ShopRequestStatus.completed => Icons.task_alt_rounded,
   ShopRequestStatus.declined => Icons.block_rounded,
@@ -64,16 +68,18 @@ class ShopEntryCard extends StatelessWidget {
               children: [
                 Text(
                   '${entry.typeLabel} • ${formatMoneyAmount(entry.amount, entry.currencyCode)}',
-                  style: AppTypography.bodySmall(color: color).copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
+                  style: AppTypography.bodySmall(
+                    color: color,
+                  ).copyWith(fontWeight: FontWeight.w500),
                 ),
                 if (entry.description.isNotEmpty)
                   Text(
                     entry.description,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTypography.caption(color: AppColors.textSecondary),
+                    style: AppTypography.caption(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 if (entry.occurredAt != null)
                   Text(
