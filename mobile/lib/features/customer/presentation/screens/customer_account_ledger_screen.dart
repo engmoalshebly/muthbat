@@ -12,6 +12,7 @@ import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../../../../shared/widgets/account_components.dart';
 import '../../../../shared/widgets/home_components.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../../core/services/cloud_error_text.dart';
 import '../../data/customer_ledger_pdf.dart';
 import '../../../../shared/widgets/top_notice.dart';
 import '../../data/customer_repository.dart';
@@ -53,7 +54,7 @@ class _CustomerAccountLedgerScreenState
   String _filter = 'all';
   String _query = '';
   late CustomerBusinessSummary _displaySummary = widget.summary;
-  bool _refreshing = false;
+  bool _refreshing = false, _offline = false;
 
   Future<void> _exportPdf() async {
     if (_exporting || _busy || !_current) return;
@@ -260,7 +261,15 @@ class _CustomerAccountLedgerScreenState
     } catch (e) {
       if (_current) {
         setState(() {
-          _error = _repository.friendlyError(e);
+          _offline = isOfflineError(e);
+          // An account without entries is complete as it is.
+          _error = !_offline
+              ? _repository.friendlyError(e)
+              : _rows.isNotEmpty
+              ? 'نعرض آخر حركات محفوظة. يكتمل الكشف تلقائيًا عند الاتصال.'
+              : widget.summary.entryCount == 0
+              ? null
+              : 'لم يُنزّل هذا الكشف على جهازك بعد. يُنزّل تلقائيًا عند توفر الإنترنت.';
           _cached = _rows.isNotEmpty;
         });
       }
@@ -668,25 +677,28 @@ class _CustomerAccountLedgerScreenState
                 margin: const EdgeInsets.only(top: 10),
                 padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
                 decoration: BoxDecoration(
-                  color: AppColors.error.withValues(alpha: .06),
+                  color: (_offline ? AppColors.primary : AppColors.error)
+                      .withValues(alpha: .06),
                   borderRadius: BorderRadius.circular(
                     AppDecorations.radiusControl,
                   ),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.cloud_off_rounded,
                       size: 18,
-                      color: AppColors.error,
+                      color: _offline ? AppColors.primaryDark : AppColors.error,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         _error!,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: AppTypeSize.caption,
-                          color: AppColors.error,
+                          color: _offline
+                              ? AppColors.textPrimary
+                              : AppColors.error,
                         ),
                       ),
                     ),

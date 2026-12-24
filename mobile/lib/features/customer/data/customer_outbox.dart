@@ -85,6 +85,26 @@ class CustomerOutbox {
     changes.value++;
   }
 
+  /// Drops a store request that was never created, with everything written in
+  /// it: without the request, the server would refuse those messages too.
+  Future<void> discardShopRequest(String owner, String requestId) async {
+    final db = await _database(owner);
+    await db.transaction((txn) async {
+      for (final row in await txn.query('customer_outbox')) {
+        final payload = jsonDecode(row['payload'] as String) as Map;
+        if (payload['kind'] == 'shop_message' &&
+            payload['request_id'] == requestId) {
+          await txn.delete(
+            'customer_outbox',
+            where: 'id=?',
+            whereArgs: [row['id']],
+          );
+        }
+      }
+    });
+    changes.value++;
+  }
+
   /// Replaces the content of a request the server refused and queues it
   /// again under the same request id; a refused request left no receipt.
   Future<void> revise(

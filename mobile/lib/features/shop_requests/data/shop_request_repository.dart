@@ -13,16 +13,25 @@ abstract final class ShopRequestStatus {
   static const completed = 'completed';
   static const cancelled = 'cancelled';
 
+  /// Only on this device: waiting for a connection, or refused by the server.
+  static const queued = 'queued';
+  static const unsent = 'unsent';
+
   static String label(String status) => switch (status) {
     pending => 'قيد الانتظار',
     accepted => 'مقبول',
     declined => 'مرفوض',
     completed => 'مكتمل',
     cancelled => 'ملغى',
+    queued => 'بانتظار الإرسال',
+    unsent => 'لم يُرسل',
     _ => status,
   };
 
-  static bool isOpen(String status) => status == pending || status == accepted;
+  static bool isLocal(String status) => status == queued || status == unsent;
+
+  static bool isOpen(String status) =>
+      status == pending || status == accepted || isLocal(status);
 }
 
 class ShopRequest {
@@ -51,6 +60,17 @@ class ShopRequest {
   final String id, businessCustomerId, businessId, customerUserId;
   final String subject, status;
   final DateTime createdAt, updatedAt;
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'business_customer_id': businessCustomerId,
+    'business_id': businessId,
+    'customer_user_id': customerUserId,
+    'subject': subject,
+    'status': status,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+  };
 }
 
 class ShopMessage {
@@ -81,6 +101,18 @@ class ShopMessage {
   final String id, requestId, senderUserId, senderWorkspace, body;
   final String? statusEvent, replyToMessageId, linkedEntryId;
   final DateTime createdAt;
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'request_id': requestId,
+    'sender_user_id': senderUserId,
+    'sender_workspace': senderWorkspace,
+    'body': body,
+    'status_event': statusEvent,
+    'reply_to_message_id': replyToMessageId,
+    'linked_entry_id': linkedEntryId,
+    'created_at': createdAt.toUtc().toIso8601String(),
+  };
 }
 
 /// ملخص قيد يُرفق بالرسالة أو يُعرض داخلها.
@@ -102,12 +134,24 @@ class ShopLinkedEntry {
     amount: (map['amount'] as num?)?.toDouble() ?? 0,
     currencyCode: (map['currency_code'] as String? ?? '').toUpperCase(),
     description: map['description'] as String? ?? '',
-    occurredAt: DateTime.tryParse(map['occurred_at'] as String? ?? '')?.toLocal(),
+    occurredAt: DateTime.tryParse(
+      map['occurred_at'] as String? ?? '',
+    )?.toLocal(),
   );
 
   final String id, entryType, direction, currencyCode, description;
   final double amount;
   final DateTime? occurredAt;
+
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'entry_type': entryType,
+    'direction': direction,
+    'amount': amount,
+    'currency_code': currencyCode,
+    'description': description,
+    'occurred_at': occurredAt?.toUtc().toIso8601String(),
+  };
 
   String get typeLabel => switch (entryType) {
     'debt' => 'دين',
@@ -119,7 +163,8 @@ class ShopLinkedEntry {
   };
 }
 
-/// Online-only access to shop requests and their conversation.
+/// Server access to shop requests and their conversation. A customer's
+/// messages are sent from the outbox instead; see `ShopLocalStore`.
 ///
 /// Every command carries a client-generated id, so a retry after a timeout
 /// is idempotent on the server instead of creating a duplicate.
@@ -135,7 +180,9 @@ class ShopRequestRepository {
 
   static String newId() => _uuid.v4();
 
-  Future<List<ShopRequest>> customerRequests({String? businessCustomerId}) async {
+  Future<List<ShopRequest>> customerRequests({
+    String? businessCustomerId,
+  }) async {
     final user = userId;
     if (user == null) return const [];
     var query = _client
@@ -209,7 +256,9 @@ class ShopRequestRepository {
     return rows.reversed.map(ShopMessage.fromMap).toList();
   }
 
-  Future<Map<String, ShopLinkedEntry>> entriesByIds(Iterable<String> ids) async {
+  Future<Map<String, ShopLinkedEntry>> entriesByIds(
+    Iterable<String> ids,
+  ) async {
     final unique = ids.toSet().toList();
     if (unique.isEmpty) return const {};
     final rows = await _client
@@ -220,8 +269,7 @@ class ShopRequestRepository {
         .inFilter('id', unique)
         .timeout(_timeout);
     return {
-      for (final row in rows)
-        row['id'] as String: ShopLinkedEntry.fromMap(row),
+      for (final row in rows) row['id'] as String: ShopLinkedEntry.fromMap(row),
     };
   }
 
@@ -237,28 +285,6 @@ class ShopRequestRepository {
         .limit(40)
         .timeout(_timeout);
     return rows.map(ShopLinkedEntry.fromMap).toList();
-  }
-
-  /// Creates a new request; the first message becomes its subject.
-  Future<String> createRequest({
-    required String requestId,
-    required String messageId,
-    required String businessCustomerId,
-    required String body,
-  }) async {
-    await _client
-        .rpc(
-          'send_shop_message',
-          params: {
-            'p_request_id': requestId,
-            'p_message_id': messageId,
-            'p_workspace': 'customer',
-            'p_body': body.trim(),
-            'p_business_customer_id': businessCustomerId,
-          },
-        )
-        .timeout(_timeout);
-    return requestId;
   }
 
   Future<void> sendMessage({
@@ -305,14 +331,22 @@ class ShopRequestRepository {
         .timeout(_timeout);
   }
 
+  /// Why the server refused a queued message.
+  static String sendErrorText(Object error) =>
+      error is PostgrestException && error.code == '42501'
+      ? 'لم يعد حسابك مرتبطًا بهذا المحل، فلا يمكن مراسلته.'
+      : errorText(error);
+
   static String errorText(Object error) => cloudErrorText(
     error,
     known: const {
-      'Too many messages': 'أرسلت رسائل كثيرة خلال دقيقة. انتظر قليلًا ثم أعد المحاولة.',
+      'Too many messages':
+          'أرسلت رسائل كثيرة خلال دقيقة. انتظر قليلًا ثم أعد المحاولة.',
       'Invalid request transition':
           'تغيّرت حالة الطلب ولم يعد هذا الإجراء متاحًا. حدّث الصفحة.',
       'Invalid message': 'الرسالة فارغة أو أطول من 2000 حرف.',
-      'Reply outside conversation': 'الرسالة التي ترد عليها ليست في هذه المحادثة.',
+      'Reply outside conversation':
+          'الرسالة التي ترد عليها ليست في هذه المحادثة.',
       'Entry outside conversation': 'القيد المرفق لا يخص حساب هذا العميل.',
       'Message identifier conflict': 'تعارض في إرسال الرسالة. أعد المحاولة.',
       'Message reference conflict': 'تعارض في إرسال الرسالة. أعد المحاولة.',
