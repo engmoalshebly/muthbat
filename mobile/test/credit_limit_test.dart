@@ -115,6 +115,13 @@ void main() {
         final payload = jsonDecode(command['payload_json'] as String) as Map;
         expect(payload['p_business_customer_id'], _serverId);
       }
+      // Sent days later, the discount still belongs to the day it was given.
+      final sent = jsonDecode(commands.last['payload_json'] as String) as Map;
+      final saved = (await rows(
+        'local_ledger_entries',
+      )).firstWhere((row) => row['entry_type'] == 'discount');
+      expect(sent['p_occurred_at'], saved['occurred_at']);
+      expect(sent['p_occurred_at'], endsWith('Z'));
     });
 
     test('can have its limit raised, then removed', () async {

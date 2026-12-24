@@ -35,6 +35,7 @@ void main() {
         businessCustomerId: 'customer-id',
         amount: 10,
         description: 'خصم',
+        occurredAt: '2026-11-30T18:00:00Z',
         clientRequestId: 'request-id',
         currencyCode: 'sar',
       );
@@ -45,6 +46,7 @@ void main() {
       );
 
       expect(discount['p_currency_code'], 'SAR');
+      expect(discount['p_occurred_at'], '2026-11-30T18:00:00Z');
       expect(reversal['p_entry_id'], 'entry-id');
       expect(reversal, isNot(contains('p_original_entry_id')));
     });

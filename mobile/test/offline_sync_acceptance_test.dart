@@ -7,6 +7,15 @@ import 'package:muthbat/core/sync/sync_policy.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
+  test('a discount queued by an older version is sent with its own day', () {
+    final queued = DateTime(2026, 11, 30, 21, 5);
+    final old = withDiscountDate({'p_amount': '10'}, queued.toIso8601String());
+    expect(old['p_occurred_at'], queued.toUtc().toIso8601String());
+    final dated = {'p_occurred_at': '2026-11-30T18:00:00Z'};
+    expect(withDiscountDate(dated, '2026-12-03T00:00:00'), same(dated));
+    expect(withDiscountDate({}, null), isEmpty);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 

@@ -2638,6 +2638,7 @@ class AppDatabase {
   Future<void> _assertCorrectedEntryAllowed(
     DatabaseExecutor txn, {
     required Map<String, Object?> original,
+    required int originalMinor,
     required int amountMinor,
     required int balanceMinor,
     required bool allowsCredit,
@@ -2655,7 +2656,9 @@ class AppDatabase {
     switch (original['entry_type']) {
       case 'debt' || 'opening_balance':
         final limit = customers.firstOrNull?['credit_limit'] as num?;
+        // Lowering a debt is allowed even while the customer stays above it.
         if (limit != null &&
+            amountMinor > originalMinor &&
             balanceMinor + amountMinor > Money.fromNum(limit).minorUnits) {
           throw const FormatException(
             'رصيد العميل بعد التصحيح يتجاوز حده الائتماني. ارفع الحد من بيانات العميل ثم أعد المحاولة.',
@@ -2863,6 +2866,7 @@ class AppDatabase {
       await _assertCorrectedEntryAllowed(
         txn,
         original: original,
+        originalMinor: originalMinor,
         amountMinor: minor,
         balanceMinor: reversed,
         allowsCredit: allowsCredit,
@@ -3030,6 +3034,7 @@ class AppDatabase {
           await _assertCorrectedEntryAllowed(
             txn,
             original: original,
+            originalMinor: minor,
             amountMinor: correctedMinor!,
             balanceMinor: reversed,
             allowsCredit: allowsCredit,

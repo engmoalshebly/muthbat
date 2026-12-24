@@ -97,12 +97,14 @@ class RpcContract {
   }
 
   /// حمولة `apply_customer_discount`:
-  /// `(p_business_customer_id, p_amount, p_description, p_client_request_id)`
+  /// `(p_business_customer_id, p_amount, p_description, p_occurred_at,
+  ///   p_client_request_id)`
   /// بلا أي معامل عملة (الخصم بعملة المحل حصراً — خطة 02 §1.2-ج).
   static Map<String, dynamic> applyCustomerDiscountPayload({
     required String businessCustomerId,
     required double amount,
     required String description,
+    required String occurredAt,
     required String clientRequestId,
     String? currencyCode,
   }) {
@@ -110,6 +112,7 @@ class RpcContract {
       'p_business_customer_id': businessCustomerId,
       'p_amount': Money.fromNum(amount).toDecimalString(),
       'p_description': description,
+      'p_occurred_at': occurredAt,
       'p_client_request_id': clientRequestId,
       'p_currency_code': currencyCode?.toUpperCase(),
     };

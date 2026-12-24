@@ -453,13 +453,23 @@ void main() {
         expect((await entry())['is_reversed'], 0);
       }
 
-      test('a debt above the credit limit, even when it falls', () async {
+      test('a debt raised above the credit limit', () async {
         await shop(balance: 200, limit: 120);
         await refused(150);
+        await refused(101);
+      });
+
+      test('but not one that falls while still above the limit', () async {
+        await shop(balance: 200, limit: 120);
         // 200 - 100 + 50 = 150, still above 120.
-        await refused(50);
-        await amend(20);
-        expect(await balance(), 120);
+        await amend(50);
+        expect(await balance(), 150);
+      });
+
+      test('nor a corrected text at the same amount', () async {
+        await shop(balance: 200, limit: 120);
+        await amend(100);
+        expect(await balance(), 200);
       });
 
       test('a debt that would leave the customer in credit', () async {
@@ -684,14 +694,15 @@ void main() {
         decide('partially_accepted', corrected: 90),
         throwsFormatException,
       );
-      await shop(disputed: true, balance: 200, limit: 120);
-      await expectLater(
-        decide('partially_accepted', corrected: 90),
-        throwsFormatException,
-      );
-      expect(await balance(), 200);
+      expect(await balance(), 20);
       expect((await disputeRow())['status'], 'awaiting_merchant');
       expect(await command(decision), isNull);
+    });
+
+    test('may lower a debt that stays above the credit limit', () async {
+      await shop(disputed: true, balance: 200, limit: 120);
+      await decide('partially_accepted', corrected: 90);
+      expect(await balance(), 190);
     });
   });
 
