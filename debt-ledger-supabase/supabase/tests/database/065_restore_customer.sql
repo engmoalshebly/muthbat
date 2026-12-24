@@ -20,7 +20,10 @@ select throws_ok($$select public.mutate_customer_profile('96540000-0000-4000-800
 select set_config('request.jwt.claim.sub','96511111-1111-1111-1111-111111111111',true);
 select is(public.mutate_customer_profile('96540000-0000-4000-8000-000000000003',current_setting('test.bc')::uuid,'restore','{}')->>'restored','true','Owner restores');
 select is((select is_archived from public.business_customers where id=current_setting('test.bc')::uuid),false,'Customer is active again');
+-- Members cannot read the limit from the table, so this check runs as its owner.
+reset role;
 select is((select local_display_name||':'||credit_limit::int from public.business_customers where id=current_setting('test.bc')::uuid),'Kept name:500','Restoring keeps the name and the limit');
+set local role authenticated;
 
 -- A repeated request returns its first answer and does not undo later work.
 select lives_ok($$select public.mutate_customer_profile('96540000-0000-4000-8000-000000000004',current_setting('test.bc')::uuid,'archive','{}')$$,'Owner archives again');
