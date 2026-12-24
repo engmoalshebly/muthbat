@@ -9,6 +9,7 @@ import '../../../app/theme/app_icons.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/sync/sync_engine.dart';
 import '../../../core/sync/sync_policy.dart';
+import '../../merchant/data/correction_refusals.dart';
 import '../../auth/data/business_access_repository.dart';
 import '../../subscription/presentation/my_plan_screen.dart';
 
@@ -56,17 +57,20 @@ class _RejectedOperationsScreenState extends State<RejectedOperationsScreen> {
 
   void _refresh() => setState(() => _operations = _load());
 
-  Future<void> _retry(String requestId) async {
+  Future<void> _retry(String requestId) => _run(() async {
     await AppDatabase.instance.retryDeadLetterMutation(requestId);
     await SyncEngine.instance.triggerSync(retryNow: true);
-    if (mounted) _refresh();
-  }
+  });
 
-  Future<void> _discard(String requestId) async {
+  Future<void> _discard(String requestId) => _run(() async {
+    await AppDatabase.instance.discardDeadLetterMutation(requestId);
+    // Blocked operations that depended on other work can now proceed.
+    await SyncEngine.instance.triggerSync(retryNow: true);
+  });
+
+  Future<void> _run(Future<void> Function() action) async {
     try {
-      await AppDatabase.instance.discardDeadLetterMutation(requestId);
-      // Blocked operations that depended on other work can now proceed.
-      await SyncEngine.instance.triggerSync(retryNow: true);
+      await action();
     } on StateError catch (error) {
       if (mounted) {
         TopNotice.of(
@@ -146,12 +150,15 @@ class _RejectedOperationCard extends StatelessWidget {
     final requestId = operation['client_request_id'] as String;
     final command = operation['command_type'] as String? ?? 'unknown';
     final payload = _payload(operation['payload_json']);
-    final amount = payload['p_amount'] ?? payload['amount'];
+    final amount =
+        payload['p_amount'] ??
+        payload['p_corrected_amount'] ??
+        payload['amount'];
     final currency = payload['p_currency_code'] ?? payload['currencyCode'];
     final code = operation['last_error_code'] as String?;
     final rawError = operation['last_error'] as String?;
     final isPlanLimit = isPlanLimitRejection(rawError, code: code);
-    final error = rejectionReason(rawError, code: code);
+    final error = rejectionReason(rawError, code: code, command: command);
     final name = operation['customer_name'] as String?;
     final dependents = operation['dependent_count'] as num? ?? 0;
     return Card(
@@ -209,6 +216,16 @@ class _RejectedOperationCard extends StatelessWidget {
                   TextButton(
                     onPressed: () => _confirmDiscard(context, requestId),
                     child: const Text('تجاهل العملية'),
+                  )
+                else if (_correctionDialogs.containsKey(command) &&
+                    code != 'dependency_failed')
+                  TextButton(
+                    onPressed: () => _confirmDiscardCorrection(
+                      context,
+                      requestId,
+                      _correctionDialogs[command]!,
+                    ),
+                    child: Text(_correctionDialogs[command]!.action),
                   )
                 else if (isFinancialSyncCommand(command) &&
                     code != 'dependency_failed')
@@ -289,6 +306,50 @@ class _RejectedOperationCard extends StatelessWidget {
     if (confirmed == true) await onDiscard(requestId);
   }
 
+  /// Refused corrections: dropping one leaves the original as it was.
+  static const _correctionDialogs =
+      <String, ({String action, String title, String text})>{
+        amendEntryCommand: (
+          action: 'حذف التعديل',
+          title: 'حذف التعديل المرفوض؟',
+          text:
+              'رفض الخادم هذا التعديل، فبقي القيد الأصلي والرصيد كما كانا. '
+              'سيُحذف التعديل من هذا الجهاز، ويمكنك تعديل القيد من جديد.',
+        ),
+        disputeDecisionCommand: (
+          action: 'حذف القرار',
+          title: 'حذف القرار المرفوض؟',
+          text:
+              'رفض الخادم هذا القرار، فلم يتغير القيد ولا الرصيد. سيُحذف القرار '
+              'من هذا الجهاز، ويمكنك اتخاذ قرار جديد ما دام الاعتراض مفتوحًا.',
+        ),
+      };
+
+  Future<void> _confirmDiscardCorrection(
+    BuildContext context,
+    String requestId,
+    ({String action, String title, String text}) dialog,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(dialog.title),
+        content: Text(dialog.text),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(dialog.action),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await onDiscard(requestId);
+  }
+
   Future<void> _confirmDiscardCustomerChange(
     BuildContext context,
     String requestId, {
@@ -347,6 +408,12 @@ class _RejectedOperationCard extends StatelessWidget {
         'create_ledger_entry' => 'قيد مالي مرفوض',
         'apply_customer_discount' => 'خصم مرفوض',
         'reverse_ledger_entry' => 'عكس قيد مرفوض',
+        amendEntryCommand => 'تعديل قيد مرفوض',
+        disputeDecisionCommand => switch (payload['p_resolution']) {
+          'rejected' => 'رفض اعتراض لم يعتمده الخادم',
+          'partially_accepted' => 'تصحيح مبلغ بعد اعتراض مرفوض',
+          _ => 'قبول اعتراض لم يعتمده الخادم',
+        },
         'customer_directory' => 'إضافة عميل مرفوضة',
         _ => 'عملية مرفوضة ($command)',
       };
@@ -360,8 +427,13 @@ bool isPlanLimitRejection(String? serverError, {String? code}) =>
 
 /// The server's reason for refusing an operation, in words the merchant can
 /// act on. Unknown reasons are shown as the server sent them.
-String rejectionReason(String? serverError, {String? code}) {
+String rejectionReason(String? serverError, {String? code, String? command}) {
   final text = serverError?.trim() ?? '';
+  if (command == amendEntryCommand &&
+      text.contains('Accounting period is closed')) {
+    // An amendment keeps the entry's own date.
+    return closedPeriodAmendment;
+  }
   if (isPlanLimitRejection(text, code: code)) {
     return 'وصلت إلى حد خطة المتجر الحالية. بعد ترقية الخطة من «خطتي» أعد المحاولة.';
   }
@@ -378,6 +450,7 @@ String rejectionReason(String? serverError, {String? code}) {
         'المتجر موقوف مؤقتًا، فلا تُقبل ديون جديدة. العملية محفوظة هنا؛ أعد المحاولة بعد رفع الإيقاف.',
     'Not authorized': 'لم تعد لديك صلاحية لهذه العملية في المتجر.',
     'Owner permission required': 'هذا التعديل متاح لمالك المتجر فقط.',
+    ...correctionRefusals,
   };
   for (final entry in known.entries) {
     if (text.contains(entry.key)) return entry.value;

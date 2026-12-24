@@ -276,7 +276,7 @@ void main() {
     },
   );
   test(
-    'disputes and messages read the device; decision queues once and keeps finances unconfirmed until server acceptance',
+    'disputes and messages read the device; a decision queues once and shows its result at once',
     () async {
       final disputes = await repository.getDisputes('business');
       expect(disputes.single.customerDisplayName, 'زبوني');
@@ -285,7 +285,8 @@ void main() {
         (await repository.getDisputeMessages('dispute')).single.message,
         'رسالة محفوظة',
       );
-      final before = await store.getCustomerCurrencyBalances('customer');
+      final before =
+          (await store.getCustomerCurrencyBalances('customer'))['YER']!;
       await repository.resolveDispute(
         disputeId: 'dispute',
         resolution: 'partially_accepted',
@@ -309,14 +310,16 @@ void main() {
       final payload = jsonDecode(queue.single['payload_json'] as String) as Map;
       expect(payload['p_client_request_id'], queue.single['client_request_id']);
       expect(payload['p_corrected_amount'], 80);
-      expect(await store.getCustomerCurrencyBalances('customer'), before);
+      expect(await store.getCustomerCurrencyBalances('customer'), {
+        'YER': before - 20,
+      });
       await expectLater(
         repository.addDisputeMessage('dispute', 'رد بعد القرار'),
         throwsStateError,
       );
       expect(
         (await repository.getDisputes('business')).single.status,
-        'awaiting_merchant',
+        'partially_accepted',
       );
       await expectLater(
         repository.resolveDispute(

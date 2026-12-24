@@ -128,8 +128,8 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
               const FormNote(
                 icon: Icons.lock_outline_rounded,
                 text:
-                    'سيُرسل القرار للمزامنة. يتغير الرصيد بعد تأكيد الخادم، '
-                    'ويظل سجل العملية الأصلية محفوظًا.',
+                    'يُحفظ القرار ويتحدث الرصيد على جهازك فورًا، ثم يُرسل إلى '
+                    'الخادم. ويظل سجل العملية الأصلية محفوظًا.',
               ),
             ],
           ),
@@ -172,7 +172,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
         TopNotice.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'حُفظ القرار على الجهاز وسيُرسل تلقائيًا. تظهر النتيجة المالية النهائية بعد اعتماد الخادم.',
+              'حُفظ القرار على جهازك، ويُرسل تلقائيًا عند توفر الإنترنت.',
             ),
             backgroundColor: AppColors.success,
             behavior: SnackBarBehavior.floating,
