@@ -97,7 +97,9 @@ class UserAvatarService {
     }
   }
 
-  static Future<String> uploadAvatar({
+  /// Keeps a chosen photo on this device under the storage path it will get,
+  /// so it shows at once and is uploaded when there is internet.
+  static Future<String> savePicked({
     required String userId,
     required Uint8List bytes,
     required String extension,
@@ -106,54 +108,68 @@ class UserAvatarService {
     if (bytes.length > maxBytes) {
       throw StateError('حجم الصورة يتجاوز الحد المسموح (5 ميجابايت).');
     }
-    final safeExt = _normalizeExt(extension);
-    final path = '$userId/avatar-${_uuid.v4()}.$safeExt';
-    final client = Supabase.instance.client;
-    await client.storage
-        .from('avatars')
-        .uploadBinary(
-          path,
-          bytes,
-          fileOptions: FileOptions(
-            upsert: false,
-            contentType: _contentType(safeExt),
-          ),
-        )
-        .timeout(const Duration(seconds: 25));
+    final path = '$userId/avatar-${_uuid.v4()}.${_normalizeExt(extension)}';
+    final dir = await _cacheDir();
+    final file = File(p.join(dir.path, _safeKey(userId, path)));
+    await file.writeAsBytes(bytes, flush: true);
+    return path;
+  }
 
-    await client
+  /// Uploads the photo [savePicked] kept and makes it the account's photo.
+  static Future<void> uploadSaved(
+    SupabaseClient client, {
+    required String userId,
+    required String path,
+  }) async {
+    final file = await cachedFile(userId, path);
+    // Removed from the device before it was sent: there is nothing to upload.
+    if (file == null) return;
+    final bucket = client.storage.from('avatars');
+    try {
+      await bucket
+          .uploadBinary(
+            path,
+            await file.readAsBytes(),
+            fileOptions: FileOptions(
+              upsert: false,
+              contentType: _contentType(_normalizeExt(p.extension(path))),
+            ),
+          )
+          .timeout(const Duration(seconds: 25));
+    } on StorageException catch (e) {
+      // An earlier try reached storage and only its answer was lost.
+      if (e.statusCode != '409' && e.error != 'Duplicate') rethrow;
+    }
+    final rows = await client
         .from('profiles')
         .update({'avatar_path': path})
         .eq('id', userId)
+        .select('id')
         .timeout(const Duration(seconds: 15));
-
-    try {
-      final dir = await _cacheDir();
-      final file = File(p.join(dir.path, _safeKey(userId, path)));
-      await file.writeAsBytes(bytes, flush: true);
-    } catch (_) {}
+    if (rows.isEmpty) {
+      throw const PostgrestException(message: 'Not authorized', code: '42501');
+    }
 
     // The earlier photos are no longer shown anywhere: remove them from
-    // storage and from this device. Best effort, the new photo is saved.
+    // storage and from this device. Best effort, the new photo is saved. A
+    // photo picked during the upload is newer than this one and stays.
     try {
-      final bucket = client.storage.from('avatars');
       final files = await bucket.list(path: userId);
       final stale = [
         for (final f in files)
           if ('$userId/${f.name}' != path) '$userId/${f.name}',
       ];
       if (stale.isNotEmpty) await bucket.remove(stale);
+      final savedAt = await file.lastModified();
       final dir = await _cacheDir();
-      final keep = _safeKey(userId, path);
       await for (final entity in dir.list()) {
-        final name = p.basename(entity.path);
-        if (entity is File && name.startsWith('${userId}_') && name != keep) {
+        if (entity is File &&
+            p.basename(entity.path).startsWith('${userId}_') &&
+            (await entity.lastModified()).isBefore(savedAt)) {
           await entity.delete();
         }
       }
     } catch (_) {}
-
-    return path;
   }
 }
 

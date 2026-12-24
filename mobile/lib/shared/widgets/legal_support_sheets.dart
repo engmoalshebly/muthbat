@@ -13,6 +13,7 @@ import '../../core/config/legal_support_config.dart';
 import '../../core/config/supabase_config.dart';
 import '../../features/support/data/darai_chat_client.dart';
 import '../../features/support/presentation/account_services_screen.dart';
+import 'offline_note.dart';
 import 'account_components.dart';
 
 bool _hasActiveCloudUser() {
@@ -176,6 +177,7 @@ Future<void> openSupportSheet(BuildContext context) {
                   icon: Icons.confirmation_number_outlined,
                   title: 'تذكرة دعم فني ومتابعة الرد',
                   subtitle: 'أرسل استفسارك وتابع رد فريق مُثبَت داخل التطبيق',
+                  note: AccountOption.needsInternet,
                   onTap: () {
                     Navigator.pop(sheetContext);
                     AccountServicesScreen.open(context, kind: 'support');
@@ -185,6 +187,7 @@ Future<void> openSupportSheet(BuildContext context) {
                   icon: Icons.download_for_offline_outlined,
                   title: 'طلب تصدير بياناتي',
                   subtitle: 'احصل على نسخة من بياناتك وسجلاتك المحفوظة',
+                  note: AccountOption.needsInternet,
                   onTap: () {
                     Navigator.pop(sheetContext);
                     AccountServicesScreen.open(context, kind: 'data_export');
@@ -198,8 +201,12 @@ Future<void> openSupportSheet(BuildContext context) {
                   icon: Icons.forum_outlined,
                   title: 'دردشة الدعم المباشرة',
                   subtitle: 'تحدث مع فريق الدعم داخل التطبيق',
-                  onTap: () {
+                  note: AccountOption.needsInternet,
+                  onTap: () async {
                     Navigator.pop(sheetContext);
+                    if (!await requireInternet(context) || !context.mounted) {
+                      return;
+                    }
                     Navigator.pushNamed(context, AppRoutes.daraiChat);
                   },
                 ),
@@ -438,7 +445,8 @@ Future<void> _showLegalDocumentSheet(
                 OutlinedButton.icon(
                   onPressed: () async {
                     final uri = Uri.tryParse(webUrl);
-                    if (uri == null) return;
+                    if (uri == null || !await requireInternet(context)) return;
+                    if (!context.mounted) return;
                     await _launchExternal(
                       context,
                       uri,

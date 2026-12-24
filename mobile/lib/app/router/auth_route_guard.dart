@@ -86,6 +86,9 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
   };
 
   bool _opened = false;
+
+  /// A code or new-password screen was opened with a valid request.
+  bool _verifying = false;
   bool _renewing = false;
   String? _promoting;
 
@@ -226,6 +229,10 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
           login: true,
         );
       }
+      // Checked once, on opening. The request's own steps (sending, refused,
+      // done) change the state, and closing the screen on them would drop the
+      // answer it is waiting for. The server checks the code either way.
+      if (_verifying) return widget.builder(context);
       if ((route == AppRoutes.otp &&
               (auth.status != AuthStatus.otpSent ||
                   auth.challengeId == null ||
@@ -236,6 +243,7 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
                   auth.recoveryOtpCode!.isEmpty))) {
         return _blocked('ابدأ طلب التحقق أولًا.', login: true);
       }
+      _verifying = true;
       return widget.builder(context);
     }
     if (auth.status == AuthStatus.initial ||
@@ -322,11 +330,6 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
       }
       if (ownerRoutes.contains(route) && auth.businessRole != 'owner') {
         return _blocked('هذه الشاشة متاحة لمالك النشاط فقط.');
-      }
-      if (ownerRoutes.contains(route) &&
-          auth.status != AuthStatus.authenticated) {
-        if (canRenew()) return _screen(waiting: true);
-        return _blocked('سجّل الدخول لإدارة النشاط.', login: true);
       }
       final args = widget.settings.arguments;
       final customer = args is BusinessCustomerModel

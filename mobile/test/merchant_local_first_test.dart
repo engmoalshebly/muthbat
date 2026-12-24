@@ -152,6 +152,23 @@ void main() {
       );
       final payload = jsonDecode(queued['payload_json'] as String) as Map;
       expect(payload['extension'], 'png');
+      // Changed again before it was sent: only the newest one waits.
+      await repository.updateBusinessLogo(
+        businessId: 'business',
+        bytes: bytes,
+        extension: 'png',
+      );
+      final waiting = (await store.getPendingMutations())
+          .where((q) => q['command_type'] == 'upload_business_logo')
+          .toList();
+      expect(waiting, hasLength(1));
+      expect(
+        waiting.single['client_request_id'],
+        isNot(queued['client_request_id']),
+      );
+      await store.markMutationSyncing(
+        waiting.single['client_request_id'] as String,
+      );
       await expectLater(
         repository.updateBusinessLogo(
           businessId: 'business',
@@ -166,6 +183,7 @@ void main() {
           ),
         ),
       );
+      await store.recoverStuckSyncingMutations();
       await expectLater(
         repository.updateBusinessLogo(
           businessId: 'someone-else',

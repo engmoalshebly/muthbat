@@ -12,6 +12,7 @@ import 'package:uuid/uuid.dart';
 
 import '../database/app_database.dart';
 import '../security/cloud_session.dart';
+import '../services/cloud_error_text.dart';
 import 'sync_policy.dart';
 import 'business_logo_upload.dart';
 
@@ -559,6 +560,14 @@ class SyncEngine with WidgetsBindingObserver {
       return false;
     } catch (e) {
       debugPrint('[SyncEngine] Sync error: $e');
+      if (isNetworkError(e)) {
+        // Connected to a network that leads nowhere is still offline.
+        await _notify(
+          SyncState.offline,
+          'لا يوجد اتصال بالإنترنت (العمل محلياً)',
+        );
+        return false;
+      }
       final classification = classifySyncError(e);
       final message = e is AuthException
           ? 'انتهت جلسة الدخول. افتح حسابك وأعد المحاولة.'

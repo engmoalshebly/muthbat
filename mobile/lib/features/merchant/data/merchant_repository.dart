@@ -293,8 +293,6 @@ class MerchantRepository {
     }
     final canManage = await _managerCheck(businessId);
     final db = await AppDatabase.instance.database;
-    final requestId = _uuid.v4();
-    final now = DateTime.now().toUtc().toIso8601String();
     await db.transaction((txn) async {
       final rows = await txn.query(
         'local_businesses',
@@ -315,21 +313,6 @@ class MerchantRepository {
         throw const MerchantApiException(
           code: 'invalid_business_currencies',
           message: 'العملة الأساسية مفعّلة دائمًا ولا تُضاف كعملة إضافية.',
-        );
-      }
-      final existing = await txn.query(
-        'offline_mutations_queue',
-        columns: ['id'],
-        where:
-            "local_ref_id=? AND command_type='update_business_currencies_idempotent' AND status!='dead_letter'",
-        whereArgs: [businessId],
-        limit: 1,
-      );
-      if (existing.isNotEmpty) {
-        throw const MerchantApiException(
-          code: 'currency_change_pending',
-          message:
-              'تغيير العملات السابق لم يُرفع بعد. انتظر المزامنة ثم عدّل العملات.',
         );
       }
       final previous = rows.first['additional_currencies'] as String? ?? '[]';
@@ -364,22 +347,79 @@ class MerchantRepository {
         where: 'id=?',
         whereArgs: [businessId],
       );
-      await txn.insert('offline_mutations_queue', {
-        'client_request_id': requestId,
-        'command_type': 'update_business_currencies_idempotent',
-        'payload_json': jsonEncode({
+      await _queueWholeSetting(
+        txn,
+        businessId,
+        'update_business_currencies_idempotent',
+        (earlier) => {
           'p_business_id': businessId,
           'p_additional_currencies': requested,
-          'previous': previous,
-        }),
-        'local_ref_id': businessId,
-        'status': 'pending',
-        'attempt_count': 0,
-        'created_at': now,
-      });
+          // What the server still has, in case it refuses the change.
+          'previous': earlier?['previous'] ?? previous,
+        },
+        sending: const MerchantApiException(
+          code: 'currency_change_pending',
+          message:
+              'يجري رفع تغيير العملات السابق الآن. أعد المحاولة بعد لحظات.',
+        ),
+      );
     });
     _requestSync();
     return requested;
+  }
+
+  /// Queues a command that carries a whole setting. An earlier one still
+  /// waiting on this device is rewritten in its place in the queue: entries
+  /// recorded after it depend on it having been sent first. [payload] receives
+  /// the earlier payload. A new request id is used because the server may have
+  /// taken the earlier one with only its answer lost. Throws [sending] while
+  /// the earlier one is on its way.
+  Future<void> _queueWholeSetting(
+    Transaction txn,
+    String businessId,
+    String command,
+    Map<String, dynamic> Function(Map<String, dynamic>? earlier) payload, {
+    required MerchantApiException sending,
+  }) async {
+    final rows = await txn.query(
+      'offline_mutations_queue',
+      where: "local_ref_id=? AND command_type=? AND status!='dead_letter'",
+      whereArgs: [businessId, command],
+      orderBy: 'id',
+    );
+    if (rows.any((row) => row['status'] == 'syncing')) throw sending;
+    final earlier = rows.isEmpty
+        ? null
+        : Map<String, dynamic>.from(
+            jsonDecode(rows.first['payload_json'] as String) as Map,
+          );
+    final values = {
+      'client_request_id': _uuid.v4(),
+      'payload_json': jsonEncode(payload(earlier)),
+      'status': 'pending',
+      'attempt_count': 0,
+    };
+    if (rows.isEmpty) {
+      await txn.insert('offline_mutations_queue', {
+        ...values,
+        'command_type': command,
+        'local_ref_id': businessId,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+      });
+      return;
+    }
+    await txn.update(
+      'offline_mutations_queue',
+      {
+        ...values,
+        'next_retry_at': null,
+        'last_error': null,
+        'last_error_code': null,
+        'dispatched_at': null,
+      },
+      where: 'id=?',
+      whereArgs: [rows.first['id']],
+    );
   }
 
   /// Whether this account may edit the store's settings, given its owner: the
@@ -402,7 +442,6 @@ class MerchantRepository {
   }) async {
     final normalizedBytes = await prepareBusinessLogo(bytes);
     final canManage = await _managerCheck(businessId);
-    final requestId = _uuid.v4();
     final db = await AppDatabase.instance.database;
     await db.transaction((txn) async {
       final businesses = await txn.query(
@@ -419,34 +458,20 @@ class MerchantRepository {
           message: 'تغيير الشعار متاح لمالك المتجر ومديريه فقط.',
         );
       }
-      final existing = await txn.query(
-        'offline_mutations_queue',
-        columns: ['id'],
-        where:
-            "local_ref_id=? AND command_type='upload_business_logo' AND status!='dead_letter'",
-        whereArgs: [businessId],
-        limit: 1,
-      );
-      if (existing.isNotEmpty) {
-        throw const MerchantApiException(
-          code: 'logo_change_pending',
-          message:
-              'يوجد شعار محفوظ بانتظار المزامنة. انتظر اكتمال رفعه قبل تغييره.',
-        );
-      }
-      await txn.insert('offline_mutations_queue', {
-        'client_request_id': requestId,
-        'command_type': 'upload_business_logo',
-        'payload_json': jsonEncode({
+      await _queueWholeSetting(
+        txn,
+        businessId,
+        'upload_business_logo',
+        (_) => {
           'businessId': businessId,
           'bytes': base64Encode(normalizedBytes),
           'extension': 'png',
-        }),
-        'local_ref_id': businessId,
-        'status': 'pending',
-        'attempt_count': 0,
-        'created_at': DateTime.now().toUtc().toIso8601String(),
-      });
+        },
+        sending: const MerchantApiException(
+          code: 'logo_change_pending',
+          message: 'يجري رفع الشعار السابق الآن. أعد المحاولة بعد لحظات.',
+        ),
+      );
     });
     _requestSync();
   }

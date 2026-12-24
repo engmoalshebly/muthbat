@@ -9,19 +9,36 @@ import '../security/cloud_session.dart';
 bool isNetworkError(Object error) {
   if (error is SocketException ||
       error is TimeoutException ||
-      error is HttpException) {
+      error is HttpException ||
+      error is TlsException ||
+      error is AuthRetryableFetchException ||
+      error is FunctionsFetchException) {
     return true;
   }
   final message = error is AuthException ? error.message : error.toString();
   return message.contains('Failed host lookup') ||
       message.contains('SocketException') ||
-      message.contains('ClientException');
+      message.contains('ClientException') ||
+      message.contains('Connection refused') ||
+      message.contains('Connection reset') ||
+      message.contains('Connection closed') ||
+      message.contains('Connection failed') ||
+      message.contains('Connection timed out');
 }
 
-/// Whether the work can simply wait for a connection: no network, or a
-/// session that is renewed once there is one. Not a fault to report in red.
-bool isOfflineError(Object error) =>
-    error is CloudSessionUnavailable || isNetworkError(error);
+/// Nothing was refused: the server could not be reached, or the session waits
+/// to be renewed. Saved data stays on screen and no error is shown for it.
+bool isWaitingForConnection(Object error) =>
+    isNetworkError(error) ||
+    error is CloudSessionRequired ||
+    (error is StorageException &&
+        (error.statusCode == '401' ||
+            error.message.toLowerCase().contains('jwt') ||
+            error.message.contains('"exp" claim'))) ||
+    (error is PostgrestException &&
+        (error.code == 'PGRST301' ||
+            error.code == 'PGRST303' ||
+            error.message.contains('JWT expired')));
 
 /// Converts server/network failures of online-only features to Arabic text.
 ///

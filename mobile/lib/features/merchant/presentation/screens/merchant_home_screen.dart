@@ -1912,6 +1912,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   icon: Icons.account_balance_outlined,
                   title: 'المحاسبة المتقدمة وميزان المراجعة',
                   subtitle: 'دليل الحسابات والقيود وإقفال الفترات',
+                  note: AccountOption.opensSaved,
                   badge: _planLock(PlanFeature.advancedAccounting),
                   onTap: _openAdvancedAccounting,
                 ),
@@ -1922,6 +1923,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   icon: Icons.workspace_premium_outlined,
                   title: 'خطتي',
                   subtitle: 'خطة الاشتراك واستخدام المتجر',
+                  note: 'التفعيل والدفع يحتاجان إنترنت',
                   onTap: () => MyPlanScreen.open(
                     context,
                   ).then((_) => _refreshPlanAccess(refresh: true)),
@@ -1936,6 +1938,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   icon: Icons.forum_outlined,
                   title: 'طلبات العملاء والمراسلة',
                   subtitle: 'استعراض طلبات العملاء والرد عليها',
+                  note: AccountOption.sendingNeedsInternet,
                   onTap: _openShopRequestsInbox,
                 ),
               _profileSettingsTile(
@@ -1995,6 +1998,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 icon: Icons.lock_reset_rounded,
                 title: 'تغيير كلمة المرور',
                 subtitle: 'تحديث كلمة مرور حسابك',
+                note: AccountOption.needsInternet,
                 onTap: () =>
                     Navigator.pushNamed(context, AppRoutes.changePassword),
               ),
@@ -2013,6 +2017,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 icon: Icons.confirmation_number_outlined,
                 title: 'طلبات الدعم وتصدير البيانات',
                 subtitle: 'متابعة الردود وتنزيل نسخة من بياناتك',
+                note: AccountOption.needsInternet,
                 onTap: () => AccountServicesScreen.open(context),
               ),
               _profileSettingsTile(
@@ -2035,6 +2040,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 icon: Icons.delete_forever_outlined,
                 title: 'حذف الحساب',
                 subtitle: 'حذف حسابك وبياناتك نهائيًا',
+                note: AccountOption.needsInternet,
                 destructive: true,
                 onTap: () => confirmAccountDeletion(context, ref),
               ),
@@ -2053,6 +2059,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     bool destructive = false,
     Widget? leading,
     Widget? badge,
+    String? note,
   }) => AccountOption(
     icon: icon,
     title: title,
@@ -2061,5 +2068,6 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     destructive: destructive,
     leading: leading,
     badge: badge,
+    note: note,
   );
 }

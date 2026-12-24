@@ -261,7 +261,7 @@ class _CustomerAccountLedgerScreenState
     } catch (e) {
       if (_current) {
         setState(() {
-          _offline = isOfflineError(e);
+          _offline = isWaitingForConnection(e);
           // An account without entries is complete as it is.
           _error = !_offline
               ? _repository.friendlyError(e)

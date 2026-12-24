@@ -19,6 +19,12 @@ class NetworkStatus {
   @visibleForTesting
   static Future<bool> Function()? debugOnline;
 
+  /// Ends a page's refresh at once when the server cannot be reached; the
+  /// request itself would be repeated for several seconds first.
+  static Future<void> check() async {
+    if (!await isOnline()) throw const SocketException('offline');
+  }
+
   static Future<bool> isOnline() async {
     final override = debugOnline;
     if (override != null) return override();

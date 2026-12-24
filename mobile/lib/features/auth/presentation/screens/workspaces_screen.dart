@@ -1,6 +1,8 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:flutter/material.dart';
+import 'package:muthbat/core/services/network_status.dart';
+import 'package:muthbat/shared/widgets/offline_note.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
@@ -51,11 +53,13 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
     final message = await ref
         .read(authControllerProvider.notifier)
         .refreshCloudBusinessAccess();
+    final offline = !await NetworkStatus.isOnline();
     if (!mounted) return;
     setState(() {
       checkingMembership = false;
-      if (message != null) error = message;
+      if (message != null && !offline) error = message;
     });
+    if (offline) showNeedsInternet(context);
   }
 
   Future<void> _open(String kind, {JsonMap? notebook}) async {

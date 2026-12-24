@@ -9,9 +9,12 @@ import '../../../app/router/app_routes.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/database/saved_pages.dart';
+import '../../../core/security/cloud_session.dart';
 import '../../../core/services/cloud_error_text.dart';
 import '../../../core/services/file_export_service.dart';
 import '../../../core/services/network_status.dart';
+import '../../../shared/widgets/offline_note.dart';
 import '../../../shared/widgets/top_notice.dart';
 import '../../platform_review/platform_review_widgets.dart';
 import '../data/support_inbox_repository.dart';
@@ -87,7 +90,18 @@ class AccountServiceRepository {
         .order('created_at', ascending: false)
         .limit(50)
         .timeout(_timeout);
+    await SavedPages.write(user, 'support_requests', {'rows': rows});
     return rows.map(AccountServiceRequest.fromMap).toList();
+  }
+
+  /// The requests as last read on this device, or null.
+  static Future<List<AccountServiceRequest>?> saved() async {
+    final page = await SavedPages.read('support_requests');
+    return page == null
+        ? null
+        : SavedPages.rows(
+            page['rows'],
+          ).map(AccountServiceRequest.fromMap).toList();
   }
 
   /// Returns the id of the open request of [kind]; the server reuses an
@@ -178,7 +192,10 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
     });
   }
 
-  bool _offline = false;
+  bool _offline = false, _signIn = false;
+
+  /// The list was read once, now or on an earlier visit.
+  bool _known = false;
 
   Future<bool> _checkOnline() async {
     final online = await NetworkStatus.isOnline();
@@ -189,39 +206,50 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
   /// For a step the person asked for: says at once that it needs internet.
   Future<bool> _requireOnline() async {
     final online = await _checkOnline();
-    if (!online && mounted) {
-      TopNotice.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text(needsInternetText)));
-    }
+    if (!online && mounted) showNeedsInternet(context);
     return online && mounted;
   }
 
   Future<void> _load() async {
+    if (_requests.isEmpty) {
+      final saved = await AccountServiceRepository.saved();
+      if (!mounted) return;
+      if (saved != null) {
+        setState(() {
+          _requests = saved;
+          _loading = false;
+          _known = true;
+        });
+      }
+    }
     if (!await _checkOnline()) {
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = _requests.isEmpty ? needsInternetText : null;
+          _error = null;
         });
       }
       return;
     }
     try {
+      await openCloudSession(injected: widget.repository != null);
       final rows = await _repository.list();
       if (mounted) {
         setState(() {
           _requests = rows;
+          _known = true;
           _loading = false;
           _error = null;
         });
       }
     } catch (e) {
+      final signIn = await needsSignIn(e);
       if (mounted) {
         setState(() {
           _loading = false;
-          _offline = isNetworkError(e);
-          _error = AccountServiceRepository.errorText(e);
+          _offline = isWaitingForConnection(e);
+          _signIn = signIn;
+          _error = _offline ? null : AccountServiceRepository.errorText(e);
         });
       }
     }
@@ -255,7 +283,9 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
         ),
       );
     } catch (e) {
-      if (mounted) {
+      if (mounted && isWaitingForConnection(e)) {
+        showConnectionWait(context, e);
+      } else if (mounted) {
         TopNotice.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -310,6 +340,11 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          OfflineNote(
+            _signIn
+                ? OfflineNote.signIn
+                : 'إرسال الطلبات وتصدير البيانات يحتاجان إنترنت.',
+          ),
           if (_agent) ...[
             _ServiceCard(
               icon: Icons.inbox_outlined,
@@ -356,6 +391,12 @@ class _AccountServicesScreenState extends State<AccountServicesScreen> {
                   child: const Text('إعادة المحاولة'),
                 ),
               ],
+            )
+          else if (!_known)
+            OfflinePlaceholder(
+              title: 'تظهر طلباتك وردود الفريق هنا بعد أول اتصال',
+              signIn: _signIn,
+              onRefresh: _load,
             )
           else if (_requests.isEmpty)
             Text(
@@ -582,10 +623,12 @@ class _ComposeSheetState extends State<_ComposeSheet> {
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) {
+        final waiting = isWaitingForConnection(e);
         setState(() {
           _sending = false;
-          _error = AccountServiceRepository.errorText(e);
+          _error = waiting ? null : AccountServiceRepository.errorText(e);
         });
+        if (waiting) showConnectionWait(context, e);
       }
     }
   }

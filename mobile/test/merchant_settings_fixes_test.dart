@@ -88,6 +88,55 @@ void main() {
     expect(await db.getPendingMutationsCount(), 1);
   });
 
+  test(
+    'changing currencies again offline keeps the place in the queue',
+    () async {
+      await db.upsertBusinessCustomer({
+        'id': 'cust-1',
+        'business_id': store,
+        'local_display_name': 'عميل',
+      });
+      final repository = MerchantRepository(requestSync: () {});
+      Future<void> enable(List<String> codes) =>
+          repository.updateBusinessCurrencies(
+            businessId: store,
+            additionalCurrencies: codes,
+          );
+      await enable(const ['SAR', 'USD']);
+      await debt('sar-debt', 'SAR');
+      // Tried once without an answer, then changed again.
+      await (await db.database).update(
+        'offline_mutations_queue',
+        {
+          'status': 'failed',
+          'attempt_count': 2,
+          'next_retry_at': '2099-01-01T00:00:00Z',
+        },
+        where: "command_type='update_business_currencies_idempotent'",
+      );
+      await enable(const ['SAR']);
+      final rows = await (await db.database).query(
+        'offline_mutations_queue',
+        orderBy: 'id',
+      );
+      expect(rows.map((r) => r['command_type']), [
+        'update_business_currencies_idempotent',
+        'create_ledger_entry',
+      ]);
+      final payload = jsonDecode(rows.first['payload_json'] as String) as Map;
+      expect(payload['p_additional_currencies'], ['SAR']);
+      expect(jsonDecode(payload['previous'] as String), ['USD']);
+      expect(rows.first['status'], 'pending');
+      expect(rows.first['attempt_count'], 0);
+      expect(rows.first['next_retry_at'], isNull);
+      expect(
+        await db.hasEarlierUnsentCurrencyChange(rows.last['id'] as int),
+        isTrue,
+        reason: 'the debt still waits for its currency',
+      );
+    },
+  );
+
   test('an entry waits for an earlier currency change to be sent', () async {
     final repository = MerchantRepository(requestSync: () {});
     await repository.updateBusinessCurrencies(

@@ -234,7 +234,7 @@ class _BusinessProfileEditScreenState
               onPressed:
                   _uploadingLogo ||
                       _saving ||
-                      logoPending ||
+                      business.businessLogoSyncStatus == 'syncing' ||
                       !canEdit
                   ? null
                   : _changeLogo,
@@ -246,7 +246,7 @@ class _BusinessProfileEditScreenState
             if (_uploadingLogo) const LinearProgressIndicator(),
             Text(
               logoPending
-                  ? 'الشعار محفوظ على الجهاز، وبانتظار اكتمال المزامنة.'
+                  ? 'الشعار محفوظ على جهازك، ويُرفع تلقائيًا عند توفر الإنترنت.'
                   : 'اختر صورة واضحة حتى 5 ميجابايت. يُحفظ الشعار منفصلًا عن بيانات المتجر.',
               style: AppTypography.bodySmall(color: AppColors.textSecondary),
             ),

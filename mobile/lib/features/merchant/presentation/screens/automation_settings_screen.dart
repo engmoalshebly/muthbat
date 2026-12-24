@@ -7,7 +7,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:muthbat/app/theme/app_colors.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_typography.dart';
-import 'package:muthbat/core/config/supabase_config.dart';
 import 'package:muthbat/core/database/app_database.dart';
 import 'package:muthbat/core/services/cloud_error_text.dart';
 import 'package:muthbat/features/auth/presentation/controllers/auth_controller.dart';
@@ -15,6 +14,12 @@ import 'package:muthbat/features/merchant/presentation/controllers/merchant_cont
 import 'package:muthbat/features/subscription/data/subscription_repository.dart';
 import 'package:muthbat/features/subscription/presentation/plan_gate.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
+import 'package:muthbat/core/database/pending_settings.dart';
+import 'package:muthbat/core/security/cloud_session.dart';
+import 'package:muthbat/core/sync/settings_sync.dart';
+import 'package:muthbat/features/merchant/data/settings_pages.dart';
+import 'package:muthbat/shared/widgets/offline_note.dart';
+import 'package:uuid/uuid.dart';
 
 /// شاشة إعدادات التذكير التلقائي (`business_automation_settings` + `automation_rules`).
 class AutomationSettingsScreen extends ConsumerStatefulWidget {
@@ -27,10 +32,9 @@ class AutomationSettingsScreen extends ConsumerStatefulWidget {
 
 class _AutomationSettingsScreenState
     extends ConsumerState<AutomationSettingsScreen> {
-  static const _timeout = Duration(seconds: 15);
-
   bool _loading = true;
   bool _saving = false;
+  bool _offline = false, _signIn = false;
   String? _error;
   String? _serverBusinessId;
 
@@ -39,6 +43,9 @@ class _AutomationSettingsScreenState
   TimeOfDay _sendUntil = const TimeOfDay(hour: 20, minute: 0);
   String _timezone = 'Asia/Aden';
   List<Map<String, dynamic>> _rules = const [];
+
+  /// Changes the server refused, with the reason.
+  List<(String, String)> _refusals = const [];
   PlanAccess _access = PlanAccess.open;
 
   bool get _canWrite {
@@ -73,85 +80,116 @@ class _AutomationSettingsScreenState
 
   int _toMinutes(TimeOfDay t) => t.hour * 60 + t.minute;
 
-  /// [quiet] keeps the rules on screen while they are read again.
-  Future<void> _load({bool quiet = false}) async {
-    if (!SupabaseConfig.cloudReady ||
-        Supabase.instance.client.auth.currentUser == null) {
+  /// Shows what is on this device, with the changes still waiting on top.
+  Future<bool> _show(String businessId) async {
+    final page = await AutomationPage.saved(businessId);
+    if (!mounted || page == null) return false;
+    final settings = page.settings;
+    setState(() {
+      _serverBusinessId = businessId;
+      _allowPush = settings?['allow_push'] as bool? ?? true;
+      _sendFrom = _parseTime(
+        settings?['send_from_local_time']?.toString(),
+        const TimeOfDay(hour: 8, minute: 0),
+      );
+      _sendUntil = _parseTime(
+        settings?['send_until_local_time']?.toString(),
+        const TimeOfDay(hour: 20, minute: 0),
+      );
+      _timezone = settings?['timezone']?.toString() ?? 'Asia/Aden';
+      _rules = page.rules;
+      _refusals = page.refusals;
+      _error = null;
+      _loading = false;
+    });
+    return true;
+  }
+
+  Future<void> _load() async {
+    final bizId = ref.read(merchantControllerProvider).businessId;
+    if (bizId.isEmpty) {
       setState(() {
         _loading = false;
-        _error = 'إعدادات التذكير التلقائي متاحة عند الاتصال بالسحابة.';
+        _error = 'لا يوجد متجر محدد حاليًا.';
       });
       return;
     }
-    setState(() {
-      _loading = !quiet;
-      _error = null;
-    });
+    if (_serverBusinessId == null) setState(() => _loading = true);
+    unawaited(
+      PlanGate.load(bizId).then((access) {
+        if (mounted) setState(() => _access = access);
+      }),
+    );
+    final serverBizId = AppDatabase.instance.accountId != null
+        ? (await AppDatabase.instance.getServerId(bizId) ?? bizId)
+        : bizId;
+    var shown = await _show(serverBizId);
     try {
-      final bizId = ref.read(merchantControllerProvider).businessId;
-      if (bizId.isEmpty) {
-        setState(() {
-          _loading = false;
-          _error = 'لا يوجد متجر محدد حاليًا.';
-        });
-        return;
-      }
-      unawaited(
-        PlanGate.load(bizId).then((access) {
-          if (mounted) setState(() => _access = access);
-        }),
-      );
-      final serverBizId = AppDatabase.instance.accountId != null
-          ? (await AppDatabase.instance.getServerId(bizId) ?? bizId)
-          : bizId;
-      final client = Supabase.instance.client;
-      final results = await Future.wait<dynamic>([
-        client
-            .from('business_automation_settings')
-            .select()
-            .eq('business_id', serverBizId)
-            .maybeSingle()
-            .timeout(_timeout),
-        client
-            .from('automation_rules')
-            .select()
-            .eq('business_id', serverBizId)
-            .order('created_at')
-            .timeout(_timeout),
-      ]);
-      if (!mounted) return;
-      final settings = results[0] as Map<String, dynamic>?;
-      final rules = List<Map<String, dynamic>>.from(results[1] as List);
-      setState(() {
-        _serverBusinessId = serverBizId;
-        if (settings != null) {
-          _allowPush = settings['allow_push'] as bool? ?? true;
-          _sendFrom = _parseTime(
-            settings['send_from_local_time']?.toString(),
-            const TimeOfDay(hour: 8, minute: 0),
-          );
-          _sendUntil = _parseTime(
-            settings['send_until_local_time']?.toString(),
-            const TimeOfDay(hour: 20, minute: 0),
-          );
-          _timezone = settings['timezone']?.toString() ?? 'Asia/Aden';
-        }
-        _rules = rules;
-        _loading = false;
-      });
+      await openCloudSession();
+      await AutomationPage.refresh(Supabase.instance.client, serverBizId);
+      shown = await _show(serverBizId) || shown;
+      if (mounted) setState(() => _offline = _signIn = false);
     } catch (e) {
+      final signIn = await needsSignIn(e);
       if (!mounted) return;
-      // The change itself was saved; only reading the rules again failed.
-      if (quiet) {
-        TopNotice.of(context).showSnackBar(
-          const SnackBar(content: Text('حُفظ التغيير، وتعذر تحديث القائمة.')),
-        );
-        return;
-      }
+      final waiting = isWaitingForConnection(e);
       setState(() {
+        _offline = waiting;
+        _signIn = signIn;
         _loading = false;
-        _error = cloudErrorText(e);
+        if (!shown && !waiting) _error = cloudErrorText(e);
       });
+      if (shown && !waiting) {
+        TopNotice.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(cloudErrorText(e))));
+      }
+    }
+  }
+
+  /// Keeps a change on this device and sends it when there is internet.
+  Future<bool> _keep(
+    String key,
+    Map<String, dynamic> fields,
+    String done,
+  ) async {
+    final owner = AppDatabase.instance.accountId;
+    final bizId = _serverBusinessId;
+    if (owner == null || bizId == null) return false;
+    setState(() => _saving = true);
+    try {
+      final refusal = await SettingsSync.saveAndSend(
+        owner,
+        key,
+        fields,
+        saved: () => _show(bizId),
+      );
+      final waiting = await const PendingSettings().read(owner, key) != null;
+      await _show(bizId);
+      if (!mounted) return refusal == null;
+      TopNotice.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            refusal ??
+                (waiting
+                    ? (_signIn ? OfflineNote.signIn : OfflineNote.willSync)
+                    : done),
+          ),
+          backgroundColor: refusal != null ? AppColors.error : null,
+        ),
+      );
+      return refusal == null;
+    } catch (_) {
+      if (mounted) {
+        TopNotice.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تعذر الحفظ على هذا الجهاز. أعد المحاولة.'),
+          ),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -173,114 +211,44 @@ class _AutomationSettingsScreenState
       );
       return;
     }
-    setState(() => _saving = true);
-    try {
-      final nextAllow = allowPush ?? _allowPush;
-      await Supabase.instance.client
-          .from('business_automation_settings')
-          .upsert({
-            'business_id': bizId,
-            'timezone': _timezone,
-            'allow_push': nextAllow,
-            'send_from_local_time': _formatDbTime(nextFrom),
-            'send_until_local_time': _formatDbTime(nextUntil),
-          })
-          .timeout(_timeout);
-      if (!mounted) return;
-      setState(() {
-        _allowPush = nextAllow;
-        _sendFrom = nextFrom;
-        _sendUntil = nextUntil;
-      });
-      TopNotice.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم حفظ نافذة وإعدادات التذكير التلقائي'),
-          backgroundColor: AppColors.success,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      TopNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(cloudErrorText(e)),
-          backgroundColor: AppColors.error,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    await _keep(SettingsSync.automationKey(bizId), {
+      'timezone': _timezone,
+      'allow_push': allowPush ?? _allowPush,
+      'send_from_local_time': _formatDbTime(nextFrom),
+      'send_until_local_time': _formatDbTime(nextUntil),
+    }, 'تم حفظ نافذة وإعدادات التذكير التلقائي');
   }
 
-  /// The server silently skips a row the account may not change, so an empty
-  /// answer is a refusal.
-  Future<void> _updateRule(
+  Future<bool> _updateRule(
     Map<String, dynamic> rule,
     Map<String, dynamic> values,
-  ) async {
-    final changed = await Supabase.instance.client
-        .from('automation_rules')
-        .update(values)
-        .eq('id', rule['id'])
-        .select('id')
-        .timeout(_timeout);
-    if (changed.isEmpty) {
-      throw const PostgrestException(message: 'Not authorized', code: '42501');
-    }
-  }
+  ) => _keep(SettingsSync.ruleKey(rule['id'] as String), {
+    ...values,
+    'business_id': _serverBusinessId,
+  }, 'تم تحديث قاعدة التذكير');
 
   Future<void> _toggleRule(Map<String, dynamic> rule, bool active) async {
-    if (!_canWrite) return;
-    setState(() => _saving = true);
-    try {
-      await _updateRule(rule, {'is_active': active});
-      await _load(quiet: true);
-    } catch (e) {
-      if (!mounted) return;
-      TopNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(cloudErrorText(e)),
-          backgroundColor: AppColors.error,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    if (_canWrite) await _updateRule(rule, {'is_active': active});
   }
 
   Future<void> _addBeforeDueRule() async {
     final bizId = _serverBusinessId;
-    final uid = Supabase.instance.client.auth.currentUser?.id;
+    final uid = AppDatabase.instance.accountId;
     if (bizId == null || uid == null || !_canWrite) return;
-    setState(() => _saving = true);
-    try {
-      await Supabase.instance.client
-          .from('automation_rules')
-          .insert({
-            'business_id': bizId,
-            'rule_key': 'default_before_due',
-            'trigger_type': 'before_due',
-            // process-automation-rules targets debts due on today + offset,
-            // so "one day before due" is a positive 1.
-            'offset_days': 1,
-            'channel': 'push',
-            'message_template':
-                'مرحبًا {customer_name}، تذكير ودي باقتراب موعد استحقاق لدى {business_name}.',
-            'is_active': true,
-            'created_by_user_id': uid,
-          })
-          .timeout(_timeout);
-      await _load(quiet: true);
-    } catch (e) {
-      if (!mounted) return;
-      TopNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(cloudErrorText(e)),
-          backgroundColor: AppColors.error,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    await _keep(SettingsSync.ruleKey(const Uuid().v4()), {
+      SettingsSync.newRule: true,
+      'business_id': bizId,
+      'rule_key': 'default_before_due',
+      'trigger_type': 'before_due',
+      // process-automation-rules targets debts due on today + offset,
+      // so "one day before due" is a positive 1.
+      'offset_days': 1,
+      'channel': 'push',
+      'message_template':
+          'مرحبًا {customer_name}، تذكير ودي باقتراب موعد استحقاق لدى {business_name}.',
+      'is_active': true,
+      'created_by_user_id': uid,
+    }, 'أُضيفت قاعدة التذكير');
   }
 
   String _ruleTitle(String triggerType) => switch (triggerType) {
@@ -447,31 +415,26 @@ class _AutomationSettingsScreenState
     // stored offset is a positive day count.
     final template = templateCtrl.text.trim();
     final days = ruleDays(triggerType, int.tryParse(daysCtrl.text.trim()))!;
-    setState(() => _saving = true);
-    try {
-      await _updateRule(rule, {
-        'offset_days': days,
-        'message_template': template,
-      });
-      await _load(quiet: true);
-      if (!mounted) return;
-      TopNotice.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم تحديث قاعدة التذكير'),
-          backgroundColor: AppColors.success,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      TopNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(cloudErrorText(e)),
-          backgroundColor: AppColors.error,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+    await _updateRule(rule, {
+      'offset_days': days,
+      'message_template': template,
+    });
+  }
+
+  String _refusedLabel(String key) {
+    final id = key.startsWith('rule:') ? key.substring(5) : null;
+    final rule = _rules.where((r) => r['id'] == id).firstOrNull;
+    return rule == null
+        ? 'إعدادات التذكير'
+        : _ruleTitle(rule['trigger_type']?.toString() ?? '');
+  }
+
+  Future<void> _dismissRefusal(String key) async {
+    final owner = AppDatabase.instance.accountId;
+    final bizId = _serverBusinessId;
+    if (owner == null || bizId == null) return;
+    await const PendingSettings().forget(owner, key);
+    await _show(bizId);
   }
 
   @override
@@ -509,9 +472,30 @@ class _AutomationSettingsScreenState
                 ),
               ),
             )
+          : _serverBusinessId == null
+          ? OfflinePlaceholder(onRefresh: _load, signIn: _signIn)
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (_offline)
+                  OfflineNote(
+                    _signIn
+                        ? OfflineNote.signIn
+                        : _canWrite
+                        ? 'تعمل دون إنترنت. تعديلاتك تُحفظ على جهازك وتُرفع عند الاتصال.'
+                        : OfflineNote.savedCopy,
+                  ),
+                for (final (key, reason) in _refusals)
+                  Card(
+                    child: ListTile(
+                      title: Text('لم يُقبل تعديل ${_refusedLabel(key)}'),
+                      subtitle: Text(reason),
+                      trailing: TextButton(
+                        onPressed: () => _dismissRefusal(key),
+                        child: const Text('حسنًا'),
+                      ),
+                    ),
+                  ),
                 if (_saving) const LinearProgressIndicator(minHeight: 2),
                 if (!_access.allows(PlanFeature.automation.key)) ...[
                   PlanLockedBanner(

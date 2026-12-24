@@ -121,94 +121,103 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: AppColors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppDecorations.radiusHero),
-          ),
-          content: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 80,
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: AppColors.successLight,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.success.withValues(alpha: 0.2),
-                        blurRadius: 20,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
+        // The account is open: the only way on is into the app.
+        return PopScope(
+          canPop: false,
+          child: AlertDialog(
+            backgroundColor: AppColors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppDecorations.radiusHero),
+            ),
+            content: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 80,
+                    height: 80,
+                    decoration: BoxDecoration(
+                      color: AppColors.successLight,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.success.withValues(alpha: 0.2),
+                          blurRadius: 20,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.check_circle_rounded,
+                      color: AppColors.success,
+                      size: 52,
+                    ),
+                  ).animate().scale(
+                    duration: 500.ms,
+                    curve: Curves.easeOutBack,
                   ),
-                  child: const Icon(
-                    Icons.check_circle_rounded,
-                    color: AppColors.success,
-                    size: 52,
+                  const SizedBox(height: 20),
+                  Text(
+                    'تم التحقق وتفعيل الحساب!',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.titleLarge(
+                      color: AppColors.primary,
+                    ).copyWith(fontWeight: FontWeight.w700),
                   ),
-                ).animate().scale(duration: 500.ms, curve: Curves.easeOutBack),
-                const SizedBox(height: 20),
-                Text(
-                  'تم التحقق وتفعيل الحساب!',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.titleLarge(
-                    color: AppColors.primary,
-                  ).copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'تم تأكيد رقم هاتفك بنجاح عبر واتساب. حسابك المالي المشفر جاهز للاستخدام الآن.',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.bodyMedium(
-                    color: AppColors.textSecondary,
-                  ).copyWith(height: 1.45),
-                ),
-                const SizedBox(height: 24),
-                CustomButton(
-                  text: 'بدء الاستخدام والدخول للرئيسية',
-                  icon: Icons.arrow_forward_rounded,
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    final userType = ref.read(authControllerProvider).userType;
-                    final userId = ref.read(authControllerProvider).userId;
-                    if (userId != null) {
-                      await CustomerEntryMode.remember(
-                        userId,
-                        userType == 'customer',
-                      );
-                    }
-                    if (!mounted) return;
-                    if (userType == 'customer') {
-                      Navigator.pushNamedAndRemoveUntil(
-                        context,
-                        AppRoutes.customerHome,
-                        (r) => false,
-                      );
-                    } else {
-                      final authState = ref.read(authControllerProvider);
-                      if (mounted) {
-                        if (authState.requiresBusinessSetup) {
-                          Navigator.pushNamedAndRemoveUntil(
-                            context,
-                            AppRoutes.businessSetup,
-                            (r) => false,
-                          );
-                        } else {
-                          Navigator.pushNamedAndRemoveUntil(
-                            context,
-                            AppRoutes.merchantHome,
-                            (r) => false,
-                          );
+                  const SizedBox(height: 8),
+                  Text(
+                    'تم تأكيد رقم هاتفك بنجاح عبر واتساب. حسابك المالي المشفر جاهز للاستخدام الآن.',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.bodyMedium(
+                      color: AppColors.textSecondary,
+                    ).copyWith(height: 1.45),
+                  ),
+                  const SizedBox(height: 24),
+                  CustomButton(
+                    text: 'بدء الاستخدام والدخول للرئيسية',
+                    icon: Icons.arrow_forward_rounded,
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      final userType = ref
+                          .read(authControllerProvider)
+                          .userType;
+                      final userId = ref.read(authControllerProvider).userId;
+                      if (userId != null) {
+                        await CustomerEntryMode.remember(
+                          userId,
+                          userType == 'customer',
+                        );
+                      }
+                      if (!mounted) return;
+                      if (userType == 'customer') {
+                        Navigator.pushNamedAndRemoveUntil(
+                          context,
+                          AppRoutes.customerHome,
+                          (r) => false,
+                        );
+                      } else {
+                        final authState = ref.read(authControllerProvider);
+                        if (mounted) {
+                          if (authState.requiresBusinessSetup) {
+                            Navigator.pushNamedAndRemoveUntil(
+                              context,
+                              AppRoutes.businessSetup,
+                              (r) => false,
+                            );
+                          } else {
+                            Navigator.pushNamedAndRemoveUntil(
+                              context,
+                              AppRoutes.merchantHome,
+                              (r) => false,
+                            );
+                          }
                         }
                       }
-                    }
-                  },
-                ),
-              ],
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -223,6 +232,8 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   }
 
   void _navigateBackSafely() {
+    // The server may be creating the account right now.
+    if (_isSubmitting) return;
     ref.read(authControllerProvider.notifier).clearError();
     if (Navigator.canPop(context)) {
       Navigator.pop(context);
@@ -255,6 +266,21 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
           onPressed: () {
             ref.read(authControllerProvider.notifier).clearError();
             Navigator.pushNamed(context, AppRoutes.recovery);
+          },
+        ),
+      );
+    } else if (authState.errorCode == AuthErrorCode.signInNeeded) {
+      actions.add(
+        AuthBannerAction(
+          label: 'تسجيل الدخول',
+          icon: Icons.login_rounded,
+          onPressed: () {
+            ref.read(authControllerProvider.notifier).clearError();
+            Navigator.pushNamedAndRemoveUntil(
+              context,
+              AppRoutes.login,
+              (r) => false,
+            );
           },
         ),
       );
@@ -304,152 +330,159 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     final isLoading = authState.status == AuthStatus.loading;
     final phone = authState.phoneNumber ?? '+967 7X XXX XXXX';
 
-    return CompactAuthLayout(
-      title: 'أدخل رمز التحقق',
-      subtitle: 'أرسلنا رمزًا من 6 أرقام عبر واتساب. اكتبه هنا لتأكيد رقمك.',
-      icon: Icons.mark_chat_read_outlined,
-      onBack: _navigateBackSafely,
-      footer: [
-        Center(
-          child: _cooldownSeconds > 0
-              ? Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.hourglass_empty_rounded,
-                        size: 16,
-                        color: AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'يمكنك طلب رمز جديد بعد $_cooldownSeconds ثانية',
-                        style: AppTypography.bodySmall(
+    return PopScope(
+      canPop: !_isSubmitting,
+      child: CompactAuthLayout(
+        title: 'أدخل رمز التحقق',
+        subtitle: 'أرسلنا رمزًا من 6 أرقام عبر واتساب. اكتبه هنا لتأكيد رقمك.',
+        icon: Icons.mark_chat_read_outlined,
+        onBack: _navigateBackSafely,
+        footer: [
+          Center(
+            child: _cooldownSeconds > 0
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.hourglass_empty_rounded,
+                          size: 16,
                           color: AppColors.textSecondary,
-                        ).copyWith(fontWeight: FontWeight.w500),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'يمكنك طلب رمز جديد بعد $_cooldownSeconds ثانية',
+                            style: AppTypography.bodySmall(
+                              color: AppColors.textSecondary,
+                            ).copyWith(fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : TextButton.icon(
+                    onPressed: isLoading ? null : _handleResendOtp,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text(
+                      'إعادة إرسال الرمز عبر واتساب',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+          ),
+        ],
+        children: [
+          // The number the code went to, with a way back to correct it.
+          Container(
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 6, 8),
+            decoration: BoxDecoration(
+              color: AppColors.fieldSurface,
+              borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+              border: Border.all(color: AppColors.borderLight),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  size: 18,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'أُرسل إلى واتساب على',
+                        style: TextStyle(
+                          fontSize: AppTypeSize.caption,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                      Text(
+                        phone,
+                        textDirection: TextDirection.ltr,
+                        style: AppTypography.financialAmount(
+                          fontSize: AppTypeSize.action,
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ],
                   ),
-                )
-              : TextButton.icon(
-                  onPressed: _handleResendOtp,
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text(
-                    'إعادة إرسال الرمز عبر واتساب',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
                 ),
-        ),
-      ],
-      children: [
-        // The number the code went to, with a way back to correct it.
-        Container(
-          padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 6, 8),
-          decoration: BoxDecoration(
-            color: AppColors.fieldSurface,
-            borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-            border: Border.all(color: AppColors.borderLight),
-          ),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.chat_bubble_outline_rounded,
-                size: 18,
-                color: AppColors.primary,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'أُرسل إلى واتساب على',
-                      style: TextStyle(
-                        fontSize: AppTypeSize.caption,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                    Text(
-                      phone,
-                      textDirection: TextDirection.ltr,
-                      style: AppTypography.financialAmount(
-                        fontSize: AppTypeSize.action,
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
+                TextButton(
+                  onPressed: _navigateBackSafely,
+                  child: const Text('تعديل الرقم'),
                 ),
-              ),
-              TextButton(
-                onPressed: _navigateBackSafely,
-                child: const Text('تعديل الرقم'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-        PinCodeFields(
-          key: _pinKey,
-          length: 6,
-          onChanged: (val) {
-            setState(() => _enteredCode = val);
-            if (ref.read(authControllerProvider).errorMessage != null) {
-              ref.read(authControllerProvider.notifier).clearError();
-            }
-          },
-          onCompleted: (val) {
-            setState(() => _enteredCode = val);
-            _handleVerify(val);
-          },
-        ),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.timer_outlined,
-              size: 15,
-              color: _ttlSeconds > 60
-                  ? AppColors.textSecondary
-                  : AppColors.error,
+              ],
             ),
-            const SizedBox(width: 6),
-            Text(
-              'صلاحية الرمز: ${_formatTtl(_ttlSeconds)}',
-              style: TextStyle(
-                fontSize: AppTypeSize.caption,
-                fontWeight: FontWeight.w500,
+          ),
+          const SizedBox(height: 18),
+          PinCodeFields(
+            key: _pinKey,
+            length: 6,
+            onChanged: (val) {
+              setState(() => _enteredCode = val);
+              if (ref.read(authControllerProvider).errorMessage != null) {
+                ref.read(authControllerProvider.notifier).clearError();
+              }
+            },
+            onCompleted: (val) {
+              setState(() => _enteredCode = val);
+              _handleVerify(val);
+            },
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.timer_outlined,
+                size: 15,
                 color: _ttlSeconds > 60
                     ? AppColors.textSecondary
                     : AppColors.error,
               ),
+              const SizedBox(width: 6),
+              Text(
+                'صلاحية الرمز: ${_formatTtl(_ttlSeconds)}',
+                style: TextStyle(
+                  fontSize: AppTypeSize.caption,
+                  fontWeight: FontWeight.w500,
+                  color: _ttlSeconds > 60
+                      ? AppColors.textSecondary
+                      : AppColors.error,
+                ),
+              ),
+            ],
+          ),
+          if (authState.errorMessage != null) ...[
+            const SizedBox(height: 12),
+            AuthMessageBanner(
+              message: authState.errorMessage!,
+              errorCode: authState.errorCode,
+              actions: _bannerActions(authState),
+              onDismiss: () =>
+                  ref.read(authControllerProvider.notifier).clearError(),
             ),
           ],
-        ),
-        if (authState.errorMessage != null) ...[
-          const SizedBox(height: 12),
-          AuthMessageBanner(
-            message: authState.errorMessage!,
-            errorCode: authState.errorCode,
-            actions: _bannerActions(authState),
-            onDismiss: () =>
-                ref.read(authControllerProvider.notifier).clearError(),
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: _isSubmitting || isLoading
+                ? null
+                : () => _handleVerify(),
+            child: isLoading
+                ? const AuthButtonProgress(label: 'جارٍ التحقق…')
+                : Text(
+                    authState.pendingAction == AuthPendingAction.recovery
+                        ? 'تأكيد الرمز والمتابعة'
+                        : 'تأكيد الرمز وتفعيل الحساب',
+                  ),
           ),
         ],
-        const SizedBox(height: 18),
-        FilledButton(
-          onPressed: _isSubmitting || isLoading ? null : () => _handleVerify(),
-          child: isLoading
-              ? const AuthButtonProgress(label: 'جارٍ التحقق…')
-              : Text(
-                  authState.pendingAction == AuthPendingAction.recovery
-                      ? 'تأكيد الرمز والمتابعة'
-                      : 'تأكيد الرمز وتفعيل الحساب',
-                ),
-        ),
-      ],
+      ),
     );
   }
 }

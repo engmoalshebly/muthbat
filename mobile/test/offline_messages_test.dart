@@ -16,7 +16,7 @@ import 'package:muthbat/features/support/data/support_inbox_repository.dart';
 import 'package:muthbat/features/support/presentation/account_services_screen.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
-    show AuthRetryableFetchException;
+    show AuthRetryableFetchException, FunctionsFetchException;
 
 const _user = '11111111-1111-4111-8111-111111111111';
 
@@ -173,18 +173,20 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text(needsInternetText), findsOneWidget);
+    expect(find.textContaining('يحتاجان إنترنت'), findsOneWidget);
     expect(find.text('إرسال الطلب'), findsNothing);
+    expect(find.text('إعادة المحاولة'), findsNothing);
+    expect(find.textContaining('بعد أول اتصال'), findsOneWidget);
     expect(services.reads, 0);
 
     await tester.tap(find.text('صدّر بياناتي'));
     await tester.pumpAndSettle();
-    expect(find.text(needsInternetText), findsNWidgets(2));
+    expect(find.text(needsInternetText), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
 
     // Back online, the same page works.
     NetworkStatus.debugOnline = () async => true;
-    await tester.tap(find.text('إعادة المحاولة'));
+    await tester.tap(find.text('تحديث'));
     await tester.pumpAndSettle();
     expect(find.text('لم ترسل أي طلب بعد.'), findsOneWidget);
     await tester.tap(find.text('تواصل مع الدعم'));
@@ -222,6 +224,7 @@ void main() {
       ),
       isTrue,
     );
+    expect(isNetworkError(const FunctionsFetchException(details: 'x')), isTrue);
     expect(isNetworkError(const FormatException('x')), isFalse);
     expect(isNetworkError(StateError('x')), isFalse);
   });

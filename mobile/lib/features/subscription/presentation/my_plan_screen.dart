@@ -7,6 +7,8 @@ import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_scale.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/services/cloud_error_text.dart';
+import '../../../core/security/cloud_session.dart';
+import '../../../shared/widgets/offline_note.dart';
 import '../../../shared/widgets/home_components.dart';
 import '../../../shared/widgets/top_notice.dart';
 import '../../support/presentation/account_services_screen.dart';
@@ -42,6 +44,7 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
   List<PaymentRequest> _payments = const [];
   String? _error;
   bool _loading = true;
+  bool _offline = false, _signIn = false;
   final _highlightKey = GlobalKey();
   bool _scrolledToHighlight = false;
 
@@ -52,7 +55,18 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
   }
 
   Future<void> _load() async {
+    if (_status == null) {
+      final saved = await SubscriptionRepository.saved();
+      if (!mounted) return;
+      if (saved != null) {
+        setState(() {
+          _status = saved;
+          _loading = false;
+        });
+      }
+    }
     try {
+      await openCloudSession(injected: widget.repository != null);
       final status = await _repository.load();
       // Wallets and past payments are extras: the plan still shows without them.
       final methods = await _repository.paymentMethods().catchError(
@@ -67,15 +81,24 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
         _methods = methods;
         _payments = payments;
         _error = null;
+        _offline = false;
         _loading = false;
       });
       _scrollToHighlight();
     } catch (e) {
       if (!mounted) return;
+      final signIn = await needsSignIn(e);
+      if (!mounted) return;
+      final waiting = isWaitingForConnection(e);
       setState(() {
-        _error = cloudErrorText(e, fallback: 'تعذر تحميل خطتك الآن.');
+        _offline = waiting;
+        _signIn = signIn;
+        _error = waiting
+            ? null
+            : cloudErrorText(e, fallback: 'تعذر تحميل خطتك الآن.');
         _loading = false;
       });
+      _scrollToHighlight();
     }
   }
 
@@ -124,6 +147,8 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
                 ),
               ],
             )
+          : _status == null
+          ? OfflinePlaceholder(onRefresh: _load, signIn: _signIn)
           : ListView(
               padding: const EdgeInsets.fromLTRB(
                 AppSpace.lg,
@@ -131,7 +156,15 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
                 AppSpace.lg,
                 AppSpace.section,
               ),
-              children: _content(_status!),
+              children: [
+                if (_offline)
+                  OfflineNote(
+                    _signIn
+                        ? OfflineNote.signIn
+                        : '${OfflineNote.savedCopy} التفعيل والدفع يحتاجان إنترنت.',
+                  ),
+                ..._content(_status!),
+              ],
             ),
     ),
   );
@@ -178,6 +211,7 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
       );
       return;
     }
+    if (!await requireInternet(context) || !mounted) return;
     final choice = await ChoosePlanSheet.open(
       context,
       plan: plan,
@@ -194,6 +228,7 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
   }
 
   Future<void> _redeem() async {
+    if (!await requireInternet(context) || !mounted) return;
     final result = await RedeemCodeSheet.open(context, _repository);
     if (result == null || !mounted) return;
     PlanGate.invalidate();
@@ -216,6 +251,7 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
   }) async {
     final paid = s.plans.where((p) => !p.isFree).toList();
     if (paid.isEmpty || _methods.isEmpty) return;
+    if (!await requireInternet(context) || !mounted) return;
     final sent = await PayByWalletSheet.open(
       context,
       repository: _repository,
@@ -236,6 +272,7 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
   }
 
   Future<void> _cancel(PaymentRequest request) async {
+    if (!await requireInternet(context)) return;
     try {
       await _repository.cancelPayment(request.id);
       await _load();
@@ -266,7 +303,11 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
             child: _ActionTile(
               icon: Icons.account_balance_wallet_outlined,
               title: 'الدفع بمحفظة',
-              subtitle: _methods.isEmpty ? 'يتوفر قريبًا' : 'تحويل ثم تأكيد',
+              subtitle: _methods.isNotEmpty
+                  ? 'تحويل ثم تأكيد'
+                  : _offline
+                  ? 'يحتاج إنترنت'
+                  : 'يتوفر قريبًا',
               onTap: _methods.isEmpty ? null : () => _pay(s),
             ),
           ),

@@ -90,10 +90,38 @@ void main() {
           ),
         );
 
-    for (final (role, route) in [
-      ('owner', AppRoutes.businessProfileEdit),
-      ('collector', AppRoutes.merchantHome),
-    ]) {
+    testWidgets('the owner keeps the store settings without a session', (
+      tester,
+    ) async {
+      for (final canRenew in [true, false]) {
+        for (final route in [
+          AppRoutes.businessProfileEdit,
+          AppRoutes.currencySettings,
+          AppRoutes.rejectedOperations,
+          AppRoutes.automationSettings,
+          AppRoutes.advancedAccounting,
+        ]) {
+          await tester.pumpWidget(const SizedBox());
+          final auth = _Auth(
+            _state(app.AuthStatus.localOnly),
+            canRenewSession: canRenew,
+          );
+          await open(tester, auth, route);
+          expect(find.byType(TextField), findsOneWidget, reason: route);
+        }
+      }
+    });
+
+    testWidgets('an admin still cannot open the owner pages', (tester) async {
+      final auth = _Auth(
+        _state(app.AuthStatus.authenticated, role: 'admin'),
+        canRenewSession: true,
+      );
+      await open(tester, auth, AppRoutes.currencySettings);
+      expect(find.byType(TextField), findsNothing);
+    });
+
+    for (final (role, route) in [('collector', AppRoutes.merchantHome)]) {
       testWidgets('$role: an expired token covers the screen, keeps its text', (
         tester,
       ) async {

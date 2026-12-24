@@ -77,8 +77,9 @@ class PlanGate {
         DateTime.now().difference(cached.$2) < _ttl) {
       return cached.$1;
     }
+    var serverId = businessId;
     try {
-      final serverId = AppDatabase.instance.accountId != null
+      serverId = AppDatabase.instance.accountId != null
           ? (await AppDatabase.instance.getServerId(businessId) ?? businessId)
           : businessId;
       final access = await (repository ?? SubscriptionRepository())
@@ -86,7 +87,9 @@ class PlanGate {
       _cache[businessId] = (access, DateTime.now());
       return access;
     } catch (_) {
-      return cached?.$1 ?? PlanAccess.open;
+      return cached?.$1 ??
+          await SubscriptionRepository.savedBusinessPlan(serverId) ??
+          PlanAccess.open;
     }
   }
 

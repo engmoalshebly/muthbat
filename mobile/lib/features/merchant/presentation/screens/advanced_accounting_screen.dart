@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:muthbat/core/security/cloud_session.dart';
+import 'package:muthbat/features/merchant/data/settings_pages.dart';
+import 'package:muthbat/shared/widgets/offline_note.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -7,7 +12,6 @@ import 'package:uuid/uuid.dart';
 import 'package:muthbat/app/theme/app_colors.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_typography.dart';
-import 'package:muthbat/core/config/supabase_config.dart';
 import 'package:muthbat/core/database/app_database.dart';
 import 'package:muthbat/core/finance/amount_input_formatter.dart';
 import 'package:muthbat/core/finance/currency_info.dart';
@@ -32,24 +36,12 @@ class AdvancedAccountingScreen extends ConsumerStatefulWidget {
 class _AdvancedAccountingScreenState
     extends ConsumerState<AdvancedAccountingScreen> {
   static const _timeout = Duration(seconds: 20);
-  static const _journalsPageSize = 40;
   static const _uuid = Uuid();
 
-  static const _journalsSelectFull =
-      'id, entry_number, source_type, source_reference, entry_date, '
-      'description, status, posted_at, currency_code, '
-      'reversal_of_journal_entry_id, '
-      'journal_entry_lines(line_number, account_id, description, debit_amount, credit_amount)';
-
-  static const _journalsSelectLegacy =
-      'id, entry_number, source_type, source_reference, entry_date, '
-      'description, status, posted_at, currency_code, '
-      'journal_entry_lines(line_number, account_id, description, debit_amount, credit_amount)';
-
   bool _loading = true;
+  bool _offline = false, _signIn = false;
   bool _loadingMoreJournals = false;
   bool _hasMoreJournals = false;
-  bool _supportsReversalColumn = true;
   String? _error;
   String? _serverBusinessId;
 
@@ -113,124 +105,80 @@ class _AdvancedAccountingScreenState
     super.dispose();
   }
 
-  Future<List<Map<String, dynamic>>> _fetchJournalsPage({
-    required SupabaseClient client,
-    required String serverBizId,
-    required int offset,
-  }) async {
-    Future<List<Map<String, dynamic>>> run(String selectCols) async {
-      final rows = await client
-          .from('journal_entries')
-          .select(selectCols)
-          .eq('business_id', serverBizId)
-          .order('entry_number', ascending: false)
-          .range(offset, offset + _journalsPageSize - 1)
-          .timeout(_timeout);
-      return List<Map<String, dynamic>>.from(rows as List);
-    }
-
-    if (!_supportsReversalColumn) {
-      return run(_journalsSelectLegacy);
-    }
-    try {
-      return await run(_journalsSelectFull);
-    } on PostgrestException catch (e) {
-      if (e.message.contains('reversal_of_journal_entry_id')) {
-        _supportsReversalColumn = false;
-        return run(_journalsSelectLegacy);
+  void _showPage(AccountingPage page, String serverBizId) {
+    final currencies = {
+      for (final r in page.trialBalance)
+        if (r['currency_code'] != null) r['currency_code'].toString(),
+    }.toList()..sort();
+    setState(() {
+      _serverBusinessId = serverBizId;
+      _trialBalance = page.trialBalance;
+      _reconciliation = page.reconciliation;
+      _journals = page.journals;
+      _hasMoreJournals = page.journals.length >= AccountingPage.pageSize;
+      _accounts = page.accounts;
+      _periods = page.periods;
+      if (_selectedCurrency == null ||
+          !currencies.contains(_selectedCurrency)) {
+        _selectedCurrency = currencies.firstOrNull;
       }
-      rethrow;
-    }
+      _error = null;
+      _loading = false;
+    });
   }
 
   Future<void> _load() async {
-    if (!SupabaseConfig.cloudReady ||
-        Supabase.instance.client.auth.currentUser == null) {
+    final bizId = ref.read(merchantControllerProvider).businessId;
+    if (bizId.isEmpty) {
       setState(() {
         _loading = false;
-        _error = 'التقارير المحاسبية المتقدمة متاحة عند الاتصال بالسحابة.';
+        _error = 'لا يوجد متجر محدد حاليًا.';
       });
       return;
     }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final bizId = ref.read(merchantControllerProvider).businessId;
-      if (bizId.isEmpty) {
+    if (_serverBusinessId == null) setState(() => _loading = true);
+    final serverBizId = AppDatabase.instance.accountId != null
+        ? (await AppDatabase.instance.getServerId(bizId) ?? bizId)
+        : bizId;
+    // The store owner's plan decides, whoever is signed in.
+    unawaited(
+      PlanGate.load(bizId).then((access) {
+        if (!mounted) return;
         setState(() {
-          _loading = false;
-          _error = 'لا يوجد متجر محدد حاليًا.';
+          _planAccess = access;
+          _planLocked = !access.allows(PlanFeature.advancedAccounting.key);
         });
-        return;
-      }
-      final serverBizId = AppDatabase.instance.accountId != null
-          ? (await AppDatabase.instance.getServerId(bizId) ?? bizId)
-          : bizId;
-      final client = Supabase.instance.client;
-      final results = await Future.wait<dynamic>([
-        client
-            .from('account_trial_balance')
-            .select()
-            .eq('business_id', serverBizId)
-            .order('account_code')
-            .timeout(_timeout),
-        client
-            .from('accounting_reconciliation')
-            .select()
-            .eq('business_id', serverBizId)
-            .timeout(_timeout),
-        _fetchJournalsPage(
-          client: client,
-          serverBizId: serverBizId,
-          offset: 0,
-        ),
-        client
-            .from('chart_of_accounts')
-            .select()
-            .eq('business_id', serverBizId)
-            .order('account_code')
-            .timeout(_timeout),
-        client
-            .from('accounting_periods')
-            .select()
-            .eq('business_id', serverBizId)
-            .order('period_end', ascending: false)
-            .timeout(_timeout),
-      ]);
-      // The store owner's plan decides, whoever is signed in.
-      final access = await PlanGate.load(bizId);
-      final planLocked = !access.allows(PlanFeature.advancedAccounting.key);
+      }),
+    );
+    if (_serverBusinessId == null) {
+      final saved = await AccountingPage.saved(serverBizId);
       if (!mounted) return;
-      final trial = List<Map<String, dynamic>>.from(results[0] as List);
-      final journals = List<Map<String, dynamic>>.from(results[2] as List);
-      final currencies = {
-        for (final r in trial)
-          if (r['currency_code'] != null) r['currency_code'].toString(),
-      }.toList()..sort();
-      setState(() {
-        _serverBusinessId = serverBizId;
-        _planLocked = planLocked;
-        _planAccess = access;
-        _trialBalance = trial;
-        _reconciliation = List<Map<String, dynamic>>.from(results[1] as List);
-        _journals = journals;
-        _hasMoreJournals = journals.length >= _journalsPageSize;
-        _accounts = List<Map<String, dynamic>>.from(results[3] as List);
-        _periods = List<Map<String, dynamic>>.from(results[4] as List);
-        if (_selectedCurrency == null ||
-            !currencies.contains(_selectedCurrency)) {
-          _selectedCurrency = currencies.firstOrNull;
-        }
-        _loading = false;
-      });
+      if (saved != null) _showPage(saved, serverBizId);
+    }
+    try {
+      await openCloudSession();
+      final page = await AccountingPage.refresh(
+        Supabase.instance.client,
+        serverBizId,
+      );
+      if (!mounted) return;
+      _showPage(page, serverBizId);
+      setState(() => _offline = _signIn = false);
     } catch (e) {
+      final signIn = await needsSignIn(e);
       if (!mounted) return;
+      final waiting = isWaitingForConnection(e);
       setState(() {
+        _offline = waiting;
+        _signIn = signIn;
         _loading = false;
-        _error = cloudErrorText(e);
+        if (_serverBusinessId == null && !waiting) _error = cloudErrorText(e);
       });
+      if (_serverBusinessId != null && !waiting) {
+        TopNotice.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(cloudErrorText(e))));
+      }
     }
   }
 
@@ -239,18 +187,23 @@ class _AdvancedAccountingScreenState
     if (bizId == null || _loadingMoreJournals || !_hasMoreJournals) return;
     setState(() => _loadingMoreJournals = true);
     try {
-      final page = await _fetchJournalsPage(
-        client: Supabase.instance.client,
-        serverBizId: bizId,
+      if (!await requireInternet(context)) return;
+      final page = await AccountingPage.journalPage(
+        Supabase.instance.client,
+        bizId,
         offset: _journals.length,
       );
       if (!mounted) return;
       setState(() {
         _journals = [..._journals, ...page];
-        _hasMoreJournals = page.length >= _journalsPageSize;
+        _hasMoreJournals = page.length >= AccountingPage.pageSize;
       });
     } catch (e) {
       if (!mounted) return;
+      if (isWaitingForConnection(e)) {
+        showConnectionWait(context, e);
+        return;
+      }
       TopNotice.of(context).showSnackBar(
         SnackBar(
           content: Text(cloudErrorText(e)),
@@ -320,6 +273,7 @@ class _AdvancedAccountingScreenState
       return;
     }
 
+    if (!await requireInternet(context)) return;
     setState(() => _postingManual = true);
     try {
       final dateStr = DateFormat('yyyy-MM-dd').format(_manualDate);
@@ -356,6 +310,10 @@ class _AdvancedAccountingScreenState
       );
     } catch (e) {
       if (!mounted) return;
+      if (isWaitingForConnection(e)) {
+        showConnectionWait(context, e);
+        return;
+      }
       TopNotice.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -389,6 +347,7 @@ class _AdvancedAccountingScreenState
     if (_reversingJournal || !_canWriteRole(ref)) return;
     final journalId = journal['id']?.toString();
     if (journalId == null || journalId.isEmpty) return;
+    if (!await requireInternet(context) || !mounted) return;
 
     final reasonCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
@@ -451,6 +410,10 @@ class _AdvancedAccountingScreenState
       );
     } catch (e) {
       if (!mounted) return;
+      if (isWaitingForConnection(e)) {
+        showConnectionWait(context, e);
+        return;
+      }
       TopNotice.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -479,6 +442,7 @@ class _AdvancedAccountingScreenState
   Future<void> _showAddAccountSheet() async {
     final bizId = _serverBusinessId;
     if (bizId == null || !_canWriteRole(ref)) return;
+    if (!await requireInternet(context) || !mounted) return;
 
     final existingCodes = {
       for (final a in _accounts) a['account_code']?.toString() ?? '',
@@ -539,6 +503,10 @@ class _AdvancedAccountingScreenState
             } catch (e) {
               setSheetState(() => saving = false);
               if (!mounted) return;
+              if (isWaitingForConnection(e)) {
+                showConnectionWait(context, e);
+                return;
+              }
               TopNotice.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
@@ -696,6 +664,7 @@ class _AdvancedAccountingScreenState
   Future<void> _closePeriod() async {
     final bizId = _serverBusinessId;
     if (bizId == null || _closingPeriod || !_canWriteRole(ref)) return;
+    if (!await requireInternet(context) || !mounted) return;
 
     final hasDiscrepancy = _reconciliation.any(
       (r) => !ReconciliationStatus.fromMap(r).isReconciled,
@@ -793,6 +762,10 @@ class _AdvancedAccountingScreenState
       );
     } catch (e) {
       if (!mounted) return;
+      if (isWaitingForConnection(e)) {
+        showConnectionWait(context, e);
+        return;
+      }
       TopNotice.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -828,7 +801,7 @@ class _AdvancedAccountingScreenState
           backgroundColor: AppColors.backgroundLight,
           title: const Text('المحاسبة المتقدمة'),
           actions: [
-            if (canWrite && !_loading && _error == null)
+            if (canWrite && !_loading && _serverBusinessId != null)
               IconButton(
                 tooltip: 'إضافة حساب للدليل',
                 onPressed: _showAddAccountSheet,
@@ -869,8 +842,17 @@ class _AdvancedAccountingScreenState
                   ),
                 ),
               )
+            : _serverBusinessId == null
+            ? OfflinePlaceholder(onRefresh: _load, signIn: _signIn)
             : Column(
                 children: [
+                  if (_offline)
+                    OfflineNote(
+                      _signIn
+                          ? OfflineNote.signIn
+                          : '${OfflineNote.savedCopy} التسجيل والإقفال يحتاجان إنترنت.',
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    ),
                   if (_planLocked)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),

@@ -79,6 +79,7 @@ class AccountPasswordService {
         'wrong_password' => AccountPasswordResult.wrongPassword,
         'weak_password' => AccountPasswordResult.weakPassword,
         'same_password' => AccountPasswordResult.samePassword,
+        _ when e is FunctionsFetchException => AccountPasswordResult.offline,
         _ when e.status == 429 => AccountPasswordResult.rateLimited,
         _ when e.status == 401 => AccountPasswordResult.sessionRequired,
         _ => AccountPasswordResult.failed,

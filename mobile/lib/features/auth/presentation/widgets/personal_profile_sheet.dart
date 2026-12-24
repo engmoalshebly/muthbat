@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:muthbat/core/database/app_database.dart';
+import 'package:muthbat/core/database/pending_settings.dart';
+import 'package:muthbat/core/sync/settings_sync.dart';
 import 'package:muthbat/app/theme/app_colors.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_typography.dart';
@@ -42,6 +45,9 @@ class _PersonalProfileSheetState extends ConsumerState<PersonalProfileSheet> {
   bool _uploadingAvatar = false;
   String? _error;
 
+  /// Changes saved earlier that the server refused later: (key, reason).
+  List<(String, String)> _refusals = const [];
+
   @override
   void initState() {
     super.initState();
@@ -57,6 +63,33 @@ class _PersonalProfileSheetState extends ConsumerState<PersonalProfileSheet> {
       );
       _cityController = TextEditingController(text: (auth.city ?? '').trim());
     }
+    _loadRefusals();
+  }
+
+  Future<void> _loadRefusals() async {
+    final owner = AppDatabase.instance.accountId;
+    if (owner == null) return;
+    try {
+      final found = [
+        for (final key in const [
+          SettingsSync.profileKey,
+          SettingsSync.avatarKey,
+        ])
+          if ((await const PendingSettings().read(owner, key))?.error
+              case final reason?)
+            (key, reason),
+      ];
+      if (mounted) setState(() => _refusals = found);
+    } catch (_) {
+      // Read again the next time the sheet opens.
+    }
+  }
+
+  Future<void> _dismissRefusal(String key) async {
+    final owner = AppDatabase.instance.accountId;
+    if (owner == null) return;
+    await const PendingSettings().forget(owner, key);
+    await _loadRefusals();
   }
 
   @override
@@ -170,6 +203,24 @@ class _PersonalProfileSheetState extends ConsumerState<PersonalProfileSheet> {
                     child: Text(
                       'اسمك ومدينتك كعميل مستقلان تمامًا عن اسمك في مساحة التاجر.',
                       style: AppTypography.caption(color: AppColors.primaryDark),
+                    ),
+                  ),
+                for (final (key, reason) in _refusals)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(
+                      Icons.info_outline_rounded,
+                      color: AppColors.warningStrong,
+                    ),
+                    title: Text(
+                      key == SettingsSync.avatarKey
+                          ? 'لم تُقبل الصورة الأخيرة وعادت السابقة'
+                          : 'لم يُقبل آخر تعديل وعادت بياناتك السابقة',
+                    ),
+                    subtitle: Text(reason),
+                    trailing: TextButton(
+                      onPressed: () => _dismissRefusal(key),
+                      child: const Text('حسنًا'),
                     ),
                   ),
                 const SizedBox(height: 14),

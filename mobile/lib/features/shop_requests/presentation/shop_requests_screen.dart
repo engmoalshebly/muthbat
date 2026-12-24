@@ -12,6 +12,7 @@ import '../../../shared/widgets/account_components.dart';
 import '../../../shared/widgets/home_components.dart';
 import '../../../shared/widgets/thread_components.dart';
 import '../../../shared/widgets/top_notice.dart';
+import '../../../shared/widgets/offline_note.dart';
 import '../../customer/data/customer_outbox.dart';
 import '../../customer/data/customer_repository.dart';
 import '../data/shop_local_store.dart';
@@ -97,9 +98,12 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
   late final _actions = CustomerRepository();
   late final String? _owner = AppDatabase.instance.accountId;
 
-  /// The saved requests are shown because the server cannot be reached, and
-  /// whether there were any saved requests to show.
-  bool _offline = false, _saved = false;
+  /// The saved requests are shown because the server cannot be reached, or
+  /// waits for the person to sign in again.
+  bool _offline = false, _signIn = false;
+
+  /// The list was read once, now or on an earlier visit.
+  bool _known = false;
   int _version = 0;
   String _filter = 'open';
   Timer? _poll;
@@ -150,7 +154,7 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
   }
 
   /// Opens from this device at once, then refreshes from the server.
-  Future<void> _loadCustomer() async {
+  Future<void> _loadCustomer({required bool silent}) async {
     final version = ++_version;
     var saved = const <ShopRequest>[];
     try {
@@ -159,21 +163,25 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
           _owner,
           businessCustomerId: widget.businessCustomerId,
         );
-        _saved = rows != null;
+        _known = _known || rows != null;
         saved = rows ?? const [];
-        if (_saved) await _showCustomer(saved, version);
+        if (rows != null) await _showCustomer(saved, version);
       }
     } catch (_) {
       // Unreadable saved rows are replaced by the next download.
     }
     try {
-      if (_repository.userId == null) throw CloudSessionUnavailable();
+      if (!silent) {
+        await openCloudSession(injected: widget.repository != null);
+      }
+      if (_repository.userId == null) throw CloudSessionRequired();
       if (_owner != null) await _actions.flushOutbox();
       final rows = await _repository.customerRequests(
         businessCustomerId: widget.businessCustomerId,
       );
       if (!_isCurrent(version)) return;
-      _offline = false;
+      _offline = _signIn = false;
+      _known = true;
       _error = null;
       await _showCustomer(rows, version);
       if (_owner != null) {
@@ -184,8 +192,10 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
         );
       }
     } catch (e) {
+      final signIn = await needsSignIn(e);
       if (!_isCurrent(version)) return;
-      _offline = isOfflineError(e);
+      _offline = isWaitingForConnection(e);
+      _signIn = signIn;
       _error = _offline ? null : ShopRequestRepository.errorText(e);
       await _showCustomer(saved, version);
     }
@@ -193,29 +203,52 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
 
   Future<void> _load({bool silent = false}) async {
     if (!silent && mounted) setState(() => _loading = _requests.isEmpty);
-    if (widget.isCustomer) return _loadCustomer();
+    if (widget.isCustomer) return _loadCustomer(silent: silent);
+    if (!_known) {
+      final saved = await ShopRequestRepository.savedRequests(
+        widget.businessId!,
+        businessCustomerId: widget.businessCustomerId,
+      );
+      if (saved != null) await _show(saved);
+    }
+    if (!mounted) return;
     try {
+      if (!silent) {
+        await openCloudSession(injected: widget.repository != null);
+      }
       final rows = await _repository.merchantRequests(
         widget.businessId!,
         businessCustomerId: widget.businessCustomerId,
       );
-      final names = await _merchantNames(rows.map((r) => r.businessCustomerId));
-      if (!mounted) return;
-      setState(() {
-        _requests = rows;
-        _names = names;
-        _error = null;
-        _loading = false;
-      });
+      await _show(rows);
+      if (mounted) setState(() => _offline = _signIn = false);
     } catch (e) {
+      final signIn = await needsSignIn(e);
       if (!mounted) return;
       setState(() {
         _loading = false;
-        if (!silent || _requests.isEmpty) {
+        _offline = isWaitingForConnection(e);
+        _signIn = signIn;
+        if (_offline) {
+          _error = null;
+        } else if (!silent || _requests.isEmpty) {
           _error = ShopRequestRepository.errorText(e);
         }
       });
     }
+  }
+
+  /// The store's inbox.
+  Future<void> _show(List<ShopRequest> rows) async {
+    final names = await _merchantNames(rows.map((r) => r.businessCustomerId));
+    if (!mounted) return;
+    setState(() {
+      _requests = rows;
+      _names = names;
+      _known = true;
+      _error = null;
+      _loading = false;
+    });
   }
 
   /// Customer names come from the merchant's own book on this device.
@@ -267,6 +300,7 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
         builder: (_) => ShopRequestChatScreen(
           requestId: request.id,
           workspace: widget.workspace,
+          businessId: widget.businessId,
           counterpartName: _names[request.businessCustomerId],
           repository: _repository,
         ),
@@ -312,7 +346,7 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
     String businessCustomerId,
     String body,
   ) async {
-    if (_owner == null) throw CloudSessionUnavailable();
+    if (_owner == null) throw CloudSessionRequired();
     await _local.enqueue(
       _owner,
       requestId: requestId,
@@ -391,14 +425,14 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
               onSelected: (value) => setState(() => _filter = value),
             ),
           ),
-          if (_offline)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: ComposerBanner(
-                icon: Icons.offline_pin_outlined,
-                text:
-                    'نعرض المحفوظ على جهازك. تُرسل طلباتك وتتحدث الردود تلقائيًا عند الاتصال.',
-              ),
+          if (_offline && (_known || _requests.isNotEmpty))
+            OfflineNote(
+              _signIn
+                  ? OfflineNote.signIn
+                  : widget.isCustomer
+                  ? 'نعرض المحفوظ على جهازك. تُرسل طلباتك وتتحدث الردود تلقائيًا عند الاتصال.'
+                  : 'نعرض المحادثات المحفوظة. الإرسال يحتاج إنترنت.',
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             ),
           if (_error != null && _requests.isNotEmpty)
             Padding(
@@ -434,6 +468,16 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
         ],
       );
     }
+    if (!_known && _requests.isEmpty) {
+      return OfflinePlaceholder(
+        title: 'تظهر المحادثات هنا بعد أول اتصال',
+        message: widget.isCustomer
+            ? 'يمكنك كتابة طلب جديد الآن، ويُرسل تلقائيًا عند توفر الإنترنت.'
+            : 'اتصل بالإنترنت مرة واحدة لتُحفظ على جهازك، ثم تفتح بعدها دون إنترنت.',
+        signIn: _signIn,
+        onRefresh: _load,
+      );
+    }
     final rows = _visible;
     if (rows.isEmpty) {
       return RefreshIndicator(
@@ -446,14 +490,10 @@ class _ShopRequestsScreenState extends State<ShopRequestsScreen> {
                   : Icons.move_to_inbox_outlined,
               title: _requests.isNotEmpty
                   ? 'لا توجد طلبات في هذا القسم'
-                  : widget.isCustomer && _offline && !_saved
-                  ? 'لم تُنزّل طلباتك السابقة بعد'
                   : widget.isCustomer
                   ? 'لا توجد طلبات'
                   : 'لا توجد طلبات واردة',
-              message: widget.isCustomer && _offline && !_saved
-                  ? 'تُنزَّل تلقائيًا عند الاتصال. يمكنك كتابة طلب جديد الآن وسنرسله لاحقًا.'
-                  : widget.isCustomer
+              message: widget.isCustomer
                   ? 'أرسل طلبًا للمحل، مثل طلب بضاعة أو استفسار عن حسابك، وتابع الرد هنا.'
                   : 'ستظهر هنا طلبات عملائك ومراسلاتهم، ويمكنك قبولها أو رفضها والرد عليها.',
             ),
@@ -547,10 +587,12 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
       if (mounted) Navigator.pop(context, _requestId);
     } catch (e) {
       if (mounted) {
+        final waiting = isWaitingForConnection(e);
         setState(() {
           _sending = false;
-          _error = ShopRequestRepository.errorText(e);
+          _error = waiting ? null : ShopRequestRepository.errorText(e);
         });
+        if (waiting) showConnectionWait(context, e);
       }
     }
   }
