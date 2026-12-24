@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../../core/database/app_database.dart';
+import '../../../../core/security/cloud_session.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/services/cloud_error_text.dart';
 import '../../../../shared/widgets/offline_note.dart';
@@ -56,7 +57,7 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
   List<Map<String, dynamic>> _rows = [], _queue = [];
   bool _loading = true, _syncing = false, _sending = false;
   String? _error, _selected;
-  bool _offline = false;
+  bool _offline = false, _signIn = false;
   bool _showClosed = false;
   bool _entrySelectionResolved = false;
   int _version = 0;
@@ -125,11 +126,15 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
       await _actions.flushOutbox();
       if (!_current) return;
       await _repository.sync(_owner!);
-      if (_current) _offline = false;
+      if (_current) _offline = _signIn = false;
     } catch (e) {
+      final signIn = await needsSignIn(e);
       // Offline the saved replies stay on screen and are sent later.
       if (_current && isWaitingForConnection(e)) {
-        setState(() => _offline = true);
+        setState(() {
+          _offline = true;
+          _signIn = signIn;
+        });
       } else if (_current) {
         setState(
           () => _error = 'تعذر تحديث الرد الآن. طلباتك محفوظة؛ حاول لاحقًا.',
@@ -865,8 +870,10 @@ class _CustomerDisputesScreenState extends State<CustomerDisputesScreen>
                     if (_error != null)
                       _errorBanner()
                     else if (_offline)
-                      const OfflineNote(
-                        'نعرض المحفوظ على جهازك. يتحدث وتُرسل طلباتك تلقائيًا عند الاتصال.',
+                      OfflineNote(
+                        _signIn
+                            ? OfflineNote.signIn
+                            : 'نعرض المحفوظ على جهازك. يتحدث وتُرسل طلباتك تلقائيًا عند الاتصال.',
                       ),
                     if (selected != null) _detail(selected) else ..._list(),
                   ],

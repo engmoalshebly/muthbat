@@ -18,6 +18,8 @@ import 'package:muthbat/core/services/network_status.dart';
 import 'package:muthbat/features/auth/presentation/controllers/auth_controller.dart'
     as app;
 import 'package:muthbat/features/auth/presentation/screens/change_password_screen.dart';
+import 'package:muthbat/features/customer/data/models/customer_summary_model.dart';
+import 'package:muthbat/features/customer/presentation/screens/customer_account_ledger_screen.dart';
 import 'package:muthbat/features/customer/presentation/screens/customer_disputes_screen.dart';
 import 'package:muthbat/features/customer/presentation/screens/customer_home_screen.dart';
 import 'package:muthbat/features/local_ledger/local_ledger_screen.dart';
@@ -316,6 +318,20 @@ void main() {
       (
         _empty,
         const ShopRequestChatScreen(requestId: 'r1', workspace: 'customer'),
+      ),
+      (_user, const CustomerDisputesScreen()),
+      (
+        _user,
+        const CustomerAccountLedgerScreen(
+          summary: CustomerBusinessSummary(
+            businessCustomerId: 'c1',
+            businessId: _biz,
+            businessName: 'متجر',
+            currencyCode: 'YER',
+            currentBalance: 5,
+            entryCount: 1,
+          ),
+        ),
       ),
     ]) {
       await tester.runAsync(() => AppDatabase.instance.bindAccount(user));
