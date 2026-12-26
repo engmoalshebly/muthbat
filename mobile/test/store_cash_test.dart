@@ -371,6 +371,17 @@ void main() {
     }
   }
 
+  /// Waits for what a step leads to. The notice and the list do not change
+  /// together, and how long each takes depends on the machine.
+  Future<void> settleUntil(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 100 && !done(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 40)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
   Future<void> show(WidgetTester tester, String role) async {
     tester.view.physicalSize = const Size(390, 900);
     tester.view.devicePixelRatio = 1;
@@ -392,12 +403,23 @@ void main() {
     await settle(tester);
   }
 
-  Future<void> addOnScreen(WidgetTester tester, String amount) async {
+  /// Saves an entry and waits for both the notice and its state in the list.
+  Future<void> addOnScreen(
+    WidgetTester tester,
+    String amount, {
+    required String notice,
+    required String state,
+  }) async {
     await tester.tap(find.text('عملية جديدة'));
     await settle(tester);
     await tester.enterText(find.byKey(const Key('cash-entry-amount')), amount);
     await tester.tap(find.text('حفظ'));
-    await settle(tester);
+    await settleUntil(
+      tester,
+      () =>
+          find.textContaining(notice).evaluate().isNotEmpty &&
+          find.text(state).evaluate().isNotEmpty,
+    );
   }
 
   testWidgets('a refused expense says why, and can be sent again', (
@@ -405,7 +427,12 @@ void main() {
   ) async {
     refusal = ('22023', 'Accounting period is closed');
     await show(tester, 'owner');
-    await addOnScreen(tester, '2500');
+    await addOnScreen(
+      tester,
+      '2500',
+      notice: 'أُقفلت الفترة',
+      state: 'لم يقبلها الخادم',
+    );
     expect(find.textContaining('أُقفلت الفترة'), findsOneWidget);
     expect(find.text('لم يقبلها الخادم'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
@@ -415,7 +442,12 @@ void main() {
     expect(find.textContaining('أُقفلت الفترة'), findsOneWidget);
     refusal = null;
     await tester.tap(find.text('إعادة الإرسال'));
-    await settle(tester);
+    await settleUntil(
+      tester,
+      () =>
+          find.text('قُبلت العملية.').evaluate().isNotEmpty &&
+          find.text('لم يقبلها الخادم').evaluate().isEmpty,
+    );
     expect(find.text('قُبلت العملية.'), findsOneWidget);
     expect(find.text('لم يقبلها الخادم'), findsNothing);
     await tester.pump(const Duration(seconds: 10));
@@ -425,7 +457,12 @@ void main() {
     offline = true;
     await show(tester, 'owner');
     expect(find.textContaining('تُسجَّل العمليات على جهازك'), findsOneWidget);
-    await addOnScreen(tester, '2500');
+    await addOnScreen(
+      tester,
+      '2500',
+      notice: 'حُفظت على جهازك',
+      state: 'بانتظار الرفع',
+    );
     expect(find.text('بانتظار الرفع'), findsOneWidget);
     expect(find.textContaining('حُفظت على جهازك'), findsOneWidget);
     expect(tester.takeException(), isNull);
