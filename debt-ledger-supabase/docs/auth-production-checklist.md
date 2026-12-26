@@ -19,6 +19,12 @@ Set these through the Supabase secret manager, never in source control:
 - `PHONE_ENCRYPTION_KEY`
 - `ALLOWED_ORIGIN`
 
+Optional: `OTP_MAX_PER_HOUR` (default 100) and `OTP_MAX_PER_DAY` (default 500)
+limit the codes sent to everyone together, on top of the limits per phone and
+per address. When one is reached the function answers 503
+`otp_delivery_unavailable` until the window ends and logs `WhatsApp OTP total
+limit reached`. Raise them before a campaign.
+
 ## Release gates
 
 1. Apply migrations through `202608190021_auth_production_hardening.sql`.
