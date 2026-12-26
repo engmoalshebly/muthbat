@@ -214,6 +214,12 @@ void main() {
       'خطتي',
     ]);
     expect(shown.last.$2, ['تسجيل الخروج', 'حذف الحساب']);
+    expect(
+      find.text(
+        'أكمل بيانات متجرك ليراها زبائنك: العنوان، رقم التواصل، الشعار',
+      ),
+      findsOneWidget,
+    );
     expect(find.byTooltip('تعديل بيانات المتجر'), findsOneWidget);
     expect(find.text('المالك'), findsOneWidget);
     expect(find.text('24'), findsOneWidget);
