@@ -473,6 +473,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     final failedMessages = failed
         .where((a) => _actionKind(a) == 'shop_message')
         .length;
+    final failedNotices = failed
+        .where((a) => _actionKind(a) == 'payment_notice')
+        .length;
     final controller = ref.read(customerControllerProvider.notifier);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -486,7 +489,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           title: Text(
             '$pending بانتظار الإرسال • ${failed.length} تعذّر إرساله',
           ),
-          subtitle: failedDisputes + failedConfirms + failedMessages == 0
+          subtitle:
+              failedDisputes +
+                      failedConfirms +
+                      failedMessages +
+                      failedNotices ==
+                  0
               ? null
               : Text(
                   [
@@ -496,6 +504,8 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                       'التأكيدات: أعد المحاولة من بطاقة القيد في «القيود».',
                     if (failedMessages > 0)
                       'الرسائل: افتح «مراسلة المتاجر» لإعادة الإرسال.',
+                    if (failedNotices > 0)
+                      'بلاغات السداد: افتح حساب المتجر لمعرفة السبب.',
                   ].join('\n'),
                 ),
         ),

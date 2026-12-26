@@ -4,6 +4,7 @@ import 'package:muthbat/core/formatting/date_display.dart';
 import 'package:muthbat/core/finance/currency_info.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
 import 'package:muthbat/app/theme/app_colors.dart';
+import 'package:muthbat/app/theme/app_icons.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/shared/widgets/home_components.dart';
 import 'dart:async';
@@ -28,6 +29,7 @@ import '../store_team/presentation/store_invites_screen.dart';
 import '../store_team/presentation/store_team_screen.dart';
 import '../merchant/data/models/dispute_model.dart';
 import '../merchant/data/models/business_customer_model.dart';
+import '../payment_notices/payment_notice_review_screen.dart';
 import '../shop_requests/presentation/shop_request_chat_screen.dart';
 import '../support/presentation/account_services_screen.dart';
 import '../support/presentation/support_inbox_screen.dart';
@@ -424,6 +426,16 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
           return;
         }
       }
+      final paymentNoticeId = notificationPaymentNoticeId(row);
+      if (paymentNoticeId != null) {
+        if (mounted) {
+          await PaymentNoticeReviewScreen.open(
+            context,
+            noticeId: paymentNoticeId,
+          );
+        }
+        return;
+      }
       final shopRequestId = notificationShopRequestId(row);
       if (shopRequestId != null) {
         if (!mounted) return;
@@ -648,6 +660,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     return switch (row['entity_type']) {
       'dispute' => (Icons.flag_outlined, AppColors.warningStrong),
       'shop_request' => (Icons.forum_outlined, AppColors.secondary),
+      'payment_notice' => (AppIcons.payment, AppColors.paymentGreen),
       'link_request' => (Icons.link_rounded, AppColors.primary),
       'support_request' ||
       'support_inbox' => (Icons.support_agent_rounded, AppColors.primary),

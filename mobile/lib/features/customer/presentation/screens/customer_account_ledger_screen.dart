@@ -24,6 +24,7 @@ import '../../data/customer_local_store.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../merchant/data/models/ledger_entry_item_model.dart';
+import '../../../payment_notices/my_payment_notices.dart';
 import '../../../platform_review/platform_review_widgets.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import 'customer_entry_details_screen.dart';
@@ -622,6 +623,14 @@ class _CustomerAccountLedgerScreenState
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
             _hero(),
+            const SizedBox(height: 12),
+            MyPaymentNotices(
+              businessCustomerId: widget.summary.businessCustomerId,
+              businessName: widget.summary.businessName,
+              currencyCode: widget.summary.currencyCode,
+              balance: _displaySummary.currentBalance,
+              actions: _repository,
+            ),
             const SizedBox(height: 16),
             HomeSectionTitle(
               'حركات الحساب',

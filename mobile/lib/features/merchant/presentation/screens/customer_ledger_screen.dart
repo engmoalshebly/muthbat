@@ -34,6 +34,7 @@ import '../widgets/reversal_confirm_sheet.dart';
 import '../widgets/amend_entry_sheet.dart';
 import '../widgets/archive_customer_dialog.dart';
 import '../../../../shared/widgets/ledger_entry_items_section.dart';
+import '../../../payment_notices/waiting_payment_notices.dart';
 import '../../../platform_review/platform_review_widgets.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 
@@ -902,6 +903,13 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
               child: Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: _buildBalanceCarousel(),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: WaitingPaymentNotices(
+                businessId: _customer.businessId,
+                customerId: _customer.id,
+                onReviewed: () => _loadEntries(showLoading: false),
               ),
             ),
             SliverToBoxAdapter(child: _buildContactStrip()),

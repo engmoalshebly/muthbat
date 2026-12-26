@@ -44,6 +44,7 @@ import '../../../support/presentation/account_services_screen.dart';
 import '../../../subscription/data/subscription_repository.dart';
 import '../../../subscription/presentation/my_plan_screen.dart';
 import '../../../subscription/presentation/plan_gate.dart';
+import '../../../payment_notices/waiting_payment_notices.dart';
 import '../../../platform_review/platform_review_repository.dart';
 import '../../../platform_review/platform_review_widgets.dart';
 import '../../../shop_requests/data/shop_request_repository.dart';
@@ -510,6 +511,8 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                   onSupport: () =>
                       AccountServicesScreen.open(context, kind: 'support'),
                 ),
+              if (state.businessId.isNotEmpty)
+                WaitingPaymentNotices(businessId: state.businessId),
 
               // --- 2. كاروسيل الأرصدة متعددة العملات الفاخر (3 كروت: يمني، سعودي، دولار مع التمرير) ---
               _buildMultiCurrencyHeroCarousel(state)

@@ -2,6 +2,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:muthbat/features/notifications/notification_targets.dart';
 
 void main() {
+  test('only the store opens a payment notice for review', () {
+    Map<String, dynamic> row(String workspace) => {
+      'entity_type': 'payment_notice',
+      'entity_id': 'notice-1',
+      'data': {'workspace': workspace, 'business_customer_id': 'bc-1'},
+    };
+    expect(notificationPaymentNoticeId(row('merchant')), 'notice-1');
+    expect(notificationPaymentNoticeId(row('customer')), isNull);
+    expect(notificationRelationshipId(row('customer')), 'bc-1');
+  });
+
   group('notificationRelationshipId', () {
     test('uses data.business_customer_id when present', () {
       expect(
