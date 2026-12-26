@@ -142,6 +142,18 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('what the field accepts is sent, not dropped', (tester) async {
+    await show(tester, page);
+    // Each counts as one in the field and as two in the text's length.
+    final question = '😀' * 600;
+    await tester.enterText(find.byType(TextField), question);
+    await tester.pump();
+    await tester.tap(find.byTooltip('إرسال'));
+    await tester.pump();
+    expect(service.client.sent.single.$2, question);
+    await close(tester);
+  });
+
   testWidgets('offline, a question is kept and says when it will go', (
     tester,
   ) async {

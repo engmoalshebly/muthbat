@@ -64,7 +64,7 @@ class _AssistantViewState extends ConsumerState<AssistantView> {
   }
 
   void _send(String text) {
-    if (text.trim().isEmpty) return;
+    if (!AssistantController.accepts(text)) return;
     unawaited(_controller.send(text));
     _input.clear();
     if (_scroll.hasClients) _scroll.jumpTo(0);

@@ -100,6 +100,13 @@ class AssistantController extends StateNotifier<AssistantState>
 
   static const maxLength = 1000;
 
+  /// Whether [text] can be sent. Counts what a person sees as one character,
+  /// as the field does; an emoji is two or more in [String.length].
+  static bool accepts(String text) {
+    final question = text.trim();
+    return question.isNotEmpty && question.characters.length <= maxLength;
+  }
+
   final DaraiChatConfig config;
   final AssistantStore store;
   final AssistantClientBuilder buildClient;
@@ -128,6 +135,10 @@ class AssistantController extends StateNotifier<AssistantState>
   DateTime? _leftAt;
   bool _visible = false;
 
+  /// Whether [state] holds the saved conversation. Until it does, saving would
+  /// replace that conversation with only what was written since.
+  bool _restored = false;
+
   /// The connection was closed because the app is in the background.
   bool _idle = false;
   final List<String> _unreadIds = [];
@@ -153,6 +164,7 @@ class AssistantController extends StateNotifier<AssistantState>
       retryConnection();
     }
     await _ready;
+    if (!_restored) await _restore();
     _markRead();
   }
 
@@ -160,8 +172,8 @@ class AssistantController extends StateNotifier<AssistantState>
   void hide() => _visible = false;
 
   Future<void> send(String text) async {
+    if (!accepts(text)) return;
     final question = text.trim();
-    if (question.isEmpty || question.length > maxLength) return;
     await _ready;
     final client = _client;
     if (!mounted || client == null) return;
@@ -218,6 +230,8 @@ class AssistantController extends StateNotifier<AssistantState>
     _unreadIds.clear();
     _acceptedAt = null;
     _replyTimer?.cancel();
+    // Erased on purpose, so there is nothing left to look for.
+    _restored = true;
     state = const AssistantState(loaded: true, link: AssistantLink.connecting);
     await (_ready = () async {
       await store.clear();
@@ -227,16 +241,38 @@ class AssistantController extends StateNotifier<AssistantState>
 
   Future<void> _start() async {
     state = state.copyWith(link: AssistantLink.connecting);
-    var saved = await store.load();
     // Right after launch the account's database may be reopening.
-    for (var retry = 0; saved == null && retry < 3 && mounted; retry++) {
+    for (var retry = 0; !await _restore() && retry < 3 && mounted; retry++) {
       await Future<void>.delayed(const Duration(seconds: 1));
-      saved = await store.load();
     }
     if (!mounted) return;
-    state = state.copyWith(messages: saved ?? const [], loaded: true);
+    // Without its past the conversation still works; saving waits for it.
+    state = state.copyWith(loaded: true);
     _connect();
     _watchReply();
+  }
+
+  /// Puts the saved conversation before what was written since. False while it
+  /// cannot be read.
+  Future<bool> _restore() async {
+    final saved = await store.load();
+    if (saved == null || !mounted) return false;
+    if (_restored) return true;
+    _restored = true;
+    // The service may have delivered a saved reply again meanwhile.
+    final known = {for (final message in saved) message.id};
+    state = state.copyWith(
+      messages: [
+        ...saved,
+        ...state.messages.where((message) => !known.contains(message.id)),
+      ],
+    );
+    final client = _client;
+    if (client != null) {
+      _resume(client, saved);
+      _watchReply();
+    }
+    return true;
   }
 
   void _connect() {
@@ -249,14 +285,19 @@ class AssistantController extends StateNotifier<AssistantState>
       },
     );
     _client = client;
-    if (state.messages.any((message) => message.fromUser)) _introduce(client);
-    // Questions that were still waiting when the app was closed.
-    for (final message in state.messages) {
+    _resume(client, state.messages);
+    unawaited(client.connect());
+  }
+
+  /// Names whoever has asked before, and sends the questions that were still
+  /// waiting when the app was closed.
+  void _resume(DaraiChatClient client, List<AssistantMessage> messages) {
+    if (messages.any((message) => message.fromUser)) _introduce(client);
+    for (final message in messages) {
       if (message.fromUser && message.delivery == AssistantDelivery.waiting) {
         client.sendText(message.text, id: message.id);
       }
     }
-    unawaited(client.connect());
   }
 
   void _handle(Map<String, dynamic> event) {
@@ -348,8 +389,13 @@ class AssistantController extends StateNotifier<AssistantState>
 
   void _update(List<AssistantMessage> messages) {
     state = state.copyWith(messages: messages);
-    unawaited(store.save(messages));
+    unawaited(_save());
     _watchReply();
+  }
+
+  Future<void> _save() async {
+    if (!_restored && !await _restore()) return;
+    if (mounted) await store.save(state.messages);
   }
 
   void _watchReply() {

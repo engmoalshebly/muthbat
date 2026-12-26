@@ -213,6 +213,85 @@ void main() {
     expect(store.messages.map((m) => m.text), ['سؤال قديم', 'سؤال جديد']);
   });
 
+  test('a conversation that cannot be read is never written over', () async {
+    AssistantMessage old(String id, String text, AssistantDelivery delivery) =>
+        AssistantMessage(
+          id: id,
+          text: text,
+          fromUser: true,
+          at: DateTime.now(),
+          delivery: delivery,
+        );
+    // Fails through the launch and once more when the question is saved.
+    final store = _SlowStore([
+      old('1', 'سؤال قديم', AssistantDelivery.accepted),
+      old('2', 'سؤال ينتظر', AssistantDelivery.waiting),
+    ], 5);
+    final assistant = testAssistant(service, store: store);
+    addTearDown(assistant.dispose);
+    await assistant.connect();
+    expect(assistant.state.loaded, isTrue);
+    await assistant.send('سؤال جديد');
+    await settle();
+    expect(store.messages.map((m) => m.text), ['سؤال قديم', 'سؤال ينتظر']);
+
+    service.client.reply('r1', 'الرد');
+    await settle();
+    final whole = ['سؤال قديم', 'سؤال ينتظر', 'سؤال جديد', 'الرد'];
+    expect(store.messages.map((m) => m.text), whole);
+    expect(assistant.state.messages.map((m) => m.text), whole);
+    // What waited from an earlier visit goes out too, once.
+    expect(service.client.sent.map((m) => m.$2), ['سؤال جديد', 'سؤال ينتظر']);
+  });
+
+  test('a reply already saved is not shown twice', () async {
+    final store = _SlowStore([
+      AssistantMessage(
+        id: '1',
+        text: 'سؤال ينتظر',
+        fromUser: true,
+        at: DateTime.now(),
+        delivery: AssistantDelivery.waiting,
+      ),
+      AssistantMessage(
+        id: 'r1',
+        text: 'الرد',
+        fromUser: false,
+        at: DateTime.now(),
+      ),
+    ], 4);
+    final assistant = testAssistant(
+      service,
+      store: store,
+      visitorName: () => 'متجر النور',
+    );
+    addTearDown(assistant.dispose);
+    await assistant.connect();
+    service.client.reply('r1', 'الرد');
+    await settle();
+    expect(assistant.state.messages.map((m) => m.id), ['1', 'r1']);
+    expect(store.messages.map((m) => m.id), ['1', 'r1']);
+    // The name goes ahead of the question, as on any other visit.
+    expect(service.client.told, ['name: متجر النور', 'سؤال ينتظر']);
+  });
+
+  test('opening the page looks again for a conversation not read', () async {
+    final store = _SlowStore([
+      AssistantMessage(
+        id: '1',
+        text: 'سؤال قديم',
+        fromUser: true,
+        at: DateTime.now(),
+      ),
+    ], 4);
+    final assistant = testAssistant(service, store: store);
+    addTearDown(assistant.dispose);
+    await assistant.connect();
+    expect(assistant.state.messages, isEmpty);
+    await assistant.open();
+    expect(assistant.state.messages.single.text, 'سؤال قديم');
+  });
+
   test('rests in the background and comes back with the app', () async {
     final assistant = testAssistant(
       service,
@@ -275,6 +354,7 @@ void main() {
     await assistant.open();
     await assistant.send('   ');
     await assistant.send('ا' * (AssistantController.maxLength + 1));
+    await assistant.send('😀' * (AssistantController.maxLength + 1));
     expect(service.client.sent, isEmpty);
     expect(assistant.state.messages, isEmpty);
   });
