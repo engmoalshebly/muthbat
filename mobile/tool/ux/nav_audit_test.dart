@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muthbat/app/theme/app_theme.dart';
+import 'package:muthbat/features/assistant/presentation/assistant_mark.dart';
 import 'package:muthbat/shared/widgets/muthbat_bottom_nav.dart';
 
 void main() {
@@ -34,10 +35,20 @@ void main() {
                       'الرئيسية',
                       'العملاء',
                       'التقارير',
-                      'الملف',
+                      'الإعدادات',
                     ])
-                      MuthbatNavItem(icon: Icons.home, label: label),
+                      MuthbatNavItem(
+                        icon: Icons.home_outlined,
+                        selectedIcon: Icons.home,
+                        label: label,
+                      ),
                   ],
+                  action: MuthbatNavAction(
+                    label: 'المساعد',
+                    emblem: const AssistantMark(),
+                    onTap: () {},
+                    badge: 1,
+                  ),
                 ),
               ),
             ),

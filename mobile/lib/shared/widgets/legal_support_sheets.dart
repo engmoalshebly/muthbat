@@ -11,7 +11,8 @@ import '../../app/theme/app_scale.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/config/legal_support_config.dart';
 import '../../core/config/supabase_config.dart';
-import '../../features/support/data/darai_chat_client.dart';
+import '../../features/assistant/data/assistant_channel.dart';
+import '../../features/assistant/presentation/assistant_view.dart';
 import '../../features/support/presentation/account_services_screen.dart';
 import 'offline_note.dart';
 import 'account_components.dart';
@@ -48,7 +49,11 @@ const List<_LegalSection> _privacySections = [
         '• البصمة وقفل الجهاز: للتحقق محليًا ولا تغادر بياناتك الحيوية الجهاز.',
   ),
   _LegalSection(
-    '4. حذف الحساب والاحتفاظ بالبيانات',
+    '4. المساعد «ثابت»',
+    'المساعد اختياري ويجيب عن استخدام التطبيق. يتصل التطبيق عند فتحه بخدمة «داري» الخارجية بمعرّف عشوائي ليكون المساعد جاهزًا. ما تكتبه له يُرسل إليها مع اسمك في التطبيق لتجهيز الرد، وقد تحتفظ بهما لديها. لا نرسل اسمك قبل أول سؤال، ولا نرسل رقم هاتفك أو أرصدتك أو بيانات عملائك. تُحفظ المحادثة مشفّرة على جهازك، ويمسحها منه زر «محادثة جديدة». لا يمسح هذا الزر ولا حذف الحساب ما وصل إلى «داري».',
+  ),
+  _LegalSection(
+    '5. حذف الحساب والاحتفاظ بالبيانات',
     'يمكنك حذف حسابك نهائيًا من الإعدادات أو عبر بوابة الويب؛ تُحذف بيانات الهوية والجلسات والأجهزة فورًا، بينما تبقى القيود المحاسبية غير قابلة للتعديل مفكوكة الارتباط بحسابك.',
   ),
 ];
@@ -146,9 +151,11 @@ Future<void> openLegalAndPrivacySheet(BuildContext context) {
 }
 
 /// Opens the unified Support bottom sheet across all account roles.
-Future<void> openSupportSheet(BuildContext context) {
+Future<void> openSupportSheet(
+  BuildContext context, {
+  AssistantAudience audience = AssistantAudience.merchant,
+}) {
   final values = LegalSupportConfig.current;
-  final daraiConfig = DaraiChatConfig.current;
 
   return showModalBottomSheet<void>(
     context: context,
@@ -195,20 +202,21 @@ Future<void> openSupportSheet(BuildContext context) {
                   },
                 ),
               ],
-              // The chat signs in with the account; without one it would
-              // send the person to the sign-in page and lose their place.
-              if (daraiConfig != null && _hasActiveCloudUser())
+              // The conversation belongs to an account; without one the page
+              // would send the person to sign in and lose their place.
+              if (assistantChannel != null && _hasActiveCloudUser())
                 AccountOption(
-                  icon: Icons.forum_outlined,
-                  title: 'دردشة الدعم المباشرة',
-                  subtitle: 'تحدث مع فريق الدعم داخل التطبيق',
+                  icon: Icons.hub_outlined,
+                  title: 'اسأل المساعد ثابت',
+                  subtitle: 'مساعد آلي يشرح لك استخدام التطبيق',
                   note: AccountOption.needsInternet,
-                  onTap: () async {
+                  onTap: () {
                     Navigator.pop(sheetContext);
-                    if (!await requireInternet(context) || !context.mounted) {
-                      return;
-                    }
-                    Navigator.pushNamed(context, AppRoutes.daraiChat);
+                    Navigator.pushNamed(
+                      context,
+                      AppRoutes.assistant,
+                      arguments: audience,
+                    );
                   },
                 ),
               if (values.supportWhatsApp.isNotEmpty)

@@ -4,6 +4,10 @@ import 'customer_picker_screen.dart';
 import '../../data/report_export.dart';
 import '../widgets/report_export_sheet.dart';
 import '../../../../shared/widgets/home_components.dart';
+import '../../../assistant/assistant_controller.dart';
+import '../../../assistant/data/assistant_channel.dart';
+import '../../../assistant/presentation/assistant_mark.dart';
+import '../../../assistant/presentation/assistant_view.dart';
 import '../../../../core/services/user_avatar_service.dart';
 import '../../../../shared/widgets/customer_balance_row.dart';
 import '../../../../shared/widgets/report_components.dart';
@@ -378,6 +382,24 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
+      extendBody: true,
+      bottomNavigationBar: MuthbatBottomNav(
+        currentIndex: _currentTab,
+        onTap: _switchTab,
+        items: _navItems,
+        action: ref.watch(assistantChannelProvider) == null
+            ? null
+            : MuthbatNavAction(
+                label: 'المساعد',
+                emblem: const AssistantMark(),
+                badge: ref.watch(assistantProvider.select((s) => s.unread)),
+                onTap: () => Navigator.pushNamed(
+                  context,
+                  AppRoutes.assistant,
+                  arguments: AssistantAudience.merchant,
+                ),
+              ),
+      ),
       body: IndexedStack(
         index: _currentTab,
         children: [
@@ -387,27 +409,34 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           _buildProfileTab(),
         ],
       ),
-      bottomNavigationBar: _buildBottomNav(),
     );
   }
 
   // =============================================
   //  شريط التنقل السفلي (Bottom Navigation Bar)
   // =============================================
-  Widget _buildBottomNav() {
-    return MuthbatBottomNav(
-      currentIndex: _currentTab,
-      items: const [
-        MuthbatNavItem(icon: AppIcons.home, label: 'الرئيسية'),
-        MuthbatNavItem(icon: AppIcons.customers, label: 'العملاء'),
-        MuthbatNavItem(icon: AppIcons.reports, label: 'التقارير'),
-        MuthbatNavItem(icon: Icons.settings_outlined, label: 'الإعدادات'),
-      ],
-      onTap: (index) {
-        _switchTab(index);
-      },
-    );
-  }
+  static const _navItems = [
+    MuthbatNavItem(
+      icon: Icons.home_outlined,
+      selectedIcon: AppIcons.home,
+      label: 'الرئيسية',
+    ),
+    MuthbatNavItem(
+      icon: AppIcons.customers,
+      selectedIcon: Icons.people_alt_rounded,
+      label: 'العملاء',
+    ),
+    MuthbatNavItem(
+      icon: Icons.insert_chart_outlined_rounded,
+      selectedIcon: Icons.insert_chart_rounded,
+      label: 'التقارير',
+    ),
+    MuthbatNavItem(
+      icon: AppIcons.settings,
+      selectedIcon: Icons.settings_rounded,
+      label: 'الإعدادات',
+    ),
+  ];
 
   // =============================================
   //  تبويب الرئيسية (Home Tab) — التصميم المبتكر الفاخر
@@ -644,7 +673,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
               // قائمة القيود: دين، سداد، خصم، عكس...
               _buildRecentOperationsList(),
 
-              const SizedBox(height: 28),
+              SizedBox(height: MuthbatBottomNav.clearanceOf(context) + 8),
             ],
           ),
         ),
@@ -1341,6 +1370,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     final state = ref.watch(merchantControllerProvider);
     final count = state.customers.length;
     return SafeArea(
+      bottom: false,
       child: CustomScrollView(
         slivers: [
           SliverToBoxAdapter(
@@ -1501,7 +1531,12 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 88),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                6,
+                16,
+                MuthbatBottomNav.clearanceOf(context) + 8,
+              ),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
@@ -1672,10 +1707,16 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     }
 
     return SafeArea(
+      bottom: false,
       child: RefreshIndicator(
         onRefresh: _refreshReports,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            MuthbatBottomNav.clearanceOf(context) + 8,
+          ),
           children: [
             Row(
               children: [
@@ -1926,8 +1967,14 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     final auth = ref.watch(authControllerProvider);
     final manages = _managesStore;
     return SafeArea(
+      bottom: false,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          14,
+          16,
+          MuthbatBottomNav.clearanceOf(context) + 8,
+        ),
         children: [
           Text('الإعدادات', style: AppTypography.titleLarge()),
           const SizedBox(height: 12),

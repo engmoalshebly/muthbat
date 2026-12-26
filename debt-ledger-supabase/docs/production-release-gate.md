@@ -26,8 +26,8 @@ project, staging secrets, test OTPs, or direct-signup bypass.
   `SENTRY_DSN`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`,
   `ANDROID_KEY_PASSWORD`, `ANDROID_STORE_PASSWORD`. The build fails if
   `SUPABASE_URL` equals the staging project in `mobile/config/supabase.cloud.json`.
-- Support chat is hidden outside dev builds unless `DARAI_BASE_URL`,
-  `DARAI_CID` and `DARAI_APP_ID` are passed as `--dart-define`; production
+- The assistant is hidden unless `DARAI_BASE_URL`, `DARAI_CHANNEL_ID` and
+  `DARAI_APP_ID` are passed as `--dart-define`; production
   never accepts the development chat server.
 - The OpenWA host runs with `STORE_OUTGOING_MESSAGE_BODY=false` (set by
   `docker-compose.staging.yml`) so OTP texts are not kept at rest.

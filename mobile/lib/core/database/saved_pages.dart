@@ -10,13 +10,20 @@ class SavedPages {
 
   static final _cache = CustomerCache();
 
-  static Future<Map<String, dynamic>?> read(String key) async {
-    final owner = AppDatabase.instance.accountId;
+  /// [owner] limits the answer to that account; without it the account open
+  /// now is meant. A failed read looks like an empty page unless [strict].
+  static Future<Map<String, dynamic>?> read(
+    String key, {
+    String? owner,
+    bool strict = false,
+  }) async {
+    owner ??= AppDatabase.instance.accountId;
     if (owner == null) return null;
     try {
       return await _cache.read(owner, 'page:$key');
     } catch (e) {
       debugPrint('[SavedPages] read $key: ${e.runtimeType}');
+      if (strict) rethrow;
       return null;
     }
   }
