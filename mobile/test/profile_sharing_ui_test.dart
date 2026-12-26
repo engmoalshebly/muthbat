@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,15 +20,20 @@ class _Access implements ProfileSharingAccess {
   ProfileSharing? value;
   final List<String>? log;
   final sets = <bool>[];
+  int reads = 0;
+
+  /// The server's answer to a choice; at once when null.
+  Completer<void>? sending;
   @override
   Future<ProfileSharing?> saved() async => value;
   @override
-  Future<void> refresh() async {}
+  Future<void> refresh() async => reads++;
   @override
   Future<String?> set(bool shared) async {
     sets.add(shared);
     log?.add('sharing:$shared');
     value = ProfileSharing(answered: true, shared: shared);
+    await sending?.future;
     return null;
   }
 }
@@ -48,6 +55,7 @@ class _Customer extends StateNotifier<CustomerHomeState>
     implements CustomerController {
   _Customer(super.state, this.log);
   final List<String> log;
+  void synced(String at) => state = state.copyWith(updatedAt: at);
   @override
   Future<bool> respondToLinkRequest(String requestId, bool accept) async {
     log.add('answer:$accept');
@@ -174,6 +182,54 @@ void main() {
     expect(access.sets, [true, false]);
   });
 
+  testWidgets('an unknown choice is not shown as off, and is read again', (
+    tester,
+  ) async {
+    final access = await open(tester, null, tab: 3);
+    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+    expect(find.textContaining('لم نقرأ اختيارك بعد'), findsOneWidget);
+    await tester.tap(find.text(_setting));
+    await tester.pumpAndSettle();
+    expect(access.sets, isEmpty);
+
+    // The next successful sync reads it.
+    final before = access.reads;
+    access.value = _yes;
+    final home =
+        ProviderScope.containerOf(
+              tester.element(find.byType(CustomerHomeScreen)),
+            ).read(customerControllerProvider.notifier)
+            as _Customer;
+    home.synced('2026-12-26T01:00:00Z');
+    await tester.pumpAndSettle();
+    expect(access.reads, before + 1);
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+  });
+
+  testWidgets('a choice not sent yet says stores still see the old one', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      const ProfileSharing(answered: true, shared: false, waiting: true),
+      tab: 3,
+    );
+    expect(find.textContaining('عند توفر الإنترنت'), findsOneWidget);
+  });
+
+  testWidgets('a slow server does not hold back accepting the link', (
+    tester,
+  ) async {
+    final access = await open(tester, _unanswered, requested: true);
+    access.sending = Completer<void>();
+    await tester.tap(find.text('قبول الربط'));
+    await tester.pump();
+    expect(log, ['sharing:true', 'answer:true']);
+    access.sending!.complete();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('a refused choice says why in the settings', (tester) async {
     await open(
       tester,
@@ -223,7 +279,8 @@ void main() {
     await tester.tap(find.text('قبول الربط'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 5)); // the notice goes
-    expect(log, ['answer:true'], reason: 'nothing changed, nothing is sent');
+    // Sent again: another phone may have changed it since it was read.
+    expect(log, ['sharing:false', 'answer:true']);
   });
 
   testWidgets('rejecting a request changes no permission', (tester) async {

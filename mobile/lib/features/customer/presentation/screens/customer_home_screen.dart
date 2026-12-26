@@ -180,6 +180,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(customerControllerProvider.select((s) => s.updatedAt), (_, _) {
+      if (ref.exists(profileSharingProvider)) {
+        unawaited(ref.read(profileSharingProvider.notifier).refresh());
+      }
+    });
     final authState = ref.watch(authControllerProvider);
     final state = ref.watch(customerControllerProvider);
     // The customer workspace shows the customer name, which the profile

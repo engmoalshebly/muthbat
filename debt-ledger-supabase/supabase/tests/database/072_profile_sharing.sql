@@ -2,7 +2,7 @@
 -- A linked store sees the customer's account name, photo and city only while
 -- the customer allows it, and only the store the customer is linked to.
 begin;
-select plan(47);
+select plan(54);
 insert into auth.users(instance_id,id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 values
 ('00000000-0000-0000-0000-000000000000','a7211111-1111-1111-1111-111111111111','authenticated','authenticated','share-owner@example.test','unused',now(),'{}','{"display_name":"Owner"}',now(),now()),
@@ -122,6 +122,25 @@ select lives_ok($$select public.set_profile_sharing(true,'2026-12-26')$$,'It can
 reset role;
 select is((select withdrawn_at from private.customer_profile_sharing where user_id=pg_temp.customer()::uuid),null,'which clears the withdrawal');
 
+-- A choice made offline earlier never undoes a newer one
+reset role;
+update private.customer_profile_sharing set decided_at=now()-interval '1 day' where user_id=pg_temp.customer()::uuid;
+set local role authenticated;
+select pg_temp.act_as(pg_temp.customer());
+select is(public.set_profile_sharing(false,'2026-12-26'),false,'The person says no now');
+select is(public.set_profile_sharing(true,'2026-12-26',172800),false,'A yes from two days ago is passed over, and the answer says so');
+select is(public.my_profile_sharing()->>'shared','false','so stores still see nothing');
+reset role;
+update private.customer_profile_sharing set decided_at=now()-interval '3 days' where user_id=pg_temp.customer()::uuid;
+set local role authenticated;
+select is(public.set_profile_sharing(true,'2026-12-26',172800),true,'The same yes counts when nothing newer was said');
+reset role;
+select is((select decided_at from private.customer_profile_sharing where user_id=pg_temp.customer()::uuid),now()-interval '2 days','and is dated when it was made');
+set local role authenticated;
+select is(public.set_profile_sharing(true,'2026-12-26',-86400),true,'A choice from the future is taken as made now');
+reset role;
+select is((select decided_at from private.customer_profile_sharing where user_id=pg_temp.customer()::uuid),now(),'not later');
+
 -- 7. Without a customer name, the account name; the merchant's city never
 update public.profiles set customer_display_name=null, customer_city=null where id=pg_temp.customer()::uuid;
 set local role authenticated;
@@ -143,7 +162,7 @@ select throws_ok($$select public.set_profile_sharing(true,'2026-12-26')$$,'42501
 reset role;
 select ok(not has_function_privilege('anon','public.store_customer_profile(uuid)','execute')
   and not has_function_privilege('anon','public.my_profile_sharing()','execute')
-  and not has_function_privilege('anon','public.set_profile_sharing(boolean,text)','execute'),'Visitors cannot call any of it');
+  and not has_function_privilege('anon','public.set_profile_sharing(boolean,text,integer)','execute'),'Visitors cannot call any of it');
 select ok(not has_function_privilege('authenticated','private.shared_customer_user(uuid)','execute'),'Nor can users ask who owns a customer record');
 select ok(not has_table_privilege('authenticated','private.customer_profile_sharing','select'),'or read the table');
 select ok((select relrowsecurity from pg_class where oid='private.customer_profile_sharing'::regclass),'which also has row security');

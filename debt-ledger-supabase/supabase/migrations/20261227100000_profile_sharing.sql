@@ -9,6 +9,8 @@ create table private.customer_profile_sharing (
   granted_at timestamptz,
   withdrawn_at timestamptz,
   text_version text not null check (char_length(btrim(text_version)) between 1 and 20),
+  -- When the person chose, which may be long before a phone could send it.
+  decided_at timestamptz not null,
   updated_at timestamptz not null default now()
 );
 alter table private.customer_profile_sharing enable row level security;
@@ -28,10 +30,14 @@ begin
 end;
 $$;
 
-create function public.set_profile_sharing(p_shared boolean, p_text_version text)
-returns void language plpgsql security definer set search_path = '' as $$
+-- [p_seconds_ago] is how long the choice waited on the phone. A choice older
+-- than the stored one is passed over. Returns what holds now.
+create function public.set_profile_sharing(p_shared boolean, p_text_version text, p_seconds_ago integer default 0)
+returns boolean language plpgsql security definer set search_path = '' as $$
 declare
   v_user uuid := (select auth.uid());
+  v_decided timestamptz := pg_catalog.now()
+    - pg_catalog.make_interval(secs => greatest(coalesce(p_seconds_ago, 0), 0));
 begin
   if v_user is null
      or not exists (select 1 from public.profiles p where p.id = v_user and p.status = 'active')
@@ -42,15 +48,18 @@ begin
      or char_length(pg_catalog.btrim(p_text_version)) not between 1 and 20 then
     raise exception 'An answer and its text version are required' using errcode = '22023';
   end if;
-  insert into private.customer_profile_sharing as s (user_id, shared, granted_at, text_version)
-  values (v_user, p_shared, case when p_shared then pg_catalog.now() end, pg_catalog.btrim(p_text_version))
+  insert into private.customer_profile_sharing as s (user_id, shared, granted_at, text_version, decided_at)
+  values (v_user, p_shared, case when p_shared then v_decided end, pg_catalog.btrim(p_text_version), v_decided)
   on conflict (user_id) do update
      set shared = excluded.shared,
-         granted_at = case when excluded.shared then pg_catalog.now() else s.granted_at end,
-         withdrawn_at = case when excluded.shared then null else pg_catalog.now() end,
-         text_version = excluded.text_version,
+         granted_at = case when excluded.shared and not s.shared then v_decided else s.granted_at end,
+         withdrawn_at = case when excluded.shared then null
+                             when s.shared then v_decided else s.withdrawn_at end,
+         text_version = case when s.shared <> excluded.shared then excluded.text_version else s.text_version end,
+         decided_at = excluded.decided_at,
          updated_at = pg_catalog.now()
-   where s.shared <> excluded.shared;
+   where excluded.decided_at >= s.decided_at;
+  return (select s.shared from private.customer_profile_sharing s where s.user_id = v_user);
 end;
 $$;
 
@@ -121,13 +130,13 @@ create trigger trg_closed_account_sharing after insert on private.account_deleti
 for each row execute function private.clear_closed_account_sharing();
 
 revoke all on function public.my_profile_sharing() from public, anon, authenticated;
-revoke all on function public.set_profile_sharing(boolean, text) from public, anon, authenticated;
+revoke all on function public.set_profile_sharing(boolean, text, integer) from public, anon, authenticated;
 revoke all on function public.store_customer_profile(uuid) from public, anon, authenticated;
 revoke all on function private.shared_customer_user(uuid) from public, anon, authenticated;
 revoke all on function private.can_view_shared_avatar(text) from public, anon, authenticated;
 revoke all on function private.clear_closed_account_sharing() from public, anon, authenticated;
 grant execute on function public.my_profile_sharing() to authenticated;
-grant execute on function public.set_profile_sharing(boolean, text) to authenticated;
+grant execute on function public.set_profile_sharing(boolean, text, integer) to authenticated;
 grant execute on function public.store_customer_profile(uuid) to authenticated;
 grant execute on function private.can_view_shared_avatar(text) to authenticated;
 

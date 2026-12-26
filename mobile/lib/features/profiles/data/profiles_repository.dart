@@ -89,6 +89,15 @@ class ProfilesRepository {
     return Supabase.instance.client;
   }
 
+  /// For reads whose refusal erases: without a session the server refuses
+  /// everything, and that says nothing about permission.
+  Future<SupabaseClient> _signedIn(String? owner) async {
+    await openCloudSession(injected: _injected != null);
+    final client = _client;
+    requireCloudSession(client, owner);
+    return client;
+  }
+
   static String _customerKey(String id) => 'customer-profile:$id';
   static String _storeKey(String id) => 'store-profile:$id';
 
@@ -117,10 +126,11 @@ class ProfilesRepository {
     final id = await _serverId(businessCustomerId);
     // Added offline: the server does not know this customer yet.
     if (id.startsWith('cust-')) return null;
+    final client = await _signedIn(owner);
     Map<String, dynamic> answer;
     try {
       answer = Map<String, dynamic>.from(
-        await _client
+        await client
                 .rpc(
                   'store_customer_profile',
                   params: {'p_business_customer_id': id},
@@ -179,9 +189,10 @@ class ProfilesRepository {
   Future<StoreProfile> fetchStore(String businessCustomerId) async {
     final owner = AppDatabase.instance.accountId;
     final id = await _serverId(businessCustomerId);
+    final client = await _signedIn(owner);
     try {
       final answer = Map<String, dynamic>.from(
-        await _client
+        await client
                 .rpc(
                   'customer_store_profile',
                   params: {'p_business_customer_id': id},

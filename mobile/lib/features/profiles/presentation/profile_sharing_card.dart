@@ -9,8 +9,8 @@ import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_icons.dart';
 import '../../../app/theme/app_scale.dart';
 import '../../../app/theme/app_typography.dart';
-import '../../../core/config/supabase_config.dart';
 import '../../../core/database/pending_settings.dart';
+import '../../../core/security/cloud_session.dart';
 import '../../../shared/widgets/account_components.dart';
 import '../../auth/presentation/controllers/auth_controller.dart';
 import '../../customer/data/models/customer_summary_model.dart';
@@ -22,7 +22,7 @@ class ProfileSharingAccess {
   const ProfileSharingAccess();
   Future<ProfileSharing?> saved() => ProfileSharing.saved();
   Future<void> refresh() async {
-    if (!SupabaseConfig.cloudReady) return;
+    await openCloudSession();
     await ProfileSharing.refresh(Supabase.instance.client);
   }
 
@@ -47,12 +47,14 @@ final profileSharingProvider =
 class ProfileSharingNotifier extends StateNotifier<ProfileSharing?> {
   ProfileSharingNotifier(this._access) : super(null) {
     PendingSettings.changes.addListener(_show);
-    unawaited(_load());
+    unawaited(refresh());
   }
 
   final ProfileSharingAccess _access;
 
-  Future<void> _load() async {
+  /// Also after each successful sync: the first read may have failed, and
+  /// another phone may have changed the choice.
+  Future<void> refresh() async {
     await _show();
     try {
       await _access.refresh();
@@ -72,7 +74,11 @@ class ProfileSharingNotifier extends StateNotifier<ProfileSharing?> {
   }
 
   Future<void> set(bool shared) async {
-    await _access.set(shared);
+    try {
+      await _access.set(shared);
+    } catch (e) {
+      debugPrint('[ProfileSharing] set: ${e.runtimeType}');
+    }
     await _show();
   }
 
@@ -158,9 +164,18 @@ class ProfileSharingOption extends ConsumerWidget {
       icon: Icons.badge_outlined,
       title: 'إظهار بياناتي للمتاجر المربوطة',
       subtitle: 'اسمك وصورتك ومدينتك. لا يؤثر في حساباتك',
-      note: refusal == null ? null : 'لم يُحفظ آخر تغيير: $refusal',
+      note: sharing == null
+          ? 'لم نقرأ اختيارك بعد. يحتاج إنترنت'
+          : refusal != null
+          ? 'لم يُحفظ آخر تغيير: $refusal'
+          : sharing.waiting
+          ? 'يُرسل اختيارك عند توفر الإنترنت. حتى ذلك الحين يسري الاختيار السابق'
+          : null,
       switched: shared,
-      onTap: () => ref.read(profileSharingProvider.notifier).set(!shared),
+      // Unknown is not "off": nothing to turn over before the first read.
+      onTap: sharing == null
+          ? null
+          : () => ref.read(profileSharingProvider.notifier).set(!shared),
     );
   }
 }
@@ -185,22 +200,19 @@ class LinkRequestCard extends ConsumerStatefulWidget {
 class _LinkRequestCardState extends ConsumerState<LinkRequestCard> {
   /// What the person ticked here; null while they have not touched the box.
   bool? _ticked;
-  bool _saving = false;
 
   /// Ticked for someone never asked, otherwise their own earlier answer.
   bool _choice(ProfileSharing sharing) =>
       _ticked ?? (!sharing.answered || sharing.shared);
 
-  Future<void> _accept() async {
+  void _accept() {
     final sharing = ref.read(profileSharingProvider);
+    // Sent even when it looks unchanged: another phone may have changed it.
+    // Neither waits for the server, so leaving the page loses neither.
     if (sharing != null) {
-      final choice = _choice(sharing);
-      if (!sharing.answered || choice != sharing.shared) {
-        setState(() => _saving = true);
-        await ref.read(profileSharingProvider.notifier).set(choice);
-        if (!mounted) return;
-        setState(() => _saving = false);
-      }
+      unawaited(
+        ref.read(profileSharingProvider.notifier).set(_choice(sharing)),
+      );
     }
     widget.onAnswer(true);
   }
@@ -209,7 +221,7 @@ class _LinkRequestCardState extends ConsumerState<LinkRequestCard> {
   Widget build(BuildContext context) {
     final request = widget.request;
     final sharing = ref.watch(profileSharingProvider);
-    final busy = widget.busy || _saving;
+    final busy = widget.busy;
     final about = [
       request.businessType,
       request.businessCity,

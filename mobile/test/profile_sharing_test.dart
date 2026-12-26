@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:muthbat/core/database/account_local_store.dart';
 import 'package:muthbat/core/database/app_database.dart';
 import 'package:muthbat/core/database/pending_settings.dart';
 import 'package:muthbat/core/database/saved_pages.dart';
@@ -21,7 +22,7 @@ void main() {
     await store.forget(profilesUser, SettingsSync.sharingKey);
     await SavedPages.write(profilesUser, 'profile-sharing', {});
     server.calls.clear();
-    server.answer = (_) async => ProfilesServer.reply(null);
+    server.answer = (_) async => ProfilesServer.reply(true);
   });
 
   Future<void> flush() =>
@@ -49,7 +50,7 @@ void main() {
     await flush();
     expect((await ProfileSharing.saved())?.shared, isTrue);
 
-    server.answer = (_) async => ProfilesServer.reply(null);
+    server.answer = (_) async => ProfilesServer.reply(true);
     server.calls.clear();
     await flush();
     await flush();
@@ -58,6 +59,7 @@ void main() {
     expect(jsonDecode(server.calls.single.body), {
       'p_shared': true,
       'p_text_version': '2026-12-26',
+      'p_seconds_ago': inInclusiveRange(0, 60),
     });
     saved = await ProfileSharing.saved();
     expect((saved?.answered, saved?.shared), (true, true));
@@ -82,10 +84,54 @@ void main() {
   test('only the last of two offline choices is sent', () async {
     await ProfileSharing.set(true);
     await ProfileSharing.set(false);
+    server.answer = (_) async => ProfilesServer.reply(false);
     await flush();
     expect(server.calls, hasLength(1));
     expect(jsonDecode(server.calls.single.body)['p_shared'], isFalse);
     expect((await ProfileSharing.saved())?.shared, isFalse);
+  });
+
+  test('an old choice the server passes over takes the newer answer', () async {
+    await ProfileSharing.set(true);
+    final waiting = await store.read(profilesUser, SettingsSync.sharingKey);
+    // Chosen two days ago; another phone said no since.
+    final db = await accountLocalDatabase(profilesUser);
+    await db.update('pending_settings', {
+      'revision': waiting!.revision - const Duration(days: 2).inMicroseconds,
+    });
+    server.answer = (_) async => ProfilesServer.reply(false);
+    await flush();
+    expect(
+      jsonDecode(server.calls.single.body)['p_seconds_ago'],
+      inInclusiveRange(172800, 172860),
+    );
+    final saved = await ProfileSharing.saved();
+    expect((saved?.answered, saved?.shared), (true, false));
+  });
+
+  test('a choice not sent yet says so', () async {
+    await ProfileSharing.set(false);
+    expect((await ProfileSharing.saved())?.waiting, isTrue);
+    server.answer = (_) async => ProfilesServer.reply(false);
+    await flush();
+    expect((await ProfileSharing.saved())?.waiting, isFalse);
+  });
+
+  test('the choice goes before other settings that may be stuck', () async {
+    await store.save(profilesUser, SettingsSync.profileKey, {'city': 'عدن'});
+    await ProfileSharing.set(false);
+    server.answer = (_) async => throw const SocketException('offline');
+    await flush();
+    expect(server.calls.first.url.path, endsWith('/rpc/set_profile_sharing'));
+    await store.forget(profilesUser, SettingsSync.profileKey);
+  });
+
+  test('without a session nothing is read', () async {
+    await expectLater(
+      ProfileSharing.refresh(server.signedOut),
+      throwsStateError,
+    );
+    expect(server.calls, isEmpty);
   });
 
   test(

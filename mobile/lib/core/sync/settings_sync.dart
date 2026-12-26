@@ -85,7 +85,12 @@ class SettingsSync {
           AppDatabase.instance.accountId == owner &&
           canUseCloudSession(client.auth.currentSession, owner);
       if (!current()) return;
-      for (final item in await _store.list(owner)) {
+      final items = await _store.list(owner);
+      // Consent first: a photo that cannot be sent must not hold it back.
+      for (final item in [
+        ...items.where((item) => item.key == sharingKey),
+        ...items.where((item) => item.key != sharingKey),
+      ]) {
         if (item.refused) continue;
         if (!current()) return;
         try {
@@ -116,8 +121,6 @@ class SettingsSync {
     } else if (item.key.startsWith('rule:')) {
       final id = item.key.substring('rule:'.length);
       await AutomationPage.rememberRule({...fields, 'id': id});
-    } else if (item.key == sharingKey) {
-      await ProfileSharing.remember(owner, fields['p_shared'] == true);
     }
   }
 
@@ -168,9 +171,20 @@ class SettingsSync {
         path: item.fields['avatar_path'] as String,
       );
     } else if (item.key == sharingKey) {
-      await client
-          .rpc('set_profile_sharing', params: item.fields)
+      final waited = DateTime.now().microsecondsSinceEpoch - item.revision;
+      final shared = await client
+          .rpc(
+            'set_profile_sharing',
+            params: {
+              ...item.fields,
+              'p_seconds_ago': waited > 0
+                  ? waited ~/ Duration.microsecondsPerSecond
+                  : 0,
+            },
+          )
           .timeout(_timeout);
+      // Not always what was sent: a newer choice from another phone stays.
+      await ProfileSharing.remember(owner, shared == true);
     } else if (item.key.startsWith('automation:')) {
       await client
           .from('business_automation_settings')

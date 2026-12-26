@@ -105,6 +105,22 @@ void main() {
     expect((await repository.savedCustomer(_bc))?.city, 'صنعاء');
   });
 
+  test('a session that ended is not a withdrawal: saved pages stay', () async {
+    answerWith(_shared);
+    await repository.fetchCustomer(_bc);
+    answerWith({'name': 'بقالة', 'city': 'صنعاء'});
+    await repository.fetchStore(_bc);
+    server.calls.clear();
+    // Without a session the server refuses everything with 42501.
+    server.answer = (_) async => ProfilesServer.refused();
+    final signedOut = ProfilesRepository(client: server.signedOut);
+    await expectLater(signedOut.fetchCustomer(_bc), throwsStateError);
+    await expectLater(signedOut.fetchStore(_bc), throwsStateError);
+    expect(server.calls, isEmpty);
+    expect((await repository.savedCustomer(_bc))?.city, 'صنعاء');
+    expect((await repository.savedStore(_bc))?.city, 'صنعاء');
+  });
+
   test('another account on the phone does not see it', () async {
     answerWith(_shared);
     await repository.fetchCustomer(_bc);

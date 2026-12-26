@@ -14,6 +14,9 @@ const profilesUser = 'f7200000-0000-0000-0000-000000000001';
 class ProfilesServer {
   final calls = <http.Request>[];
   late SupabaseClient client;
+
+  /// The same server for someone whose session has ended.
+  late SupabaseClient signedOut;
   Future<http.Response> Function(http.Request) answer = (_) async =>
       reply(null);
 
@@ -32,23 +35,26 @@ class ProfilesServer {
     AppDatabase.debugDatabaseFactory = databaseFactoryFfi;
     final folder = await Directory.systemTemp.createTemp('muthbat-profiles-');
     await databaseFactoryFfi.setDatabasesPath(folder.path);
-    client = SupabaseClient(
-      'http://localhost:54321',
-      'test-key',
-      authOptions: const AuthClientOptions(autoRefreshToken: false),
-      httpClient: MockClient((request) async {
-        calls.add(request);
-        final response = await answer(request);
-        return http.Response.bytes(
-          response.bodyBytes,
-          response.statusCode,
-          headers: response.headers,
-          request: request,
-        );
-      }),
-    );
+    client = _client();
+    signedOut = _client();
     await client.auth.recoverSession(_session());
   }
+
+  SupabaseClient _client() => SupabaseClient(
+    'http://localhost:54321',
+    'test-key',
+    authOptions: const AuthClientOptions(autoRefreshToken: false),
+    httpClient: MockClient((request) async {
+      calls.add(request);
+      final response = await answer(request);
+      return http.Response.bytes(
+        response.bodyBytes,
+        response.statusCode,
+        headers: response.headers,
+        request: request,
+      );
+    }),
+  );
 
   static String _session() {
     String enc(Object v) =>

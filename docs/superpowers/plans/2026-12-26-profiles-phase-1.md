@@ -60,7 +60,7 @@
 **Interfaces:**
 - Produces:
   - `public.my_profile_sharing() returns jsonb` ← `{"answered": bool, "shared": bool}`
-  - `public.set_profile_sharing(p_shared boolean, p_text_version text) returns void`
+  - `public.set_profile_sharing(p_shared boolean, p_text_version text, p_seconds_ago integer default 0) returns boolean` (بعد المراجعة: اختيار أقدم من المحفوظ لا يُطبَّق، والنتيجة هي ما يسري الآن)
   - `public.store_customer_profile(p_business_customer_id uuid) returns jsonb` ← `{"shared": false}` أو `{"shared": true, "account_name", "city", "avatar_path"}`
 
 - [ ] **Step 1: إنشاء مجلد العمل**
