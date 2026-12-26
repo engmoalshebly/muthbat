@@ -115,8 +115,7 @@ class _CreateLedgerEntrySheetState
     super.dispose();
   }
 
-  double? _parseNum(String raw) =>
-      double.tryParse(raw.trim().replaceAll(',', '').replaceAll('٫', '.'));
+  double? _parseNum(String raw) => Money.parseNumber(raw);
 
   void _syncAmountFromItems() {
     if (_entryType != 'debt' || _itemRows.isEmpty) return;

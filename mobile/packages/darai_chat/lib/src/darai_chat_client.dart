@@ -18,47 +18,33 @@ class DaraiChatConfig {
     this.webSocketPath = '/ws/ws',
   });
 
-  static const String _envBaseUrl = String.fromEnvironment('DARAI_BASE_URL');
-  static const String _envCId = String.fromEnvironment('DARAI_CID');
-  static const String _envAppId = String.fromEnvironment('DARAI_APP_ID');
-  static const String _appEnv = String.fromEnvironment(
-    'APP_ENV',
-    defaultValue: 'dev',
-  );
-
-  // Development channel. Used only by dev builds; staging and production must
-  // inject their own channel at build time or the support chat stays hidden.
-  static const DaraiChatConfig _development = DaraiChatConfig(
-    baseUrl: 'https://devdarai.prideidea.com',
-    cId: 'appchat_da989a3626a7',
-    appId: 'app_1cf1c3bc',
-  );
-
-  /// The support channel for this build, or null when none is configured.
-  static DaraiChatConfig? get current => resolve(
-    appEnv: _appEnv,
-    baseUrl: _envBaseUrl,
-    cId: _envCId,
-    appId: _envAppId,
-  );
-
-  static DaraiChatConfig? resolve({
-    required String appEnv,
-    required String baseUrl,
-    required String cId,
-    required String appId,
-  }) {
-    if (baseUrl.isNotEmpty && cId.isNotEmpty && appId.isNotEmpty) {
-      final uri = Uri.tryParse(baseUrl);
-      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) return null;
-      if (appEnv == 'prod' &&
-          uri.host == Uri.parse(_development.baseUrl).host) {
-        return null;
-      }
-      return DaraiChatConfig(baseUrl: baseUrl, cId: cId, appId: appId);
+  /// Validate before opening a connection. No default customer channel is bundled.
+  void validate() {
+    final uri = Uri.tryParse(baseUrl);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        (uri.path.isNotEmpty && uri.path != '/')) {
+      throw const FormatException(
+        'baseUrl must be an HTTPS origin without a path',
+      );
     }
-    final isDev = appEnv != 'prod' && appEnv != 'staging';
-    return isDev ? _development : null;
+    if (cId.trim().isEmpty || appId.trim().isEmpty || platform != 'appchat') {
+      throw const FormatException('Provide cId, appId, and platform=appchat');
+    }
+    for (final path in [tokenPath, uploadPath, webSocketPath]) {
+      if (!path.startsWith('/') ||
+          path.startsWith('//') ||
+          path.contains('?') ||
+          path.contains('#')) {
+        throw const FormatException(
+          'Endpoint paths must be absolute local paths',
+        );
+      }
+    }
   }
 
   final String baseUrl;
@@ -78,18 +64,35 @@ class DaraiChatClient {
     'image/webp',
   };
 
-  DaraiChatClient({required this.onEvent, required this.config});
+  DaraiChatClient({
+    required this.onEvent,
+    required this.config,
+    this.getIdentityToken,
+    FlutterSecureStorage? storage,
+    HttpClient? httpClient,
+    this.connectWebSocket,
+  }) : _storage = storage ?? const FlutterSecureStorage(),
+       _http =
+           httpClient ??
+           (HttpClient()..connectionTimeout = const Duration(seconds: 15)) {
+    config.validate();
+  }
+
+  /// For signed-in users: fetch a fresh token from YOUR backend on every connection.
+  /// A configured callback must return a token; failures do not fall back to a visitor.
+  final Future<String> Function()? getIdentityToken;
+
+  /// Optional transport factory for tests. Production uses dart:io WebSocket.
+  final Future<WebSocket> Function(Uri)? connectWebSocket;
 
   final void Function(Map<String, dynamic>) onEvent;
   final DaraiChatConfig config;
-  // resetOnError off: this store is shared with the database keys.
-  final FlutterSecureStorage _storage = const FlutterSecureStorage(
-    aOptions: AndroidOptions(resetOnError: false),
-  );
+  final FlutterSecureStorage _storage;
   final Map<String, Map<String, dynamic>> _pending = {};
-  String get _visitorStorageKey => 'darai.visitor.${config.cId}';
-  final HttpClient _http = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 15);
+  String get _visitorStorageKey =>
+      'darai.visitor.${Uri.parse(config.baseUrl).authority}.${config.cId}';
+  final HttpClient _http;
+  DateTime? _lastFrameAt;
 
   WebSocket? _socket;
   Timer? _heartbeat;
@@ -98,12 +101,24 @@ class DaraiChatClient {
   bool _connecting = false;
   int _attempt = 0;
   String? _accessToken;
+  String? _visitorName;
 
   String? get accessToken => _accessToken;
+
+  /// The name an anonymous visitor is shown under, from the next message on.
+  /// It is a label only and proves nothing. The service takes it while a
+  /// connection is being made, so an open one is made again; messages sent
+  /// meanwhile wait for it.
+  void introduce(String name) {
+    if (_closed || name == _visitorName) return;
+    _visitorName = name;
+    if (_socket != null) unawaited(reconnect());
+  }
 
   Future<void> connect() async {
     if (_closed || _connecting || _socket != null) return;
     _connecting = true;
+    final name = _visitorName;
     var stage = 'قراءة بيانات الزائر';
 
     try {
@@ -111,8 +126,20 @@ class DaraiChatClient {
         'cId': config.cId,
         'platform': config.platform,
       };
-      final visitorKey = await _storage.read(key: _visitorStorageKey);
-      if (visitorKey != null) body['visitor_key'] = visitorKey;
+      if (getIdentityToken != null) {
+        stage = 'طلب هوية الحساب';
+        // Remove the previous guest key before entering an authenticated session.
+        await _storage.delete(key: _visitorStorageKey);
+        final identity = await getIdentityToken!().timeout(
+          const Duration(seconds: 15),
+        );
+        if (identity.trim().isEmpty) throw StateError('Missing identity token');
+        body['identity_token'] = identity;
+      } else {
+        final visitorKey = await _storage.read(key: _visitorStorageKey);
+        if (visitorKey != null) body['visitor_key'] = visitorKey;
+        if (name != null) body['identity'] = {'name': name};
+      }
 
       if (_closed) return;
       stage = 'طلب تذكرة القناة';
@@ -135,18 +162,20 @@ class DaraiChatClient {
 
       stage = 'التحقق من استجابة القناة';
       if (response.statusCode != HttpStatus.ok) {
-        throw HttpException(
-          'Token request failed (${response.statusCode}): $rawResponse',
-        );
+        throw HttpException('Token request failed (${response.statusCode})');
       }
       final data = jsonDecode(rawResponse);
       if (data is! Map<String, dynamic>) {
         throw const FormatException('Invalid token response');
       }
+      if (_closed) return;
       if (data['app_id'] != config.appId) {
         throw StateError('Channel app_id mismatch');
       }
-      if (data['visitorKey'] is String) {
+      if (getIdentityToken != null && data['visitorKey'] is String) {
+        throw StateError('Identity was rejected; guest fallback is blocked');
+      }
+      if (getIdentityToken == null && data['visitorKey'] is String) {
         stage = 'حفظ جلسة الزائر';
         await _storage.write(
           key: _visitorStorageKey,
@@ -174,15 +203,18 @@ class DaraiChatClient {
           'ticket': ticket,
         },
       );
-      final socket = await WebSocket.connect(
-        uri.toString(),
-      ).timeout(const Duration(seconds: 15));
-      if (_closed) {
-        await socket.close();
+      final socket =
+          await (connectWebSocket?.call(uri) ??
+                  WebSocket.connect(uri.toString()))
+              .timeout(const Duration(seconds: 15));
+      if (_closed || name != _visitorName) {
+        // Closing can take seconds and nothing here depends on it.
+        unawaited(socket.close());
         return;
       }
 
       _socket = socket;
+      _lastFrameAt = DateTime.now();
       _attempt = 0;
       socket.listen(
         _handleFrame,
@@ -193,10 +225,15 @@ class DaraiChatClient {
         onDone: () => _disconnected(socket),
       );
       _heartbeat?.cancel();
-      _heartbeat = Timer.periodic(
-        const Duration(seconds: 25),
-        (_) => _send({'event': 'ping'}),
-      );
+      _heartbeat = Timer.periodic(const Duration(seconds: 25), (_) {
+        if (_lastFrameAt != null &&
+            DateTime.now().difference(_lastFrameAt!) >
+                const Duration(seconds: 60)) {
+          _disconnected(socket);
+        } else {
+          _send({'event': 'ping'});
+        }
+      });
       for (final message in _pending.values) {
         _send(message);
       }
@@ -212,15 +249,19 @@ class DaraiChatClient {
       }
     } finally {
       _connecting = false;
+      // Introduced while connecting: this connection did not carry the name.
+      if (name != _visitorName) unawaited(connect());
     }
   }
 
-  String sendText(String text) {
+  /// [id] sends a message again under the identifier it already has, so a
+  /// message that waited while the app was closed is accepted only once.
+  String sendText(String text, {String? id}) {
     if (_closed) throw StateError('Client is closed');
     if (text.trim().isEmpty) throw ArgumentError('Empty message');
 
     final random = Random.secure();
-    final id = List.generate(
+    id ??= List.generate(
       16,
       (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
@@ -274,9 +315,7 @@ class DaraiChatClient {
       const Duration(seconds: 30),
     );
     if (response.statusCode != HttpStatus.ok) {
-      throw HttpException(
-        'Upload failed (${response.statusCode}): $rawResponse',
-      );
+      throw HttpException('Upload failed (${response.statusCode})');
     }
 
     final data = jsonDecode(rawResponse);
@@ -322,11 +361,12 @@ class DaraiChatClient {
     _heartbeat?.cancel();
     final socket = _socket;
     _socket = null;
-    await socket?.close();
+    unawaited(socket?.close());
     await connect();
   }
 
   void _handleFrame(dynamic raw) {
+    _lastFrameAt = DateTime.now();
     try {
       final decoded = jsonDecode(
         raw is String ? raw : utf8.decode(raw as List<int>),
@@ -340,7 +380,7 @@ class DaraiChatClient {
         _pending.remove(id);
       }
       if (decoded['event'] == 'system.error' &&
-          decoded['retryable'] == false &&
+          decoded['retryable'] != true &&
           id is String) {
         _pending.remove(id);
       }
@@ -381,6 +421,9 @@ class DaraiChatClient {
     if (!identical(socket, _socket)) return;
     _socket = null;
     _heartbeat?.cancel();
+    _accessToken = null;
+    unawaited(socket.close());
+    _emit({'event': 'connection.disconnected'});
     _scheduleReconnect();
   }
 

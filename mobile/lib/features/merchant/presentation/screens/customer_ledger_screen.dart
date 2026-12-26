@@ -1543,6 +1543,8 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     var debitTotal = 0.0;
     var creditTotal = 0.0;
     for (final entry in _entries) {
+      // Listed as refused, but not part of the balance.
+      if (!LocalStatementTotals.countsInStatement(entry.syncStatus)) continue;
       if (entry.direction == 'debit') {
         debitTotal += entry.amount;
       } else {

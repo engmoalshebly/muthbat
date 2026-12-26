@@ -35,18 +35,7 @@ class _ResolveDisputeSheetState extends ConsumerState<ResolveDisputeSheet> {
       widget.dispute.currencyCode ??
       ref.read(merchantControllerProvider).currency;
 
-  Money? get _correctedMoney {
-    final text = _correctedAmountController.text
-        .replaceAllMapped(RegExp('[٠-٩۰-۹]'), (match) {
-          final code = match[0]!.codeUnitAt(0);
-          return String.fromCharCode(
-            48 + code - (code >= 0x06f0 ? 0x06f0 : 0x0660),
-          );
-        })
-        .replaceAll('٫', '.')
-        .replaceAll('٬', '');
-    return Money.tryParse(text);
-  }
+  Money? get _correctedMoney => Money.tryParse(_correctedAmountController.text);
 
   String _amount(num value) => formatMoneyAmount(value, _currency);
 

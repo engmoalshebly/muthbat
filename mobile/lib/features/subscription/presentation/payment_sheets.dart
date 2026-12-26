@@ -5,6 +5,8 @@ import 'package:uuid/uuid.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/finance/amount_input_formatter.dart';
+import '../../../core/finance/money.dart';
 import '../../../core/services/cloud_error_text.dart';
 import '../../../shared/widgets/offline_note.dart';
 import '../data/subscription_repository.dart';
@@ -194,7 +196,7 @@ class _PayByWalletSheetState extends State<PayByWalletSheet> {
 
   Future<void> _submit() async {
     if (_busy) return;
-    final amount = double.tryParse(_amount.text.replaceAll(',', '').trim());
+    final amount = Money.tryParse(_amount.text)?.toDouble();
     if (amount == null || amount <= 0) {
       setState(() => _error = 'اكتب المبلغ الذي حوّلته.');
       return;
@@ -308,6 +310,7 @@ class _PayByWalletSheetState extends State<PayByWalletSheet> {
                 Expanded(
                   child: TextField(
                     controller: _amount,
+                    inputFormatters: const [AmountInputFormatter()],
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
