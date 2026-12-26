@@ -12,6 +12,7 @@ import 'package:muthbat/features/local_ledger/local_ledger_screen.dart';
 import 'package:muthbat/features/local_ledger/local_ledger_store.dart';
 import 'package:muthbat/features/merchant/presentation/controllers/merchant_controller.dart';
 import 'package:muthbat/features/merchant/presentation/screens/merchant_home_screen.dart';
+import 'package:muthbat/features/profiles/presentation/profile_sharing_card.dart';
 import 'package:muthbat/shared/widgets/account_components.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -171,7 +172,12 @@ List<(String?, List<String>)> sections(WidgetTester tester) => [
   ))
     (
       group.title,
-      [for (final option in group.children) (option as AccountOption).title],
+      [
+        for (final option in group.children)
+          option is ProfileSharingOption
+              ? 'إظهار بياناتي للمتاجر المربوطة'
+              : (option as AccountOption).title,
+      ],
     ),
 ];
 
@@ -239,6 +245,10 @@ void main() {
       'حسابي والحماية',
       'المساعدة',
       null,
+    ]);
+    expect(shown[1].$2.take(2), [
+      'الملف الشخصي للعميل',
+      'إظهار بياناتي للمتاجر المربوطة',
     ]);
     expect(shown.last.$2, ['تسجيل الخروج', 'حذف الحساب']);
     expect(find.byTooltip('تعديل الملف الشخصي'), findsOneWidget);
