@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -22,31 +23,39 @@ const _noticeId = 'f2700000-0000-0000-0000-0000000000a1';
 const _shop = 'f2700000-0000-0000-0000-000000000002';
 const _customerId = 'f2700000-0000-0000-0000-000000000003';
 
-PaymentNotice _notice({String status = 'pending', bool hasReceipt = false}) =>
-    PaymentNotice(
-      id: _noticeId,
-      requestId: 'r1',
-      businessCustomerId: _customerId,
-      amount: 250.5,
-      currencyCode: 'SAR',
-      paymentMethod: 'bank_transfer',
-      referenceNumber: '7788',
-      note: 'من حساب أخي',
-      hasReceipt: hasReceipt,
-      status: status,
-      rejectReason: status == 'rejected' ? 'لم يصلني المبلغ' : null,
-      createdAt: DateTime.now(),
-    );
+PaymentNotice _notice({
+  String status = 'pending',
+  bool hasReceipt = false,
+  String? file,
+}) => PaymentNotice(
+  receiptFileId: file,
+  id: _noticeId,
+  requestId: 'r1',
+  businessCustomerId: _customerId,
+  amount: 250.5,
+  currencyCode: 'SAR',
+  paymentMethod: 'bank_transfer',
+  referenceNumber: '7788',
+  note: 'من حساب أخي',
+  hasReceipt: hasReceipt,
+  status: status,
+  rejectReason: status == 'rejected' ? 'لم يصلني المبلغ' : null,
+  createdAt: DateTime.now(),
+);
 
 class _Notices extends PaymentNoticeRepository {
-  _Notices(this.notice);
+  _Notices(this.notice, {this.payment, this.url});
+  final LocalPayment? payment;
+  final String? url;
   PaymentNotice notice;
   final rejected = <String>[];
 
   @override
   Future<PaymentNotice?> byId(String id) async => notice;
   @override
-  Future<bool> isRecorded(String id) async => false;
+  Future<LocalPayment?> localPayment(String id) async => payment;
+  @override
+  Future<String?> receiptUrl(PaymentNotice notice) async => url;
   @override
   Future<String?> localCustomerId(String serverId) async => 'local-1';
   @override
@@ -181,6 +190,41 @@ void main() {
     expect(find.text('سُجل هذا السداد في حساب العميل.'), findsOneWidget);
   });
 
+  testWidgets('a payment the server refused is not shown as recorded', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      PaymentNoticeReviewScreen(
+        noticeId: _noticeId,
+        repository: _Notices(_notice(), payment: LocalPayment.refused),
+      ),
+    );
+    expect(find.textContaining('لم يقبل الخادم'), findsOneWidget);
+    expect(find.text('سُجل هذا السداد في حساب العميل.'), findsNothing);
+    expect(find.text('تأكيد وتسجيل'), findsNothing);
+  });
+
+  for (final (name, found) in [
+    ('r.jpg', find.text('اضغط لعرض الصورة كاملة')),
+    ('r.pdf', find.byTooltip('فتح المرفق')),
+  ]) {
+    testWidgets('the store opens the receipt $name', (tester) async {
+      await pump(
+        tester,
+        PaymentNoticeReviewScreen(
+          noticeId: _noticeId,
+          repository: _Notices(
+            _notice(hasReceipt: true, file: 'f1'),
+            url: 'https://example.test/sign/payment_notice/$name?token=a.b/c',
+          ),
+        ),
+      );
+      expect(found, findsOneWidget);
+      expect(find.textContaining('token'), findsNothing);
+    });
+  }
+
   testWidgets('the customer reads why, and the form opens with what is owed', (
     tester,
   ) async {
@@ -237,10 +281,19 @@ void main() {
     await confirm();
     await expectLater(confirm(), throwsStateError);
     expect((await store.getCustomerCurrencyBalances(_customerId))['YER'], -100);
-    expect(await db.query('offline_mutations_queue'), hasLength(1));
+    final queued = (await db.query('offline_mutations_queue')).single;
+    expect(
+      (jsonDecode(queued['payload_json'] as String)
+          as Map)['p_client_request_id'],
+      _noticeId,
+      reason: 'the server ties the payment to the notice by this id',
+    );
 
     final notices = PaymentNoticeRepository();
-    expect(await notices.isRecorded(_noticeId), isTrue);
+    expect(await notices.localPayment(_noticeId), LocalPayment.saved);
+    await db.update('local_ledger_entries', {'sync_status': 'dead_letter'});
+    expect(await notices.localPayment(_noticeId), LocalPayment.refused);
+    expect(await notices.localPayment('other'), isNull);
     expect(await notices.localCustomerId(_customerId), _customerId);
     expect(await CustomerOutbox().list(store.accountId!), isEmpty);
   });

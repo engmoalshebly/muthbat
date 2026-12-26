@@ -189,6 +189,8 @@ class _CustomerAccountLedgerScreenState
     }
   }
 
+  int _refreshes = 0;
+
   Future<void> _load({bool reset = false}) async {
     if (_busy || !_current) return;
     setState(() {
@@ -617,7 +619,10 @@ class _CustomerAccountLedgerScreenState
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () => _load(reset: true),
+        onRefresh: () {
+          setState(() => _refreshes++);
+          return _load(reset: true);
+        },
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -630,6 +635,7 @@ class _CustomerAccountLedgerScreenState
               currencyCode: widget.summary.currencyCode,
               balance: _displaySummary.currentBalance,
               actions: _repository,
+              round: _refreshes,
             ),
             const SizedBox(height: 16),
             HomeSectionTitle(

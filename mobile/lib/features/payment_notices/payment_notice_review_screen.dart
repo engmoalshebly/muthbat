@@ -77,7 +77,8 @@ class _PaymentNoticeReviewScreenState
   late PaymentNotice? _notice = widget.initial;
   BusinessCustomerModel? _customer;
   Future<String?>? _receipt;
-  bool _recorded = false, _loading = true, _busy = false;
+  LocalPayment? _payment;
+  bool _loading = true, _busy = false;
   String? _error;
 
   @override
@@ -102,9 +103,9 @@ class _PaymentNoticeReviewScreenState
       }
     }
     BusinessCustomerModel? customer;
-    var recorded = false;
+    LocalPayment? payment;
     if (notice != null) {
-      recorded = await _repository.isRecorded(notice.id);
+      payment = await _repository.localPayment(notice.id);
       final id = await _repository.localCustomerId(notice.businessCustomerId);
       if (id != null) {
         customer = await ref.read(merchantRepositoryProvider).getCustomer(id);
@@ -114,7 +115,7 @@ class _PaymentNoticeReviewScreenState
     setState(() {
       _notice = notice;
       _customer = customer;
-      _recorded = recorded;
+      _payment = payment;
       _error = error;
       _loading = false;
       _receipt = notice?.receiptFileId == null
@@ -171,7 +172,9 @@ class _PaymentNoticeReviewScreenState
   @override
   Widget build(BuildContext context) {
     final notice = _notice;
-    final open = notice != null && notice.isPending && !_recorded;
+    final open = notice != null && notice.isPending && _payment == null;
+    final confirmed =
+        notice?.status == 'confirmed' || _payment == LocalPayment.saved;
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(title: const Text('بلاغ سداد')),
@@ -243,17 +246,22 @@ class _PaymentNoticeReviewScreenState
                       text:
                           'لن يتغير رصيد العميل حتى تؤكد وتحفظ السداد. تأكد من وصول المبلغ إليك أولًا.',
                     )
+                  else if (!confirmed && _payment == LocalPayment.refused)
+                    const FormNote(
+                      text:
+                          'لم يقبل الخادم تسجيل هذا السداد. افتح الحركة المرفوضة في حساب العميل لمعرفة السبب، ثم أعد المحاولة أو احذفها.',
+                      icon: Icons.error_outline_rounded,
+                      color: AppColors.error,
+                    )
                   else
                     FormNote(
-                      text: _recorded || notice.status == 'confirmed'
+                      text: confirmed
                           ? 'سُجل هذا السداد في حساب العميل.'
                           : 'لم يُقبل هذا البلاغ. السبب: ${notice.rejectReason}',
-                      icon: _recorded || notice.status == 'confirmed'
+                      icon: confirmed
                           ? Icons.check_circle_outline_rounded
                           : Icons.block_rounded,
-                      color: _recorded || notice.status == 'confirmed'
-                          ? AppColors.success
-                          : AppColors.error,
+                      color: confirmed ? AppColors.success : AppColors.error,
                     ),
                   const SizedBox(height: 16),
                   Text(

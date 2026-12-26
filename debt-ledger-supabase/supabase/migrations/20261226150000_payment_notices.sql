@@ -45,6 +45,8 @@ for each row execute function private.set_updated_at();
 alter table public.payment_notices enable row level security;
 revoke all on public.payment_notices from public, anon, authenticated;
 grant select on public.payment_notices to authenticated;
+-- The upload functions read the notice and attach its receipt.
+grant select, update on public.payment_notices to service_role;
 
 -- The roles that may record a payment, and the customer while still linked.
 create policy payment_notices_read on public.payment_notices for select to authenticated using (

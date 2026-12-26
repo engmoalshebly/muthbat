@@ -184,7 +184,9 @@ class AttachmentPreview extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              path.split(RegExp(r'[\\/]')).last,
+              (_isRemote ? (Uri.tryParse(path)?.path ?? path) : path)
+                  .split(RegExp(r'[\\/]'))
+                  .last,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(

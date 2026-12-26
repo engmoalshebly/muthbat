@@ -118,6 +118,10 @@ class PaymentNotice {
       );
 }
 
+/// A payment recorded for a notice on this device: kept, or refused by the
+/// server and waiting under the customer's failed entries.
+enum LocalPayment { saved, refused }
+
 /// The notice reached the store, but its photo never will.
 class ReceiptRefused implements Exception {
   const ReceiptRefused(this.message);
@@ -147,9 +151,12 @@ class PaymentNoticeRepository {
       _injected ??
       (SupabaseConfig.cloudReady ? Supabase.instance.client : null);
 
-  SupabaseClient _open() {
+  /// Renews an expired session first: a notice is often opened from a
+  /// notification, hours after the app was last used.
+  Future<SupabaseClient> _open() async {
     final client = _client;
     if (client == null) throw CloudSessionRequired();
+    if (_injected == null) await openCloudSession();
     requireCloudSession(client, AppDatabase.instance.accountId);
     return client;
   }
@@ -279,7 +286,7 @@ class PaymentNoticeRepository {
     var rows = SavedPages.rows((await SavedPages.read(key))?['rows']);
     if (refresh) {
       try {
-        rows = await _open()
+        rows = await (await _open())
             .from('payment_notices')
             .select()
             .eq('business_customer_id', businessCustomerId)
@@ -330,7 +337,7 @@ class PaymentNoticeRepository {
     final key = 'payment_notices:store:$serverId';
     List<Map<String, dynamic>> rows;
     try {
-      rows = await _open()
+      rows = await (await _open())
           .from('payment_notices')
           .select()
           .eq('business_id', serverId)
@@ -342,16 +349,20 @@ class PaymentNoticeRepository {
     } catch (_) {
       rows = SavedPages.rows((await SavedPages.read(key))?['rows']);
     }
-    final recorded = await _recorded([for (final r in rows) r['id'] as String]);
+    final local = await _localStatuses([
+      for (final r in rows) r['id'] as String,
+    ]);
     return [
       for (final row in rows)
-        if (!recorded.contains(row['id'])) PaymentNotice.fromMap(row),
+        // One the server refused still waits for the store to act.
+        if ((local[row['id']] ?? 'dead_letter') == 'dead_letter')
+          PaymentNotice.fromMap(row),
     ];
   }
 
   /// One notice as the server has it now; null when it is not visible.
   Future<PaymentNotice?> byId(String id) async {
-    final row = await _open()
+    final row = await (await _open())
         .from('payment_notices')
         .select()
         .eq('id', id)
@@ -360,19 +371,26 @@ class PaymentNoticeRepository {
     return row == null ? null : PaymentNotice.fromMap(row);
   }
 
-  /// Whether the payment for [id] is already in this device's books.
-  Future<bool> isRecorded(String id) async =>
-      (await _recorded([id])).isNotEmpty;
+  /// What became of the payment for [id] in this device's books; null when
+  /// none was recorded here.
+  Future<LocalPayment?> localPayment(String id) async {
+    final status = (await _localStatuses([id]))[id];
+    if (status == null) return null;
+    return status == 'dead_letter' ? LocalPayment.refused : LocalPayment.saved;
+  }
 
-  Future<Set<String>> _recorded(List<String> ids) async {
+  Future<Map<String, String>> _localStatuses(List<String> ids) async {
     if (ids.isEmpty) return const {};
     final rows = await (await AppDatabase.instance.database).query(
       'local_ledger_entries',
-      columns: ['client_request_id'],
+      columns: ['client_request_id', 'sync_status'],
       where: 'client_request_id IN (${List.filled(ids.length, '?').join(',')})',
       whereArgs: ids,
     );
-    return {for (final row in rows) row['client_request_id'] as String};
+    return {
+      for (final row in rows)
+        row['client_request_id'] as String: '${row['sync_status']}',
+    };
   }
 
   /// This device's id for the customer the server knows as [serverId].
@@ -387,7 +405,7 @@ class PaymentNoticeRepository {
     return rows.isEmpty ? null : rows.single['id'] as String;
   }
 
-  Future<void> reject(String id, String reason) => _open()
+  Future<void> reject(String id, String reason) async => (await _open())
       .rpc(
         'reject_payment_notice',
         params: {'p_notice_id': id, 'p_reason': reason.trim()},
@@ -397,7 +415,7 @@ class PaymentNoticeRepository {
   /// A short-lived address of the receipt, or null when there is none yet.
   Future<String?> receiptUrl(PaymentNotice notice) async {
     if (notice.receiptFileId == null) return null;
-    final client = _open();
+    final client = await _open();
     final file = await client
         .from('files')
         .select('bucket_id,object_path')

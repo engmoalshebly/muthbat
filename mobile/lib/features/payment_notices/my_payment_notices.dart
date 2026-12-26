@@ -24,6 +24,7 @@ class MyPaymentNotices extends StatefulWidget {
     required this.currencyCode,
     required this.balance,
     required this.actions,
+    this.round = 0,
     this.repository,
   });
 
@@ -31,6 +32,9 @@ class MyPaymentNotices extends StatefulWidget {
   final double balance;
   final CustomerRepository actions;
   final PaymentNoticeRepository? repository;
+
+  /// Raised by the page each time it is refreshed.
+  final int round;
 
   @override
   State<MyPaymentNotices> createState() => _MyPaymentNoticesState();
@@ -45,6 +49,15 @@ class _MyPaymentNoticesState extends State<MyPaymentNotices> {
     super.initState();
     CustomerOutbox.changes.addListener(_load);
     unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(covariant MyPaymentNotices oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.round != widget.round ||
+        oldWidget.balance != widget.balance) {
+      unawaited(_load());
+    }
   }
 
   @override
