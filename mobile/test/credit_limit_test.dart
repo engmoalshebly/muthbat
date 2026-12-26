@@ -206,6 +206,13 @@ void main() {
       expect(results.single!.creditLimit, 7500.5);
     });
 
+    testWidgets('reads a comma as the decimal point it is', (tester) async {
+      final results = await open(tester);
+      await tester.enterText(field, '12,5');
+      await save(tester);
+      expect(results.single!.creditLimit, 12.5);
+    });
+
     testWidgets('fits a narrow phone', (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;

@@ -48,6 +48,18 @@ void main() {
       );
     },
   );
+  test('an amount typed with a comma keeps its fraction', () async {
+    for (final amount in ['12,5', '١٢،٥', '1,250']) {
+      await store.record(
+        customerName: 'عميل $amount',
+        type: 'debt',
+        amount: amount,
+        description: 'شراء مواد',
+      );
+    }
+    final entries = (await store.current())!['entries'] as List;
+    expect(entries.map((e) => e['minor']), [125000, 125000, 12500000]);
+  });
   test('missing description cannot create a customer or entry', () async {
     await expectLater(
       store.record(
