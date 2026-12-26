@@ -10,6 +10,7 @@ import '../security/cloud_session.dart';
 import '../services/cloud_error_text.dart';
 import '../services/user_avatar_service.dart';
 import '../../features/merchant/data/settings_pages.dart';
+import '../../features/profiles/data/profile_sharing.dart';
 import 'sync_engine.dart';
 
 /// Sends setting changes kept in [PendingSettings] when the server is
@@ -20,6 +21,7 @@ class SettingsSync {
 
   static const profileKey = 'profile';
   static const avatarKey = 'avatar';
+  static const sharingKey = 'profile-sharing';
   static String automationKey(String serverBusinessId) =>
       'automation:$serverBusinessId';
   static String ruleKey(String ruleId) => 'rule:$ruleId';
@@ -89,7 +91,7 @@ class SettingsSync {
         try {
           await _send(client, owner, item);
           if (AppDatabase.instance.accountId != owner) return;
-          await _remember(item);
+          await _remember(owner, item);
           await _store.sent(owner, item);
         } catch (e) {
           debugPrint('[SettingsSync] ${item.key.split(':').first}: $e');
@@ -104,7 +106,7 @@ class SettingsSync {
   }
 
   /// The saved page takes the accepted values before the change is forgotten.
-  static Future<void> _remember(PendingSetting item) async {
+  static Future<void> _remember(String owner, PendingSetting item) async {
     final fields = {...item.fields}..remove(newRule);
     if (item.key.startsWith('automation:')) {
       await AutomationPage.remember(
@@ -114,6 +116,8 @@ class SettingsSync {
     } else if (item.key.startsWith('rule:')) {
       final id = item.key.substring('rule:'.length);
       await AutomationPage.rememberRule({...fields, 'id': id});
+    } else if (item.key == sharingKey) {
+      await ProfileSharing.remember(owner, fields['p_shared'] == true);
     }
   }
 
@@ -163,6 +167,10 @@ class SettingsSync {
         userId: owner,
         path: item.fields['avatar_path'] as String,
       );
+    } else if (item.key == sharingKey) {
+      await client
+          .rpc('set_profile_sharing', params: item.fields)
+          .timeout(_timeout);
     } else if (item.key.startsWith('automation:')) {
       await client
           .from('business_automation_settings')
