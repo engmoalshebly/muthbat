@@ -33,6 +33,7 @@ class _RefusingRepository extends MerchantRepository {
     String? dueDate,
     String? externalReference,
     List<LedgerEntryItemModel>? items,
+    String? clientRequestId,
   }) async {
     attempts++;
     throw const MerchantApiException(

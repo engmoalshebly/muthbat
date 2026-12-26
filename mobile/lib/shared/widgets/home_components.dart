@@ -14,6 +14,7 @@ class BalanceHeroPage {
     required this.amount,
     this.stats = const [],
     this.surface = AppColors.summarySurface,
+    this.action,
   });
 
   final String currencyCode;
@@ -28,6 +29,9 @@ class BalanceHeroPage {
 
   /// Small figures under the amount: (label, value).
   final List<(String, String)> stats;
+
+  /// A button beside the amount: (label, icon, what it does).
+  final (String, IconData, VoidCallback)? action;
 }
 
 /// The balance card at the top of the merchant and customer homes.
@@ -189,19 +193,56 @@ class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          Text(
-            page.label,
-            style: AppTypography.bodySmall(color: AppColors.textWhiteSecondary),
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              formatMoneyAmount(page.amount, page.currencyCode),
-              maxLines: 1,
-              style: AppTypography.financialAmount(color: AppColors.white),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      page.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodySmall(
+                        color: AppColors.textWhiteSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        formatMoneyAmount(page.amount, page.currencyCode),
+                        maxLines: 1,
+                        style: AppTypography.financialAmount(
+                          color: AppColors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (page.action case (final label, final icon, final onTap)) ...[
+                const SizedBox(width: 10),
+                FilledButton.icon(
+                  onPressed: onTap,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.white,
+                    foregroundColor: page.surface,
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppDecorations.radiusControl,
+                      ),
+                    ),
+                  ),
+                  icon: Icon(icon, size: 18),
+                  label: Text(label, maxLines: 1),
+                ),
+              ],
+            ],
           ),
           HeroStats(page.stats, stacked: stacked),
         ],

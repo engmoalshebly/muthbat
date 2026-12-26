@@ -2068,6 +2068,18 @@ class AppDatabase {
       if (customer.isNotEmpty && customer.first['is_archived'] == 1) {
         throw StateError('العميل مؤرشف؛ لا يمكن إضافة حركة جديدة');
       }
+      // One request is one entry. A confirmed payment notice reuses its id, so
+      // saving it again must not replace the entry and move the balance twice.
+      final recorded = await txn.query(
+        'local_ledger_entries',
+        columns: ['id'],
+        where: 'client_request_id = ?',
+        whereArgs: [entry['client_request_id']],
+        limit: 1,
+      );
+      if (recorded.isNotEmpty) {
+        throw StateError('هذه الدفعة مسجلة من قبل في حساب العميل');
+      }
       if (reversalOfEntryId != null) {
         final originals = await txn.query(
           'local_ledger_entries',

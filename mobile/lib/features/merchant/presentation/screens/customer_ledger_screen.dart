@@ -21,6 +21,7 @@ import '../../../../app/theme/app_icons.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../data/models/business_customer_model.dart';
 import '../../data/local_statement_totals.dart';
+import '../../data/settlement_prefill.dart';
 import '../../data/models/ledger_entry_model.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../controllers/merchant_controller.dart';
@@ -193,11 +194,12 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         'accountant',
       }.contains(ref.read(authControllerProvider).businessRole);
 
-  void _openCreateEntry(String type) async {
+  void _openCreateEntry(String type, {SettlementPrefill? prefill}) async {
     final result = await CreateLedgerEntrySheet.open(
       context,
       customer: _customer,
       initialType: type,
+      prefill: prefill,
     );
 
     if (result == true) {
@@ -676,6 +678,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
   }
 
   void _showEntryDetails(LedgerEntryModel entry) {
+    final settlement = _settlementOf(entry);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -683,6 +686,12 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
       builder: (sheetCtx) => _LedgerEntryDetailsSheet(
         entry: entry,
         currencySymbol: _currencySymbol(entry.currencyCode),
+        onSettle: settlement == null
+            ? null
+            : () {
+                Navigator.pop(sheetCtx);
+                _openCreateEntry('payment', prefill: settlement);
+              },
         onAmend: AmendEntrySheet.canAmend(entry)
             ? () {
                 Navigator.pop(sheetCtx);
@@ -997,6 +1006,9 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         settled += entry.amount;
       }
     }
+    final settleAll = _customer.isArchived
+        ? null
+        : SettlementPrefill.all(balance: balance, currencyCode: code);
     final label = balance > 0.004
         ? 'المستحق لك على العميل'
         : balance < -0.004
@@ -1012,8 +1024,24 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         ('الديون', formatMoneyAmount(debts, code)),
         ('السداد والخصم', formatMoneyAmount(settled, code)),
       ],
+      action: settleAll == null
+          ? null
+          : (
+              'سداد الكل',
+              Icons.done_all_rounded,
+              () => _openCreateEntry('payment', prefill: settleAll),
+            ),
     );
   }
+
+  /// The payment that settles [entry], or null when there is nothing to pay.
+  SettlementPrefill? _settlementOf(LedgerEntryModel entry) =>
+      _customer.isArchived
+      ? null
+      : SettlementPrefill.debt(
+          entry: entry,
+          balance: _balances[entry.currencyCode.toUpperCase()] ?? 0,
+        );
 
   Widget _buildContactStrip() {
     final phone = _customer.phone?.trim() ?? '';
@@ -1352,6 +1380,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     final payment = _entryPaymentLabel(entry);
     final reference = entry.referenceNumber?.trim() ?? '';
     final hasAttachment = entry.attachmentPath?.trim().isNotEmpty ?? false;
+    final settlement = _settlementOf(entry);
     final tags = <Widget>[
       _tag(_entryTypeLabel(entry), color),
       if (reversed) _tag('مُلغاة', AppColors.warning),
@@ -1444,6 +1473,20 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                       ),
                       const SizedBox(height: 8),
                       Wrap(spacing: 4, runSpacing: 4, children: tags),
+                      if (settlement != null) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              _openCreateEntry('payment', prefill: settlement),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.paymentGreen,
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          icon: const Icon(AppIcons.payment, size: 16),
+                          label: const Text('سداد هذا الدين'),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1745,11 +1788,13 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
   final LedgerEntryModel entry;
   final String currencySymbol;
   final VoidCallback? onAmend;
+  final VoidCallback? onSettle;
 
   const _LedgerEntryDetailsSheet({
     required this.entry,
     required this.currencySymbol,
     this.onAmend,
+    this.onSettle,
   });
 
   String _typeLabel() {
@@ -2016,6 +2061,14 @@ class _LedgerEntryDetailsSheet extends StatelessWidget {
                 entryId: entry.id,
                 isSynced: entry.syncStatus == 'synced',
               ),
+              if (onSettle != null) ...[
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: onSettle,
+                  icon: const Icon(AppIcons.payment),
+                  label: const Text('تسجيل سداد هذا الدين'),
+                ),
+              ],
               if (onAmend != null) ...[
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
