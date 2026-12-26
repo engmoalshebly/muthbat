@@ -33,7 +33,9 @@ import '../widgets/reversal_confirm_sheet.dart';
 import '../widgets/amend_entry_sheet.dart';
 import '../widgets/archive_customer_dialog.dart';
 import '../../../../shared/widgets/ledger_entry_items_section.dart';
+import '../../../../app/router/app_routes.dart';
 import '../../../platform_review/platform_review_widgets.dart';
+import '../../../profiles/presentation/customer_profile_screen.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 
 class CustomerLedgerScreen extends ConsumerStatefulWidget {
@@ -721,6 +723,16 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     ),
   );
 
+  void _openProfile() => Navigator.of(context).push(
+    AppRoutes.accountPage(
+      builder: (_) => CustomerProfileScreen(
+        customer: _customer,
+        onEdit: _editCustomer,
+        onMessages: () => _onHeaderMenu('messages'),
+      ),
+    ),
+  );
+
   Future<void> _onHeaderMenu(String value) async {
     switch (value) {
       case 'messages':
@@ -793,27 +805,37 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
         iconTheme: const IconThemeData(color: AppColors.textPrimary),
         titleSpacing: 0,
         toolbarHeight: 62,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _customer.localDisplayName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.titleMedium(
-                color: AppColors.textPrimary,
-              ).copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 2),
-            const Text(
-              'دفتر حساب العميل',
-              style: TextStyle(
-                fontSize: AppTypeSize.caption,
-                color: AppColors.textSecondary,
-                fontWeight: FontWeight.w400,
+        title: Tooltip(
+          message: 'بروفايل الزبون',
+          child: InkWell(
+            onTap: _openProfile,
+            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _customer.localDisplayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.titleMedium(
+                      color: AppColors.textPrimary,
+                    ).copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'دفتر حساب العميل',
+                    style: TextStyle(
+                      fontSize: AppTypeSize.caption,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
         actions: [
           if (_keepsBooks) ...[

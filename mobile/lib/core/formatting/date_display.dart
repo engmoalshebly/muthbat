@@ -18,6 +18,10 @@ String formatDateTime(DateTime value) =>
 String formatTimeOfDay(DateTime value) =>
     _format('hh:mm a').format(value.toLocal());
 
+/// Month and year: مارس 2026.
+String formatMonth(DateTime value) =>
+    _format('MMMM yyyy').format(value.toLocal());
+
 /// Heading for a group of movements on one day: اليوم، أمس، or the weekday
 /// and date.
 String formatDayHeading(DateTime value, {DateTime? now}) {
