@@ -31,6 +31,7 @@ import '../../core/database/db_encryption.dart';
 import '../../core/database/app_database.dart';
 import '../auth/presentation/controllers/auth_controller.dart';
 import '../auth/presentation/validators/auth_validators.dart';
+import '../expenses/data/expense_book.dart';
 import 'local_ledger_store.dart';
 import 'notebook_cloud_backup.dart';
 import 'notebook_cloud_backup_screen.dart';
@@ -111,6 +112,9 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     await Navigator.pushNamed(context, route);
     await reload();
   }
+
+  /// A notebook, or personal expenses without one.
+  bool get canBackUp => doc != null || (backupStatus?.hasData ?? false);
 
   Future<void> backup() async {
     final password = await _promptBackupPassword();
@@ -334,19 +338,21 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     title: 'النسخ الاحتياطي والاستعادة',
                     note: doc != null
                         ? 'تُفتح النسخة المستعادة كدفتر منفصل، مع الاحتفاظ بدفترك الحالي.'
+                        : canBackUp
+                        ? 'تشمل النسخة مصروفاتك الشخصية المحفوظة على الجهاز.'
                         : 'أنشئ دفترًا أو استعد نسخة لتفعيل خيارات الحفظ.',
                     children: [
                       option(
                         Icons.save_alt_rounded,
                         'حفظ نسخة على الجهاز',
                         'اختر مجلدًا على الجهاز لحفظ ملف النسخة',
-                        doc == null ? null : saveLocalBackup,
+                        canBackUp ? saveLocalBackup : null,
                       ),
                       option(
                         AppIcons.share,
                         'مشاركة نسخة احتياطية',
                         'إرسال ملف يمكن حمايته بكلمة مرور',
-                        doc == null ? null : backup,
+                        canBackUp ? backup : null,
                       ),
                       option(
                         Icons.restore_rounded,
@@ -1227,9 +1233,22 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     });
     await reload();
     if (!mounted) return;
+    var replaced = 0;
+    for (final conflict in outcome.expenseConflicts) {
+      if (await _askReplaceExpenses(conflict)) {
+        await store.replaceExpenseBook(conflict);
+        replaced++;
+      }
+      if (!mounted) return;
+    }
+    if (replaced > 0) await reload();
+    if (!mounted) return;
     final skipped = outcome.skippedReasons.length;
+    final expensesBack = outcome.expensesAdded + replaced > 0;
     final message = [
-      if (outcome.added == 0)
+      if (outcome.added == 0 && expensesBack)
+        'عادت مصروفاتك من النسخة.'
+      else if (outcome.added == 0)
         outcome.restored > 1
             ? 'دفاتر هذه النسخة موجودة على الجهاز بالفعل، ولم يتغير شيء.'
             : 'هذه النسخة موجودة على الجهاز بالفعل، ولم يتغير شيء.'
@@ -1237,11 +1256,43 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         'تمت استعادة ${outcome.restored} دفاتر من النسخة.'
       else
         'تمت استعادة النسخة وفتحها.',
+      if (outcome.added > 0 && expensesBack) 'وعادت مصروفاتك.',
       if (skipped > 0)
-        'تُرك $skipped دفتر لأنه يتعارض مع ما على الجهاز: '
+        'لم يُستعد $skipped مما في النسخة: '
             '${outcome.skippedReasons.first}',
     ].join(' ');
     TopNotice.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<bool> _askReplaceExpenses(ExpenseConflict conflict) async {
+    String line(BookMap book) {
+      final ops = ExpenseBook.ops(book).toList()..sort(ExpenseBook.compareOps);
+      if (ops.isEmpty) return 'لا توجد عمليات';
+      return '${ops.length} عملية، آخرها ${ops.last['day']}';
+    }
+
+    final replace = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('مصروفاتك على الجهاز تختلف عن النسخة'),
+        content: Text(
+          'على الجهاز: ${line(conflict.kept)}\n'
+          'في النسخة: ${line(conflict.backup)}\n\n'
+          'الاستبدال يحذف المصروفات الموجودة على الجهاز الآن.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('استبدله بما في النسخة'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('أبقِ الموجود'),
+          ),
+        ],
+      ),
+    );
+    return replace == true;
   }
 
   Future<String?> _promptRestorePassword() async {
