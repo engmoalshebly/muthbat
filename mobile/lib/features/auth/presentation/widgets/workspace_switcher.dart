@@ -18,11 +18,7 @@ class WorkspaceChoice {
     'customer' => Icons.person_outline_rounded,
     _ => Icons.menu_book_outlined,
   };
-  Color get accent => switch (kind) {
-    'merchant' => AppColors.primary,
-    'customer' => AppColors.secondary,
-    _ => AppColors.warningStrong,
-  };
+  Color get accent => AppColors.workspace(kind);
   bool get cloud => kind != 'local';
   bool matches(String current, String? notebookId) =>
       kind == current && (kind != 'local' || notebook?['id'] == notebookId);
@@ -81,6 +77,7 @@ class WorkspaceSwitcherButton extends StatelessWidget {
         : (display.isEmpty || display == 'حساب العميل' || display == 'التاجر'
               ? 'أهلًا وسهلًا'
               : 'أهلًا وسهلًا، ${display.split(RegExp(r'\s+')).first}');
+    final accent = AppColors.workspace(currentKind);
     return Tooltip(
       message: 'تبديل الحساب',
       child: Material(
@@ -124,10 +121,18 @@ class WorkspaceSwitcherButton extends StatelessWidget {
                         box.maxWidth >=
                             MediaQuery.textScalerOf(context).scale(194)) ...[
                       CircleAvatar(
-                        radius: 16,
-                        child: Text(display.characters.first),
+                        radius: 18,
+                        backgroundColor: accent,
+                        foregroundColor: AppColors.white,
+                        child: Text(
+                          display.characters.first,
+                          style: const TextStyle(
+                            fontSize: AppTypeSize.body,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                     ],
                     Flexible(
                       child: Column(
@@ -146,35 +151,47 @@ class WorkspaceSwitcherButton extends StatelessWidget {
                               height: 1.35,
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.swap_horiz_rounded,
-                                size: 16,
-                                color: AppColors.primary,
+                          const SizedBox(height: 2),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent,
+                              borderRadius: BorderRadius.circular(
+                                AppDecorations.radiusPill,
                               ),
-                              SizedBox(width: 4),
-                              Flexible(
-                                child: Text(
-                                  'عرض الحسابات',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: AppTypeSize.caption,
-                                    fontWeight: FontWeight.w500,
-                                    color: AppColors.primary,
-                                    height: 1.3,
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.swap_horiz_rounded,
+                                  size: 16,
+                                  color: AppColors.white,
+                                ),
+                                SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    'عرض الحسابات',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: AppTypeSize.caption,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.white,
+                                      height: 1.3,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              Icon(
-                                Icons.expand_more_rounded,
-                                size: 16,
-                                color: AppColors.primary,
-                              ),
-                            ],
+                                Icon(
+                                  Icons.expand_more_rounded,
+                                  size: 16,
+                                  color: AppColors.white,
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -508,14 +525,12 @@ class WorkspaceChoiceList extends StatelessWidget {
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: current
-                        ? AppColors.white
-                        : choice.accent.withValues(alpha: .10),
+                    color: choice.accent,
                     borderRadius: BorderRadius.circular(
                       AppDecorations.radiusControl,
                     ),
                   ),
-                  child: Icon(choice.icon, color: choice.accent, size: 21),
+                  child: Icon(choice.icon, color: AppColors.white, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

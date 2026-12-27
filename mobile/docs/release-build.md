@@ -19,6 +19,9 @@ powershell -ExecutionPolicy Bypass -File mobile\tool\build-release.ps1 -CheckOnl
 يرفض السكربت البناء دون مفتاح Sentry، أو على مشروع التجربة، أو مع تغييرات غير محفوظة في git،
 أو فوق مجلد إصدار موجود.
 
+للبناء بلا تقارير أعطال أضف `-NoCrashReports`. لا يصلك حينها أي خبر عن تعطل التطبيق عند
+المستخدمين، ويُكتب `crash_reports=off` في `BUILD.txt`.
+
 ## احتفظ بالمجلد كاملًا
 
 `symbols-*` و`mapping-*.txt` هما الطريقة الوحيدة لقراءة تقرير عطل من هذا الإصدار بعينه؛
