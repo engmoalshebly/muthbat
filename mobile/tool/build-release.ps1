@@ -8,13 +8,15 @@ param(
   # Check every input and stop before building.
   [switch]$CheckOnly,
   # Try the script on uncommitted work. The result says so and is not a release.
-  [switch]$AllowDirty
+  [switch]$AllowDirty,
+  # Build without crash reporting. Nothing tells you when such a release crashes.
+  [switch]$NoCrashReports
 )
 
 # Builds a signed production release with crash reporting on, and keeps the
 # files needed to read a crash report from it (Dart symbols and R8 mapping).
 # A release built without them cannot be diagnosed afterwards, so both are
-# required. See docs/release-build.md.
+# required unless -NoCrashReports says otherwise. See docs/release-build.md.
 
 $ErrorActionPreference = 'Stop'
 
@@ -35,17 +37,20 @@ if ($prod.SUPABASE_URL.TrimEnd('/') -eq $staging.SUPABASE_URL.TrimEnd('/')) {
 }
 
 # Crash reporting key: the environment variable, else a git-ignored file.
-$dsn = $env:SENTRY_DSN
-$dsnFile = Join-Path $mobile 'config\sentry.dsn'
-if ([string]::IsNullOrWhiteSpace($dsn) -and (Test-Path $dsnFile)) {
-  $dsn = Get-Content -Raw -Encoding UTF8 $dsnFile
-}
-if ([string]::IsNullOrWhiteSpace($dsn)) {
-  Stop-Release "no Sentry DSN. Put it in $dsnFile or in the SENTRY_DSN environment variable."
-}
-$dsn = $dsn.Trim()
-if ($dsn -notmatch '^https://[0-9a-zA-Z]+@[A-Za-z0-9.\-]+/\d+$') {
-  Stop-Release 'the Sentry DSN is not in the form https://<key>@<host>/<project>.'
+$dsn = $null
+if (-not $NoCrashReports) {
+  $dsn = $env:SENTRY_DSN
+  $dsnFile = Join-Path $mobile 'config\sentry.dsn'
+  if ([string]::IsNullOrWhiteSpace($dsn) -and (Test-Path $dsnFile)) {
+    $dsn = Get-Content -Raw -Encoding UTF8 $dsnFile
+  }
+  if ([string]::IsNullOrWhiteSpace($dsn)) {
+    Stop-Release "no Sentry DSN. Put it in $dsnFile or in the SENTRY_DSN environment variable, or pass -NoCrashReports."
+  }
+  $dsn = $dsn.Trim()
+  if ($dsn -notmatch '^https://[0-9a-zA-Z]+@[A-Za-z0-9.\-]+/\d+$') {
+    Stop-Release 'the Sentry DSN is not in the form https://<key>@<host>/<project>.'
+  }
 }
 
 foreach ($needed in @('key.properties', 'app\google-services.json', 'gradlew.bat', 'gradle\wrapper\gradle-wrapper.jar', 'local.properties')) {
@@ -80,11 +85,12 @@ if (Test-Path $OutDir) { Stop-Release "$OutDir already exists. A release is neve
 
 Write-Host "Muthbat $versionName+$versionCode from $commit -> $OutDir ($($Builds -join ', '))"
 if ($dirty) { Write-Warning 'There are uncommitted changes: this cannot be released.' }
+if ($NoCrashReports) { Write-Warning 'Crash reporting is OFF in this build.' }
 if ($CheckOnly) { Write-Host 'Every input is present. Nothing was built.'; return }
 
 $defines = [ordered]@{}
 foreach ($property in $prod.PSObject.Properties) { $defines[$property.Name] = [string]$property.Value }
-$defines['SENTRY_DSN'] = $dsn
+if ($dsn) { $defines['SENTRY_DSN'] = $dsn }
 $defines['APP_RELEASE'] = "muthbat@$versionName+$versionCode-$commit"
 $encoded = ($defines.GetEnumerator() | ForEach-Object {
     [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($_.Key)=$($_.Value)"))
@@ -147,8 +153,9 @@ try {
   }
   Set-Content -Encoding ASCII -Path (Join-Path $OutDir 'SHA256SUMS.txt') -Value $sums
   Set-Content -Encoding ASCII -Path (Join-Path $OutDir 'BUILD.txt') -Value @(
-    "version=$versionName+$versionCode", "commit=$commit", "builds=$($Builds -join ',')"
+    "version=$versionName+$versionCode", "commit=$commit", "builds=$($Builds -join ',')",
+    "crash_reports=$(if ($dsn) { 'on' } else { 'off' })"
   )
 } finally { Pop-Location }
 
-Write-Host "Done. Keep the whole folder: the symbols are the only way to read this release's crash reports."
+Write-Host "Done. Keep the whole folder: the symbols are the only way to read this release's stack traces."
