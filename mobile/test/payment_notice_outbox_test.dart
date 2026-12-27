@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -26,6 +27,7 @@ void main() {
   var receiptThere = false;
   var uploadStatus = 201;
   Map<String, Object?>? submitError;
+  Completer<void>? actionGate, actionStarted;
 
   Future<http.Response> server(http.Request request) async {
     http.Response respond(Object? data, [int status = 200]) => http.Response(
@@ -63,6 +65,11 @@ void main() {
         sent[body['p_client_request_id'] as String] = body;
         return respond(noticeId);
       case 'submit_customer_action':
+        final gate = actionGate;
+        if (gate != null) {
+          actionStarted!.complete();
+          await gate.future;
+        }
         return respond({'completed': true});
       case 'payment_notices':
         return respond([
@@ -116,6 +123,7 @@ void main() {
     receiptThere = false;
     uploadStatus = 201;
     submitError = null;
+    actionGate = actionStarted = null;
     for (final action in await customer.pendingActions()) {
       await (await store.database).delete(
         'customer_outbox',
@@ -162,6 +170,41 @@ void main() {
     expect(calls, contains('finalize-document-upload'));
     expect(await customer.pendingActions(), isEmpty);
     expect(kept.existsSync(), isFalse, reason: 'sent, so not kept');
+  });
+
+  test('two parts of the app sending at once deliver the photo once', () async {
+    await submit();
+    await customer.confirmEntry('f2600000-0000-0000-0000-0000000000b3');
+    final other = CustomerRepository(client: client);
+    await Future.wait([
+      flush(),
+      http.runWithClient(other.flushOutbox, () => MockClient(server)),
+    ]);
+    expect(calls.where((c) => c == 'submit_payment_notice'), hasLength(1));
+    expect(calls.where((c) => c == 'signed-document-upload'), hasLength(1));
+    expect(calls, contains('submit_customer_action'));
+    expect(await customer.pendingActions(), isEmpty);
+  });
+
+  test('a sender with an old list does not repeat what has gone', () async {
+    // The other request is sent first and answered late, so this sender still
+    // has the notice in its list after the second one has delivered it.
+    await customer.confirmEntry('f2600000-0000-0000-0000-0000000000b4');
+    await submit();
+    actionGate = Completer<void>();
+    actionStarted = Completer<void>();
+    final late = flush();
+    await actionStarted!.future;
+    final gate = actionGate!;
+    actionGate = null;
+    final other = CustomerRepository(client: client);
+    await http.runWithClient(other.flushOutbox, () => MockClient(server));
+    expect(receiptThere, isTrue);
+    gate.complete();
+    await late;
+    expect(calls.where((c) => c == 'submit_payment_notice'), hasLength(1));
+    expect(calls.where((c) => c == 'signed-document-upload'), hasLength(1));
+    expect(await customer.pendingActions(), isEmpty);
   });
 
   test('a photo that fails for now is tried again without a second notice, '
