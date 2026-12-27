@@ -9,6 +9,7 @@ import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_icons.dart';
 import '../../../app/theme/app_scale.dart';
 import '../../../app/theme/app_typography.dart';
+import '../../../core/config/supabase_config.dart';
 import '../../../core/database/pending_settings.dart';
 import '../../../core/security/cloud_session.dart';
 import '../../../shared/widgets/account_components.dart';
@@ -22,6 +23,7 @@ class ProfileSharingAccess {
   const ProfileSharingAccess();
   Future<ProfileSharing?> saved() => ProfileSharing.saved();
   Future<void> refresh() async {
+    if (!SupabaseConfig.cloudReady) return;
     await openCloudSession();
     await ProfileSharing.refresh(Supabase.instance.client);
   }
