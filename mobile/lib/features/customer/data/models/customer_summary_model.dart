@@ -1,3 +1,4 @@
+import '../../../ratings/ratings_repository.dart';
 import '../../../../core/formatting/entry_description.dart';
 
 // نماذج بيانات شاشة العميل من عروض Supabase العامة المحمية بالصلاحيات.
@@ -59,6 +60,7 @@ class CustomerLinkRequestModel {
     'business_city': businessCity,
     'business_type': businessType,
     'business_logo_path': businessLogoPath,
+    'business_rating': businessRating?.toMap(),
   };
   final String id;
   final String status;
@@ -67,6 +69,9 @@ class CustomerLinkRequestModel {
   final String? businessCity;
   final String? businessType;
   final String? businessLogoPath;
+
+  /// Null while too few customers rated the store.
+  final StoreRating? businessRating;
   final String localDisplayName;
 
   const CustomerLinkRequestModel({
@@ -77,6 +82,7 @@ class CustomerLinkRequestModel {
     this.businessCity,
     this.businessType,
     this.businessLogoPath,
+    this.businessRating,
     required this.localDisplayName,
   });
 
@@ -94,6 +100,7 @@ class CustomerLinkRequestModel {
       businessCity: map['business_city'] as String? ?? biz?['city'] as String?,
       businessType: map['business_type'] as String?,
       businessLogoPath: map['business_logo_path'] as String?,
+      businessRating: StoreRating.fromMap(map['business_rating']),
       localDisplayName: bc?['local_display_name'] as String? ?? '',
     );
   }

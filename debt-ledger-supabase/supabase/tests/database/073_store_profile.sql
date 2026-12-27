@@ -62,7 +62,7 @@ select is((pg_temp.store()->>'since')::timestamptz,'2026-03-05'::timestamptz,'an
 select is((pg_temp.store()->>'disputes_waiting_store')::int,1,'An open dispute waits for the store');
 select is((pg_temp.store()->>'disputes_waiting_me')::int,1,'one waits for the customer, and a settled one for neither');
 select is((select array_agg(k order by k) from jsonb_object_keys(pg_temp.store()) k),
-  array['address','business_type','city','contact_phone','disputes_waiting_me','disputes_waiting_store','logo_path','name','since'],'Nothing else is sent, the internal note and limit above all');
+  array['address','business_type','city','contact_phone','disputes_waiting_me','disputes_waiting_store','logo_path','name','rating','since'],'Nothing else is sent, the internal note and limit above all');
 reset role;
 update public.dispute_state set status='escalated' where dispute_id=current_setting('t.d_awaiting_customer')::uuid;
 set local role authenticated;

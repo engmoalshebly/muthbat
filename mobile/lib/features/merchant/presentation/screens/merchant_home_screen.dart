@@ -27,6 +27,7 @@ import '../../../store_cash/data/store_cash_entry.dart';
 import '../../../store_cash/data/store_cash_repository.dart';
 import '../../../store_cash/data/store_profit.dart';
 import '../../../store_cash/presentation/profit_card.dart';
+import '../../../ratings/rating_widgets.dart';
 import '../../../store_team/presentation/store_team_screen.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -2042,6 +2043,10 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                     AppRoutes.businessProfileEdit,
                   )
                 : null,
+          ),
+          MyStoreRatingCard(
+            businessId: state.businessId,
+            shown: _currentTab == 3,
           ),
           const SizedBox(height: 20),
           AccountOptionGroup(
