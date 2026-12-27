@@ -23,6 +23,17 @@ String? notificationRelationshipId(Map<String, dynamic> row) {
   return null;
 }
 
+/// The payment notice a store member is asked to review. The customer's own
+/// copy leads to their account instead, where the refusal is shown.
+String? notificationPaymentNoticeId(Map<String, dynamic> row) {
+  if (row['entity_type'] != 'payment_notice' ||
+      notificationData(row)['workspace'] != 'merchant') {
+    return null;
+  }
+  final id = row['entity_id']?.toString();
+  return (id != null && id.isNotEmpty) ? id : null;
+}
+
 bool isShopRequestNotification(Map<String, dynamic> row) =>
     row['entity_type'] == 'shop_request';
 

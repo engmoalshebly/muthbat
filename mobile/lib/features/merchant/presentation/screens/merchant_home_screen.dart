@@ -14,6 +14,7 @@ import '../../../../shared/widgets/report_components.dart';
 import 'package:muthbat/shared/widgets/legal_support_sheets.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
+import '../../../profiles/presentation/store_profile_screen.dart';
 import '../../../notifications/notifications_screen.dart';
 import '../../../auth/presentation/widgets/workspace_switcher.dart';
 import '../../../auth/presentation/delete_account_flow.dart';
@@ -48,6 +49,8 @@ import '../../../support/presentation/account_services_screen.dart';
 import '../../../subscription/data/subscription_repository.dart';
 import '../../../subscription/presentation/my_plan_screen.dart';
 import '../../../subscription/presentation/plan_gate.dart';
+import '../../../payment_notices/payment_notice_repository.dart';
+import '../../../payment_notices/waiting_payment_notices.dart';
 import '../../../platform_review/platform_review_repository.dart';
 import '../../../platform_review/platform_review_widgets.dart';
 import '../../../shop_requests/data/shop_request_repository.dart';
@@ -84,6 +87,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   int _analyticsDays = 30;
   String? _analyticsCurrency;
   int _openShopRequestsCount = 0;
+  int _waitingNoticesCount = 0;
   List<StoreCashEntry> _cashEntries = const [];
   PlanAccess _planAccess = PlanAccess.open;
 
@@ -116,6 +120,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
             .loadDashboard(silent: true);
       }
       _refreshShopRequestsCount();
+      _refreshNoticesCount();
       _refreshSuspension();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -123,6 +128,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
         _refreshReports();
       }
       _refreshShopRequestsCount();
+      _refreshNoticesCount();
       _refreshSuspension();
       _refreshPlanAccess();
       if (SupabaseConfig.cloudReady) {
@@ -150,6 +156,27 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     } catch (_) {
       // Best-effort badge count; offline mode leaves it hidden.
     }
+  }
+
+  Future<void> _refreshNoticesCount() async {
+    if (!SupabaseConfig.cloudReady || AppDatabase.instance.accountId == null) {
+      return;
+    }
+    final businessId = ref.read(merchantControllerProvider).businessId;
+    if (businessId.isEmpty) return;
+    try {
+      final waiting = await PaymentNoticeRepository().waiting(businessId);
+      if (mounted) setState(() => _waitingNoticesCount = waiting.length);
+    } catch (_) {
+      // Best-effort badge count.
+    }
+  }
+
+  Future<void> _openPaymentNotices() async {
+    final businessId = ref.read(merchantControllerProvider).businessId;
+    if (businessId.isEmpty) return;
+    await PaymentNoticesScreen.open(context, businessId: businessId);
+    if (mounted) unawaited(_refreshNoticesCount());
   }
 
   Future<void> _refreshSuspension() async {
@@ -845,10 +872,8 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   );
 
   /// شبكة خدمات مدمجة: أيقونة ونص قصير لكل خدمة، ثلاثة في كل صف.
-  Widget _buildServicesGrid(MerchantDashboardState state) => ServiceGrid(
-    // Seven shortcuts read better as four and three than with one left over.
-    columns: _managesStore && _recordsCash ? 4 : 3,
-    items: [
+  Widget _buildServicesGrid(MerchantDashboardState state) {
+    final items = [
       ServiceItem(
         label: 'تسجيل دين',
         icon: AppIcons.debt,
@@ -860,6 +885,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
         icon: AppIcons.payment,
         accent: AppColors.paymentGreen,
         onTap: () => _openCreateEntry(type: 'payment'),
+      ),
+      ServiceItem(
+        label: 'بلاغات السداد',
+        icon: AppIcons.receipt,
+        accent: AppColors.paymentGreen,
+        badge: _waitingNoticesCount > 0 ? '$_waitingNoticesCount' : null,
+        onTap: _openPaymentNotices,
       ),
       ServiceItem(
         label: 'عميل جديد',
@@ -899,8 +931,10 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           badge: _openShopRequestsCount > 0 ? '$_openShopRequestsCount' : null,
           onTap: _openShopRequestsInbox,
         ),
-    ],
-  );
+    ];
+    // Three in a row, or four when that leaves no nearly empty last row.
+    return ServiceGrid(columns: items.length > 6 ? 4 : 3, items: items);
+  }
 
   Widget _buildRecentOperationsList() {
     final state = ref.watch(merchantControllerProvider);
@@ -1965,6 +1999,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   Widget _buildProfileTab() {
     final state = ref.watch(merchantControllerProvider);
     final auth = ref.watch(authControllerProvider);
+    final missing = missingStoreFields(state);
     final manages = _managesStore;
     return SafeArea(
       bottom: false,
@@ -2016,7 +2051,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 _profileSettingsTile(
                   icon: Icons.store_mall_directory_outlined,
                   title: 'بيانات المتجر',
-                  subtitle: 'الاسم، الموقع، التواصل والشعار',
+                  subtitle: missing.isEmpty
+                      ? 'الاسم، الموقع، التواصل والشعار'
+                      : 'أكمل بيانات متجرك ليراها زبائنك: ${missing.join('، ')}',
                   onTap: () => Navigator.pushNamed(
                     context,
                     AppRoutes.businessProfileEdit,
@@ -2075,6 +2112,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
           AccountOptionGroup(
             title: 'العملاء والتنبيهات',
             children: [
+              _profileSettingsTile(
+                icon: AppIcons.receipt,
+                title: 'بلاغات السداد',
+                subtitle: 'مراجعة ما أبلغ العملاء عن دفعه',
+                note: AccountOption.sendingNeedsInternet,
+                onTap: _openPaymentNotices,
+              ),
               if (manages)
                 _profileSettingsTile(
                   icon: Icons.forum_outlined,

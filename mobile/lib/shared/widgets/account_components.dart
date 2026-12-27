@@ -138,6 +138,7 @@ class AccountOption extends StatelessWidget {
     this.leading,
     this.badge,
     this.note,
+    this.switched,
   }) : _info = false;
 
   static const needsInternet = 'يحتاج إنترنت';
@@ -155,6 +156,7 @@ class AccountOption extends StatelessWidget {
        leading = null,
        badge = null,
        note = null,
+       switched = null,
        _info = true;
 
   final String title, subtitle;
@@ -167,6 +169,9 @@ class AccountOption extends StatelessWidget {
 
   /// A quiet last line, e.g. [needsInternet].
   final String? note;
+
+  /// Draws a switch in place of the chevron; [onTap] turns it over.
+  final bool? switched;
 
   /// Replaces the icon box, e.g. with the person's own photo.
   final Widget? leading;
@@ -236,6 +241,11 @@ class AccountOption extends StatelessWidget {
             ),
       trailing: _info
           ? null
+          : switched != null
+          ? Switch(
+              value: switched!,
+              onChanged: onTap == null ? null : (_) => onTap!(),
+            )
           : badge == null
           ? chevron
           : Row(

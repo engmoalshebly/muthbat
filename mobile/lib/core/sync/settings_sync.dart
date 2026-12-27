@@ -10,6 +10,7 @@ import '../security/cloud_session.dart';
 import '../services/cloud_error_text.dart';
 import '../services/user_avatar_service.dart';
 import '../../features/merchant/data/settings_pages.dart';
+import '../../features/profiles/data/profile_sharing.dart';
 import 'sync_engine.dart';
 
 /// Sends setting changes kept in [PendingSettings] when the server is
@@ -20,6 +21,7 @@ class SettingsSync {
 
   static const profileKey = 'profile';
   static const avatarKey = 'avatar';
+  static const sharingKey = 'profile-sharing';
   static String automationKey(String serverBusinessId) =>
       'automation:$serverBusinessId';
   static String ruleKey(String ruleId) => 'rule:$ruleId';
@@ -83,13 +85,18 @@ class SettingsSync {
           AppDatabase.instance.accountId == owner &&
           canUseCloudSession(client.auth.currentSession, owner);
       if (!current()) return;
-      for (final item in await _store.list(owner)) {
+      final items = await _store.list(owner);
+      // Consent first: a photo that cannot be sent must not hold it back.
+      for (final item in [
+        ...items.where((item) => item.key == sharingKey),
+        ...items.where((item) => item.key != sharingKey),
+      ]) {
         if (item.refused) continue;
         if (!current()) return;
         try {
           await _send(client, owner, item);
           if (AppDatabase.instance.accountId != owner) return;
-          await _remember(item);
+          await _remember(owner, item);
           await _store.sent(owner, item);
         } catch (e) {
           debugPrint('[SettingsSync] ${item.key.split(':').first}: $e');
@@ -104,7 +111,7 @@ class SettingsSync {
   }
 
   /// The saved page takes the accepted values before the change is forgotten.
-  static Future<void> _remember(PendingSetting item) async {
+  static Future<void> _remember(String owner, PendingSetting item) async {
     final fields = {...item.fields}..remove(newRule);
     if (item.key.startsWith('automation:')) {
       await AutomationPage.remember(
@@ -163,6 +170,21 @@ class SettingsSync {
         userId: owner,
         path: item.fields['avatar_path'] as String,
       );
+    } else if (item.key == sharingKey) {
+      final waited = DateTime.now().microsecondsSinceEpoch - item.revision;
+      final shared = await client
+          .rpc(
+            'set_profile_sharing',
+            params: {
+              ...item.fields,
+              'p_seconds_ago': waited > 0
+                  ? waited ~/ Duration.microsecondsPerSecond
+                  : 0,
+            },
+          )
+          .timeout(_timeout);
+      // Not always what was sent: a newer choice from another phone stays.
+      await ProfileSharing.remember(owner, shared == true);
     } else if (item.key.startsWith('automation:')) {
       await client
           .from('business_automation_settings')

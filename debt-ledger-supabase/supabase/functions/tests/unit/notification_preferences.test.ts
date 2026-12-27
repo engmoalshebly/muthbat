@@ -27,6 +27,7 @@ Deno.test("merchant notifications fall under switches the merchant can see", () 
     data: { workspace: "merchant", entity_type: entity },
   });
   assertEquals(preferenceCategory(merchant("system", "business_customer")), "financial_enabled", "credit limit");
+  assertEquals(preferenceCategory(merchant("system", "payment_notice")), "financial_enabled", "payment notice");
   assertEquals(preferenceCategory(merchant("system", "shop_request")), "reminders_enabled", "shop request");
   assertEquals(preferenceCategory(merchant("link_request", "link_request")), "reminders_enabled", "link answer");
   assertEquals(preferenceCategory(merchant("ledger_disputed", "dispute")), "disputes_enabled", "dispute");

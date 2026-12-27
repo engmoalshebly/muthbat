@@ -45,6 +45,16 @@ async function canAttachToEntity(admin: AdminClient, userId: string, entityType:
     if (error || !entry) return false;
     return isBusinessWriter(admin, entry.business_id, userId);
   }
+  if (entityType === "payment_notice") {
+    // Only the customer who sent it, once. The status does not matter: the store
+    // may have confirmed the payment before the photo arrived.
+    const { data: notice, error } = await admin.from("payment_notices")
+      .select("business_id,customer_user_id,receipt_file_id,business_customers(customer_id)").eq("id", entityId).maybeSingle();
+    if (error || !notice || notice.customer_user_id !== userId || notice.receipt_file_id) return false;
+    const related = notice.business_customers;
+    const account = (Array.isArray(related) ? related[0] : related) as { customer_id: string } | null;
+    return Boolean(account) && isLinkedCustomerOwner(admin, notice.business_id, account!.customer_id, userId);
+  }
   const { data: message, error } = await admin.from("dispute_messages").select("disputes(business_id,customer_id)").eq("id", entityId).maybeSingle();
   const relatedDisputes = message?.disputes;
   const dispute = (Array.isArray(relatedDisputes) ? relatedDisputes[0] : relatedDisputes) as { business_id: string; customer_id: string } | null;
@@ -95,6 +105,12 @@ Deno.serve(async (request) => {
       const { data: entry, error } = await admin.from("ledger_entries").select("business_id,customer_id").eq("id", session.entity_id).single();
       if (error || !entry) throw error ?? new Error("entry_not_found");
       businessId = entry.business_id; customerId = entry.customer_id;
+    } else if (session.entity_type === "payment_notice") {
+      const { data: notice, error } = await admin.from("payment_notices").select("business_id,business_customers(customer_id)").eq("id", session.entity_id).single();
+      const related = notice?.business_customers;
+      const account = (Array.isArray(related) ? related[0] : related) as { customer_id: string } | null;
+      if (error || !notice || !account) throw error ?? new Error("payment_notice_not_found");
+      businessId = notice.business_id; customerId = account.customer_id;
     } else {
       const { data: message, error } = await admin.from("dispute_messages").select("disputes(business_id,customer_id)").eq("id", session.entity_id).single();
       const relatedDisputes = message?.disputes;
@@ -108,10 +124,16 @@ Deno.serve(async (request) => {
       sha256_hex: hash, uploaded_by_user_id: auth.user.id,
     }).select("id").single();
     if (fileError || !file) throw fileError ?? new Error("file_metadata_failed");
-    const linkTable = session.entity_type === "ledger_entry" ? "ledger_entry_files" : "dispute_message_files";
-    const linkColumn = session.entity_type === "ledger_entry" ? "entry_id" : "message_id";
-    const { error: linkError } = await admin.from(linkTable).insert({ [linkColumn]: session.entity_id, file_id: file.id });
-    if (linkError) throw linkError;
+    if (session.entity_type === "payment_notice") {
+      const { error: linkError } = await admin.from("payment_notices").update({ receipt_file_id: file.id })
+        .eq("id", session.entity_id).is("receipt_file_id", null);
+      if (linkError) throw linkError;
+    } else {
+      const linkTable = session.entity_type === "ledger_entry" ? "ledger_entry_files" : "dispute_message_files";
+      const linkColumn = session.entity_type === "ledger_entry" ? "entry_id" : "message_id";
+      const { error: linkError } = await admin.from(linkTable).insert({ [linkColumn]: session.entity_id, file_id: file.id });
+      if (linkError) throw linkError;
+    }
     const { error: consumeError } = await admin
       .from("upload_sessions")
       .update({ consumed_at: new Date().toISOString() })

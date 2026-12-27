@@ -47,6 +47,7 @@ import '../widgets/customer_dispute_button.dart';
 import 'customer_entry_details_screen.dart';
 import 'customer_disputes_screen.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
+import '../../../profiles/presentation/profile_sharing_card.dart';
 
 /// شاشة العميل الرئيسية — بيانات حقيقية من الخادم (customer_business_summary /
 /// customer_link_requests / ledger_timeline) بلا أي أرقام وهمية.
@@ -183,6 +184,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(customerControllerProvider.select((s) => s.updatedAt), (_, _) {
+      if (ref.exists(profileSharingProvider)) {
+        unawaited(ref.read(profileSharingProvider.notifier).refresh());
+      }
+    });
     final authState = ref.watch(authControllerProvider);
     final state = ref.watch(customerControllerProvider);
     // The customer workspace shows the customer name, which the profile
@@ -506,6 +512,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     final failedMessages = failed
         .where((a) => _actionKind(a) == 'shop_message')
         .length;
+    final failedNotices = failed
+        .where((a) => _actionKind(a) == 'payment_notice')
+        .length;
     final controller = ref.read(customerControllerProvider.notifier);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -519,7 +528,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           title: Text(
             '$pending بانتظار الإرسال • ${failed.length} تعذّر إرساله',
           ),
-          subtitle: failedDisputes + failedConfirms + failedMessages == 0
+          subtitle:
+              failedDisputes +
+                      failedConfirms +
+                      failedMessages +
+                      failedNotices ==
+                  0
               ? null
               : Text(
                   [
@@ -529,6 +543,8 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                       'التأكيدات: أعد المحاولة من بطاقة القيد في «القيود».',
                     if (failedMessages > 0)
                       'الرسائل: افتح «مراسلة المتاجر» لإعادة الإرسال.',
+                    if (failedNotices > 0)
+                      'بلاغات السداد: افتح حساب المتجر لمعرفة السبب.',
                   ].join('\n'),
                 ),
         ),
@@ -744,6 +760,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           if (authState.userId != null)
             CustomerOfflineCoverage(owner: authState.userId!),
           if (state.linkRequests.isNotEmpty) _buildLinkRequestsSection(state),
+          if (state.summaries.isNotEmpty) const ProfileSharingCard(),
           _buildHomeBusinesses(state),
         ] else if (_selectedTab == 1) ...[
           _buildBusinessesSection(state),
@@ -1268,6 +1285,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 onTap: () =>
                     PersonalProfileSheet.open(context, customerWorkspace: true),
               ),
+              const ProfileSharingOption(),
               _accountAction(
                 icon: Icons.swap_horiz_rounded,
                 title: 'مساحات العمل',
@@ -1396,104 +1414,13 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             style: AppTypography.titleMedium(color: AppColors.textPrimary),
           ),
           const SizedBox(height: 10),
-          ...state.linkRequests.map((request) {
-            final isBusy = _busyActions.contains(request.id);
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(AppSpace.lg),
-              decoration: BoxDecoration(
-                color: AppColors.accentGold.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
-                border: Border.all(
-                  color: AppColors.accentGold.withValues(alpha: 0.3),
-                ),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppColors.accentGold,
-                          borderRadius: BorderRadius.circular(
-                            AppDecorations.radiusControl,
-                          ),
-                        ),
-                        child: const Icon(
-                          AppIcons.notifications,
-                          color: AppColors.primaryDark,
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'طلب ربط حساب جديد',
-                              style: AppTypography.titleSmall(
-                                color: AppColors.primaryDark,
-                              ),
-                            ),
-                            Text(
-                              'ترغب «${request.businessName}»${request.businessCity != null ? ' (${request.businessCity})' : ''} بربط حسابك لعرض الحركات والديون. الربط لا يعني الإقرار بصحة العمليات.',
-                              style: AppTypography.caption(
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: isBusy
-                              ? null
-                              : () => _respondLinkRequest(request, true),
-                          icon: const Icon(AppIcons.check, size: 16),
-                          label: const Text('قبول الربط'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.paymentGreen,
-                            foregroundColor: AppColors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppDecorations.radiusControl,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: isBusy
-                              ? null
-                              : () => _respondLinkRequest(request, false),
-                          icon: const Icon(AppIcons.close, size: 16),
-                          label: const Text('رفض'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.debtRed,
-                            side: const BorderSide(color: AppColors.debtRed),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppDecorations.radiusControl,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ).animate().fadeIn(duration: 200.ms);
-          }),
+          for (final request in state.linkRequests)
+            LinkRequestCard(
+              key: ValueKey(request.id),
+              request: request,
+              busy: _busyActions.contains(request.id),
+              onAnswer: (accept) => _respondLinkRequest(request, accept),
+            ).animate().fadeIn(duration: 200.ms),
         ],
       ),
     );

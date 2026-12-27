@@ -870,6 +870,9 @@ class MerchantRepository {
     String? dueDate,
     String? externalReference,
     List<LedgerEntryItemModel>? items,
+    // A payment notice's id: the server and this device keep one entry per
+    // request id, so one notice is never recorded twice.
+    String? clientRequestId,
   }) async {
     if (items != null && items.isNotEmpty && entryType != 'debt') {
       throw MerchantApiException(
@@ -909,7 +912,7 @@ class MerchantRepository {
         );
       }
     }
-    final clientRequestId = _uuid.v4();
+    clientRequestId ??= _uuid.v4();
     final entryId = 'entry-$clientRequestId';
     final now = DateTime.now().toUtc().toIso8601String();
     final direction = entryType == 'debt' ? 'debit' : 'credit';

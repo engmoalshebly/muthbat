@@ -244,6 +244,7 @@ void main() {
       await show(tester, role, const MerchantHomeScreen());
       expect(find.text('كشف حساب'), matcher, reason: role);
       expect(find.text('عميل جديد'), findsOneWidget);
+      expect(find.text('بلاغات السداد'), findsOneWidget);
       await close(tester);
     }
   });

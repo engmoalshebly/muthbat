@@ -876,6 +876,7 @@ class MerchantController extends StateNotifier<MerchantDashboardState> {
     String? attachmentPath,
     String? dueDate,
     List<LedgerEntryItemModel>? items,
+    String? clientRequestId,
   }) async {
     try {
       await _repository.createLedgerEntry(
@@ -892,6 +893,7 @@ class MerchantController extends StateNotifier<MerchantDashboardState> {
         attachmentPath: attachmentPath,
         dueDate: dueDate,
         items: items,
+        clientRequestId: clientRequestId,
       );
       await loadDashboard();
       return true;
