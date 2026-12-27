@@ -157,15 +157,20 @@ class ExpenseSummary {
   }
 }
 
-/// The currency to open on: the book's own once it is used, otherwise the
-/// one of the latest entry.
+/// The currency to open on: the one of the latest entry, then of the latest
+/// bill, then the book's own.
 String mainCurrency(BookMap book) {
-  final used = currenciesUsed(book);
-  final own = book['currency'] as String;
-  return used.isEmpty || used.contains(own) ? own : used.last;
+  final ops = ExpenseBook.ops(book);
+  if (ops.isNotEmpty) {
+    return ops.reduce(
+          (a, b) => (a['seq'] as int) > (b['seq'] as int) ? a : b,
+        )['currency']
+        as String;
+  }
+  return (ExpenseBook.plans(book).lastOrNull ?? book)['currency'] as String;
 }
 
-/// Every currency something was recorded in, the latest last.
+/// Every currency something was recorded in.
 Set<String> currenciesUsed(BookMap book) => {
   for (final op in ExpenseBook.ops(book)) ...[
     op['currency'] as String,

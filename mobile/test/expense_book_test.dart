@@ -110,6 +110,15 @@ void main() {
     expect(currenciesUsed(book), {'YER', 'SAR'});
   });
 
+  test('it opens on the currency of the latest entry', () {
+    expect(mainCurrency(book), 'YER');
+    spend(10);
+    for (final code in ['SAR', 'USD', 'SAR']) {
+      spend(10, currency: code);
+      expect(mainCurrency(book), code);
+    }
+  });
+
   test('an exchange is neither spending nor income', () {
     have(1000, currency: 'SAR');
     final id = ExpenseBook.exchange(
