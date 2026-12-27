@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../app/router/back_cover.dart';
 import '../../app/router/session_navigation_frame.dart';
 import '../../app/theme/app_colors.dart';
 import '../../core/config/supabase_config.dart';
@@ -114,21 +115,16 @@ class _AppUpdateOverlayState extends State<AppUpdateOverlay>
           ),
           if (required)
             Positioned.fill(
-              // Like the lock screen: a sibling of the app Navigator that
-              // must never inherit its HeroControllerScope.
-              child: HeroControllerScope.none(
-                child: Navigator(
-                  onGenerateRoute: (_) => MaterialPageRoute<void>(
-                    builder: (_) => ListenableBuilder(
-                      listenable: gate,
-                      builder: (_, _) => RequiredUpdatePage(
-                        message: gate.policy?.message,
-                        updateLink: gate.policy?.updateUri,
-                        installedVersion: _installedVersion,
-                        onContinue: gate.continueWithoutSync,
-                        openLink: widget.openLink,
-                      ),
-                    ),
+              child: BackCover(
+                level: BackCover.requiredUpdate,
+                builder: (_) => ListenableBuilder(
+                  listenable: gate,
+                  builder: (_, _) => RequiredUpdatePage(
+                    message: gate.policy?.message,
+                    updateLink: gate.policy?.updateUri,
+                    installedVersion: _installedVersion,
+                    onContinue: gate.continueWithoutSync,
+                    openLink: widget.openLink,
                   ),
                 ),
               ),

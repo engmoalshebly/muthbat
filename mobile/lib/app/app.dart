@@ -8,6 +8,7 @@ import '../core/constants/app_constants.dart';
 import '../features/app_lock/app_lock_overlay.dart';
 import '../features/app_update/app_update_overlay.dart';
 import 'router/app_routes.dart';
+import 'router/back_cover.dart';
 import 'theme/app_theme.dart';
 import 'router/session_navigation_frame.dart';
 import '../core/config/supabase_config.dart';
@@ -22,78 +23,81 @@ class MuthbatApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return MaterialApp(
+    return BackCoverGuard(
       navigatorKey: _navigatorKey,
-      navigatorObservers: [_notificationObserver],
-      title: '${AppConstants.appNameArabic} | ${AppConstants.appNameEnglish}',
-      debugShowCheckedModeBanner: false,
+      child: MaterialApp(
+        navigatorKey: _navigatorKey,
+        navigatorObservers: [_notificationObserver],
+        title: '${AppConstants.appNameArabic} | ${AppConstants.appNameEnglish}',
+        debugShowCheckedModeBanner: false,
 
-      // إعدادات اللغة الافتراضية والاتجاه العربي من اليمين لليسار (RTL First)
-      locale: const Locale('ar', 'SA'),
-      supportedLocales: const [Locale('ar', 'SA'), Locale('en', 'US')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
+        // إعدادات اللغة الافتراضية والاتجاه العربي من اليمين لليسار (RTL First)
+        locale: const Locale('ar', 'SA'),
+        supportedLocales: const [Locale('ar', 'SA'), Locale('en', 'US')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
 
-      // الثيمات
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
-      themeMode: ThemeMode.light,
+        // الثيمات
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: ThemeMode.light,
 
-      // التوجيه
-      initialRoute: AppRoutes.splash,
-      onGenerateRoute: AppRoutes.onGenerateRoute,
+        // التوجيه
+        initialRoute: AppRoutes.splash,
+        onGenerateRoute: AppRoutes.onGenerateRoute,
 
-      // قفل التطبيق يعلو كل الشاشات، لا يحتاج مساراً خاصاً به.
-      builder: (context, child) => AccountSyncHost(
-        child: PushOpenHandler(
-          navigatorKey: _navigatorKey,
-          observer: _notificationObserver,
-          child: AppLockOverlay(
-            // صفحة التحديث تحت القفل: القفل يبقى فوق كل شيء.
-            child: AppUpdateOverlay(
-              child: Consumer(
-                builder: (context, ref, _) {
-                  final localOnly =
-                      SupabaseConfig.cloudReady &&
-                      ref.watch(authControllerProvider).status ==
-                          AuthStatus.localOnly;
-                  final recoverableSession =
-                      SupabaseConfig.cloudReady &&
-                      Supabase.instance.client.auth.currentSession != null;
-                  return SessionNavigationFrame(
-                    showBanner: localOnly && !recoverableSession,
-                    banner: Material(
-                      color: Theme.of(context).colorScheme.secondaryContainer,
-                      child: SafeArea(
-                        bottom: false,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  recoverableSession
-                                      ? 'بياناتك محفوظة على الجهاز • ستُزامن تلقائيًا عند الاتصال'
-                                      : 'بياناتك محفوظة محليًا • سجّل الدخول لتفعيل المزامنة',
+        // قفل التطبيق يعلو كل الشاشات، لا يحتاج مساراً خاصاً به.
+        builder: (context, child) => AccountSyncHost(
+          child: PushOpenHandler(
+            navigatorKey: _navigatorKey,
+            observer: _notificationObserver,
+            child: AppLockOverlay(
+              // صفحة التحديث تحت القفل: القفل يبقى فوق كل شيء.
+              child: AppUpdateOverlay(
+                child: Consumer(
+                  builder: (context, ref, _) {
+                    final localOnly =
+                        SupabaseConfig.cloudReady &&
+                        ref.watch(authControllerProvider).status ==
+                            AuthStatus.localOnly;
+                    final recoverableSession =
+                        SupabaseConfig.cloudReady &&
+                        Supabase.instance.client.auth.currentSession != null;
+                    return SessionNavigationFrame(
+                      showBanner: localOnly && !recoverableSession,
+                      banner: Material(
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        child: SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    recoverableSession
+                                        ? 'بياناتك محفوظة على الجهاز • ستُزامن تلقائيًا عند الاتصال'
+                                        : 'بياناتك محفوظة محليًا • سجّل الدخول لتفعيل المزامنة',
+                                  ),
                                 ),
-                              ),
-                              if (!recoverableSession)
-                                TextButton(
-                                  onPressed: () => _navigatorKey.currentState
-                                      ?.pushNamed(AppRoutes.login),
-                                  child: const Text('تسجيل الدخول'),
-                                ),
-                            ],
+                                if (!recoverableSession)
+                                  TextButton(
+                                    onPressed: () => _navigatorKey.currentState
+                                        ?.pushNamed(AppRoutes.login),
+                                    child: const Text('تسجيل الدخول'),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    child: child ?? const SizedBox.shrink(),
-                  );
-                },
+                      child: child ?? const SizedBox.shrink(),
+                    );
+                  },
+                ),
               ),
             ),
           ),

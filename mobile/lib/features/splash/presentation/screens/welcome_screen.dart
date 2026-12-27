@@ -19,7 +19,7 @@ class WelcomeScreen extends StatefulWidget {
 }
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
-  final _pages = PageController();
+  var _pages = PageController(keepPage: false);
   int _step = 0;
   bool _choosing = false;
   bool _busy = false;
@@ -56,12 +56,17 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         throw StateError('Unable to save welcome preference');
       }
       if (!mounted) return;
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        role == 'local' ? AppRoutes.localLedger : AppRoutes.register,
-        (_) => false,
-        arguments: role == 'customer' ? 'customer' : 'merchant',
-      );
+      if (role == 'local') {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.localLedger,
+          (_) => false,
+        );
+        return;
+      }
+      // This page stays under sign-up, so back returns to the choice.
+      setState(() => _busy = false);
+      Navigator.pushNamed(context, AppRoutes.register, arguments: role);
     } catch (_) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -133,7 +138,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   Widget _chooser() => CompactAuthLayout(
     title: 'كيف تحب تستخدم مُثبَت؟',
     subtitle: 'اختر ما يناسبك الآن. يمكنك إنشاء حساب لاحقًا من دفتر الجهاز.',
-    onBack: _busy ? () {} : () => setState(() => _choosing = false),
+    onBack: _stepBack,
     footer: [
       AuthSwitchLink(
         question: 'لديك حساب بالفعل؟',
@@ -172,8 +177,32 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     ],
   );
 
+  /// The system back button retraces the steps, like the arrow on the page.
+  void _stepBack() {
+    if (_busy) return;
+    if (_choosing) {
+      // The slides were closed; open them again where they were left.
+      _pages.dispose();
+      _pages = PageController(initialPage: _step, keepPage: false);
+      setState(() => _choosing = false);
+    } else {
+      _pages.previousPage(
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => _choosing
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_choosing && _step == 0,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _stepBack();
+    },
+    child: _content(),
+  );
+
+  Widget _content() => _choosing
       ? _chooser()
       : EntryVisualTheme(
           child: Scaffold(

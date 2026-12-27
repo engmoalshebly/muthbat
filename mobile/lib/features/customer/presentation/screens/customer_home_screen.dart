@@ -195,144 +195,155 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     // sheet edits; the personal name belongs to the merchant workspace.
     final userName = authState.effectiveCustomerName;
 
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      extendBody: true,
-      bottomNavigationBar: MuthbatBottomNav(
-        currentIndex: _selectedTab,
-        onTap: (tab) => setState(() => _selectedTab = tab),
-        items: const [
-          MuthbatNavItem(
-            icon: Icons.home_outlined,
-            selectedIcon: AppIcons.home,
-            label: 'الرئيسية',
-          ),
-          MuthbatNavItem(
-            icon: AppIcons.store,
-            selectedIcon: Icons.storefront_rounded,
-            label: 'بقالاتي',
-          ),
-          MuthbatNavItem(
-            icon: AppIcons.receipt,
-            selectedIcon: Icons.receipt_long_rounded,
-            label: 'القيود',
-          ),
-          MuthbatNavItem(
-            icon: AppIcons.settings,
-            selectedIcon: Icons.settings_rounded,
-            label: 'الإعدادات',
-          ),
-        ],
-        action: ref.watch(assistantChannelProvider) == null
-            ? null
-            : MuthbatNavAction(
-                label: 'المساعد',
-                emblem: const AssistantMark(),
-                badge: ref.watch(assistantProvider.select((s) => s.unread)),
-                onTap: () => Navigator.pushNamed(
-                  context,
-                  AppRoutes.assistant,
-                  arguments: AssistantAudience.customer,
-                ),
-              ),
-      ),
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        toolbarHeight: 20 + MediaQuery.textScalerOf(context).scale(38),
+    // The system back button returns to the home tab before it leaves the
+    // app, like the device notebook.
+    return PopScope(
+      canPop: _selectedTab == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _selectedTab = 0);
+      },
+      child: Scaffold(
         backgroundColor: AppColors.backgroundLight,
-        foregroundColor: AppColors.textPrimary,
-        elevation: 0,
-        centerTitle: false,
-        titleSpacing: 16,
-        title: WorkspaceSwitcherButton(currentKind: 'customer', name: userName),
-
-        actions: [
-          const NotificationBell(workspace: 'customer'),
-          const SizedBox(width: 6),
-          PopupMenuButton<String>(
-            style: accountActionStyle,
-            tooltip: 'إعدادات الحساب',
-            icon: const Icon(Icons.more_vert_rounded),
-            onSelected: (value) {
-              if (value == 'workspaces') {
-                Navigator.pushNamed(context, AppRoutes.workspaces);
-              }
-              if (value == 'lock') {
-                Navigator.pushNamed(context, AppRoutes.appLockSettings);
-              }
-              if (value == 'logout') {
-                confirmAccountSignOut(context, ref);
-              }
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(
-                value: 'workspaces',
-                child: Text('مساحات العمل'),
-              ),
-              PopupMenuItem(
-                value: 'lock',
-                child: ListTile(
-                  leading: Icon(Icons.phonelink_lock_outlined),
-                  title: Text('قفل التطبيق'),
-                  contentPadding: EdgeInsets.zero,
+        extendBody: true,
+        bottomNavigationBar: MuthbatBottomNav(
+          currentIndex: _selectedTab,
+          onTap: (tab) => setState(() => _selectedTab = tab),
+          items: const [
+            MuthbatNavItem(
+              icon: Icons.home_outlined,
+              selectedIcon: AppIcons.home,
+              label: 'الرئيسية',
+            ),
+            MuthbatNavItem(
+              icon: AppIcons.store,
+              selectedIcon: Icons.storefront_rounded,
+              label: 'بقالاتي',
+            ),
+            MuthbatNavItem(
+              icon: AppIcons.receipt,
+              selectedIcon: Icons.receipt_long_rounded,
+              label: 'القيود',
+            ),
+            MuthbatNavItem(
+              icon: AppIcons.settings,
+              selectedIcon: Icons.settings_rounded,
+              label: 'الإعدادات',
+            ),
+          ],
+          action: ref.watch(assistantChannelProvider) == null
+              ? null
+              : MuthbatNavAction(
+                  label: 'المساعد',
+                  emblem: const AssistantMark(),
+                  badge: ref.watch(assistantProvider.select((s) => s.unread)),
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    AppRoutes.assistant,
+                    arguments: AssistantAudience.customer,
+                  ),
                 ),
-              ),
-              PopupMenuItem(
-                value: 'logout',
-                child: ListTile(
-                  leading: Icon(Icons.logout_rounded),
-                  title: Text('تسجيل الخروج'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ],
+        ),
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          toolbarHeight: 20 + MediaQuery.textScalerOf(context).scale(38),
+          backgroundColor: AppColors.backgroundLight,
+          foregroundColor: AppColors.textPrimary,
+          elevation: 0,
+          centerTitle: false,
+          titleSpacing: 16,
+          title: WorkspaceSwitcherButton(
+            currentKind: 'customer',
+            name: userName,
           ),
-          const SizedBox(width: 10),
-        ],
-      ),
-      body: Column(
-        children: [
-          if (_selectedTab == 0)
-            Container(
-              // Status chips sit at the start, under the greeting.
-              alignment: AlignmentDirectional.centerStart,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  if (!EnvConfig.phoneVerificationEnabled ||
-                      state.phoneLinkError != null)
+
+          actions: [
+            const NotificationBell(workspace: 'customer'),
+            const SizedBox(width: 6),
+            PopupMenuButton<String>(
+              style: accountActionStyle,
+              tooltip: 'إعدادات الحساب',
+              icon: const Icon(Icons.more_vert_rounded),
+              onSelected: (value) {
+                if (value == 'workspaces') {
+                  Navigator.pushNamed(context, AppRoutes.workspaces);
+                }
+                if (value == 'lock') {
+                  Navigator.pushNamed(context, AppRoutes.appLockSettings);
+                }
+                if (value == 'logout') {
+                  confirmAccountSignOut(context, ref);
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'workspaces',
+                  child: Text('مساحات العمل'),
+                ),
+                PopupMenuItem(
+                  value: 'lock',
+                  child: ListTile(
+                    leading: Icon(Icons.phonelink_lock_outlined),
+                    title: Text('قفل التطبيق'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'logout',
+                  child: ListTile(
+                    leading: Icon(Icons.logout_rounded),
+                    title: Text('تسجيل الخروج'),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 10),
+          ],
+        ),
+        body: Column(
+          children: [
+            if (_selectedTab == 0)
+              Container(
+                // Status chips sit at the start, under the greeting.
+                alignment: AlignmentDirectional.centerStart,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    if (!EnvConfig.phoneVerificationEnabled ||
+                        state.phoneLinkError != null)
+                      _headerMetaChip(
+                        icon: Icons.phone_android_outlined,
+                        label: state.phoneLinkError != null
+                            ? 'تعذر التحقق'
+                            : 'التحقق مؤجل',
+                        color: state.phoneLinkError != null
+                            ? AppColors.error
+                            : AppColors.warningStrong,
+                        onTap: () => _showAccountStatusDetails(state, null),
+                      ),
                     _headerMetaChip(
-                      icon: Icons.phone_android_outlined,
-                      label: state.phoneLinkError != null
-                          ? 'تعذر التحقق'
-                          : 'التحقق مؤجل',
-                      color: state.phoneLinkError != null
-                          ? AppColors.error
-                          : AppColors.warningStrong,
+                      icon: Icons.schedule_rounded,
+                      label: state.updatedAt == null
+                          ? 'لم يحدّث'
+                          : 'تحديث ${formatTimeOfDay(DateTime.parse(state.updatedAt!))}',
+                      color: AppColors.textMuted,
                       onTap: () => _showAccountStatusDetails(state, null),
                     ),
-                  _headerMetaChip(
-                    icon: Icons.schedule_rounded,
-                    label: state.updatedAt == null
-                        ? 'لم يحدّث'
-                        : 'تحديث ${formatTimeOfDay(DateTime.parse(state.updatedAt!))}',
-                    color: AppColors.textMuted,
-                    onTap: () => _showAccountStatusDetails(state, null),
-                  ),
-                ],
+                  ],
+                ),
+              ),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () =>
+                    ref.read(customerControllerProvider.notifier).load(),
+                color: AppColors.primary,
+                child: _buildBody(state, authState),
               ),
             ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () =>
-                  ref.read(customerControllerProvider.notifier).load(),
-              color: AppColors.primary,
-              child: _buildBody(state, authState),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

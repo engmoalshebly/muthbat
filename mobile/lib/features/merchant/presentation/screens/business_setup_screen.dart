@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:muthbat/features/store_team/presentation/store_invites_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
+import '../../../../app/router/back_to_notebook.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/finance/currency_info.dart';
 import '../controllers/merchant_controller.dart';
@@ -109,63 +110,68 @@ class _BusinessSetupScreenState extends ConsumerState<BusinessSetupScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => CompactAuthLayout(
-    title: 'خطوة أخيرة لمنشأتك',
-    subtitle:
-        'حفظنا الاسم ورقم الهاتف من حسابك. يمكنك إضافة الشعار والعنوان لاحقًا من الإعدادات.',
-    children: [
-      Form(
-        key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextFormField(
-              controller: _nameController,
-              enabled: !_isSubmitting,
-              textInputAction: TextInputAction.next,
-              decoration: compactAuthDecoration('اسم المنشأة'),
-              validator: (v) =>
-                  v == null || v.trim().length < 2 ? 'أدخل اسم المنشأة' : null,
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedType,
-              isExpanded: true,
-              decoration: compactAuthDecoration('نوع النشاط'),
-              items: _businessTypes
-                  .map((v) => DropdownMenuItem(value: v, child: Text(v)))
-                  .toList(),
-              onChanged: _isSubmitting
-                  ? null
-                  : (v) => setState(() => _selectedType = v!),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedCurrency,
-              decoration: compactAuthDecoration('العملة الأساسية'),
-              items: _currencies
-                  .map(
-                    (v) => DropdownMenuItem(value: v.code, child: Text(v.code)),
-                  )
-                  .toList(),
-              onChanged: _isSubmitting
-                  ? null
-                  : (v) => setState(() => _selectedCurrency = v!),
-            ),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: _isSubmitting ? null : _handleSubmit,
-              child: Text(_isSubmitting ? 'جارٍ الإعداد…' : 'ابدأ الاستخدام'),
-            ),
-            TextButton(
-              onPressed: _isSubmitting
-                  ? null
-                  : () => StoreInvitesScreen.open(context),
-              child: const Text('لدي دعوة للعمل في متجر'),
-            ),
-          ],
+  Widget build(BuildContext context) => BackToNotebook(
+    busy: _isSubmitting,
+    child: CompactAuthLayout(
+      title: 'خطوة أخيرة لمنشأتك',
+      subtitle:
+          'حفظنا الاسم ورقم الهاتف من حسابك. يمكنك إضافة الشعار والعنوان لاحقًا من الإعدادات.',
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _nameController,
+                enabled: !_isSubmitting,
+                textInputAction: TextInputAction.next,
+                decoration: compactAuthDecoration('اسم المنشأة'),
+                validator: (v) => v == null || v.trim().length < 2
+                    ? 'أدخل اسم المنشأة'
+                    : null,
+              ),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedType,
+                isExpanded: true,
+                decoration: compactAuthDecoration('نوع النشاط'),
+                items: _businessTypes
+                    .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                    .toList(),
+                onChanged: _isSubmitting
+                    ? null
+                    : (v) => setState(() => _selectedType = v!),
+              ),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedCurrency,
+                decoration: compactAuthDecoration('العملة الأساسية'),
+                items: _currencies
+                    .map(
+                      (v) =>
+                          DropdownMenuItem(value: v.code, child: Text(v.code)),
+                    )
+                    .toList(),
+                onChanged: _isSubmitting
+                    ? null
+                    : (v) => setState(() => _selectedCurrency = v!),
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: _isSubmitting ? null : _handleSubmit,
+                child: Text(_isSubmitting ? 'جارٍ الإعداد…' : 'ابدأ الاستخدام'),
+              ),
+              TextButton(
+                onPressed: _isSubmitting
+                    ? null
+                    : () => StoreInvitesScreen.open(context),
+                child: const Text('لدي دعوة للعمل في متجر'),
+              ),
+            ],
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 }

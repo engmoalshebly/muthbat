@@ -9,6 +9,7 @@ import '../../features/auth/presentation/controllers/auth_controller.dart';
 import '../../features/merchant/data/models/business_customer_model.dart';
 import '../../features/merchant/data/models/dispute_model.dart';
 import 'app_routes.dart';
+import 'back_to_notebook.dart';
 
 /// Reactive UI gate. It supplements repository checks and server RLS.
 class AuthRouteGuard extends ConsumerStatefulWidget {
@@ -124,35 +125,37 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
   }
 
   Widget _blocked(String message, {bool login = false, bool setup = false}) =>
-      Scaffold(
-        appBar: AppBar(title: const Text('الوصول للحساب')),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpace.xxl),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(message, textAlign: TextAlign.center),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () => Navigator.pushNamedAndRemoveUntil(
-                    context,
-                    login
-                        ? AppRoutes.login
-                        : setup
-                        ? AppRoutes.businessSetup
-                        : AppRoutes.localLedger,
-                    (_) => false,
+      BackToNotebook(
+        child: Scaffold(
+          appBar: AppBar(title: const Text('الوصول للحساب')),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpace.xxl),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(message, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: () => Navigator.pushNamedAndRemoveUntil(
+                      context,
+                      login
+                          ? AppRoutes.login
+                          : setup
+                          ? AppRoutes.businessSetup
+                          : AppRoutes.localLedger,
+                      (_) => false,
+                    ),
+                    child: Text(
+                      login
+                          ? 'تسجيل الدخول'
+                          : setup
+                          ? 'إكمال النشاط'
+                          : 'دفتر الجهاز',
+                    ),
                   ),
-                  child: Text(
-                    login
-                        ? 'تسجيل الدخول'
-                        : setup
-                        ? 'إكمال النشاط'
-                        : 'دفتر الجهاز',
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
