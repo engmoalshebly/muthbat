@@ -25,7 +25,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../merchant/data/models/ledger_entry_item_model.dart';
 import '../../../payment_notices/my_payment_notices.dart';
-import '../../../platform_review/platform_review_widgets.dart';
+import '../../../profiles/presentation/store_profile_screen.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import 'customer_entry_details_screen.dart';
 import '../../data/models/customer_summary_model.dart';
@@ -562,27 +562,41 @@ class _CustomerAccountLedgerScreenState
         elevation: 0,
         toolbarHeight: 62,
         titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.summary.businessName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: AppTypeSize.body,
-                fontWeight: FontWeight.w600,
+        title: Tooltip(
+          message: 'بروفايل المتجر',
+          child: InkWell(
+            onTap: () => Navigator.of(context).push(
+              AppRoutes.accountPage(
+                builder: (_) => StoreProfileScreen(summary: widget.summary),
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              'كشف الحساب • ${CurrencyCatalog.forCode(widget.summary.currencyCode).name}',
-              style: const TextStyle(
-                fontSize: AppTypeSize.caption,
-                color: AppColors.textSecondary,
+            borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.summary.businessName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: AppTypeSize.body,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'كشف الحساب • ${CurrencyCatalog.forCode(widget.summary.currencyCode).name}',
+                    style: const TextStyle(
+                      fontSize: AppTypeSize.caption,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
         actions: [
           IconButton(
@@ -612,18 +626,6 @@ class _CustomerAccountLedgerScreenState
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.file_download_outlined),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            style: pageActionStyle,
-            tooltip: 'الإبلاغ عن المتجر',
-            onPressed: () => showAbuseReportSheet(
-              context,
-              businessCustomerId: widget.summary.businessCustomerId,
-              workspace: 'customer',
-              name: widget.summary.businessName,
-            ),
-            icon: const Icon(Icons.flag_outlined),
           ),
           const SizedBox(width: 12),
         ],

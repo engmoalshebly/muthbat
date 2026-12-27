@@ -14,6 +14,7 @@ import '../../../../shared/widgets/report_components.dart';
 import 'package:muthbat/shared/widgets/legal_support_sheets.dart';
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
+import '../../../profiles/presentation/store_profile_screen.dart';
 import '../../../notifications/notifications_screen.dart';
 import '../../../auth/presentation/widgets/workspace_switcher.dart';
 import '../../../auth/presentation/delete_account_flow.dart';
@@ -1998,6 +1999,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
   Widget _buildProfileTab() {
     final state = ref.watch(merchantControllerProvider);
     final auth = ref.watch(authControllerProvider);
+    final missing = missingStoreFields(state);
     final manages = _managesStore;
     return SafeArea(
       bottom: false,
@@ -2049,7 +2051,9 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 _profileSettingsTile(
                   icon: Icons.store_mall_directory_outlined,
                   title: 'بيانات المتجر',
-                  subtitle: 'الاسم، الموقع، التواصل والشعار',
+                  subtitle: missing.isEmpty
+                      ? 'الاسم، الموقع، التواصل والشعار'
+                      : 'أكمل بيانات متجرك ليراها زبائنك: ${missing.join('، ')}',
                   onTap: () => Navigator.pushNamed(
                     context,
                     AppRoutes.businessProfileEdit,

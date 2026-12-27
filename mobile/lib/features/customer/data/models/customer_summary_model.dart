@@ -57,12 +57,16 @@ class CustomerLinkRequestModel {
     'created_at': createdAt,
     'business_name': businessName,
     'business_city': businessCity,
+    'business_type': businessType,
+    'business_logo_path': businessLogoPath,
   };
   final String id;
   final String status;
   final String? createdAt;
   final String businessName;
   final String? businessCity;
+  final String? businessType;
+  final String? businessLogoPath;
   final String localDisplayName;
 
   const CustomerLinkRequestModel({
@@ -71,6 +75,8 @@ class CustomerLinkRequestModel {
     this.createdAt,
     required this.businessName,
     this.businessCity,
+    this.businessType,
+    this.businessLogoPath,
     required this.localDisplayName,
   });
 
@@ -86,6 +92,8 @@ class CustomerLinkRequestModel {
           biz?['name'] as String? ??
           'محل تجاري',
       businessCity: map['business_city'] as String? ?? biz?['city'] as String?,
+      businessType: map['business_type'] as String?,
+      businessLogoPath: map['business_logo_path'] as String?,
       localDisplayName: bc?['local_display_name'] as String? ?? '',
     );
   }

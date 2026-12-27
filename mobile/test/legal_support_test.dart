@@ -108,6 +108,7 @@ void main() {
       await tester.tap(find.text('سياسة الخصوصية'));
       await tester.pumpAndSettle();
       expect(find.text('1. البيانات التي يجمعها التطبيق'), findsOneWidget);
+      expect(find.textContaining('إذا وافقت'), findsOneWidget);
       expect(find.text('فتح النسخة الكاملة على الويب'), findsOneWidget);
     });
 
