@@ -322,7 +322,7 @@ class ExpenseBook {
         ..['minor'] = changed['minor']
         ..['category'] = changed['category'];
       final month = parseDay('${due['month']}-01');
-      final moved = _dueDay(month, day);
+      final moved = dueDay(month, day);
       // A day that already passed this month applies from the next one.
       if (!moved.isBefore(today)) due['due_on'] = dayText(moved);
     }
@@ -343,7 +343,7 @@ class ExpenseBook {
     plan['active'] = active;
     if (active) {
       final month = DateTime.utc(today.year, today.month);
-      final passed = _dueDay(month, plan['day'] as int).isBefore(today);
+      final passed = dueDay(month, plan['day'] as int).isBefore(today);
       plan['from_month'] = _monthText(
         passed ? DateTime.utc(month.year, month.month + 1) : month,
       );
@@ -368,7 +368,7 @@ class ExpenseBook {
       };
       var month = parseDay('${plan['from_month']}-01');
       while (true) {
-        final on = _dueDay(month, plan['day'] as int);
+        final on = dueDay(month, plan['day'] as int);
         if (on.isAfter(last)) break;
         final text = _monthText(month);
         if (!known.contains(text)) {
@@ -499,7 +499,7 @@ class ExpenseBook {
   static String _monthText(DateTime month) => dayText(month).substring(0, 7);
 
   /// The plan's day in [month], or its last day in a shorter one.
-  static DateTime _dueDay(DateTime month, int day) {
+  static DateTime dueDay(DateTime month, int day) {
     final last = DateTime.utc(month.year, month.month + 1, 0).day;
     return DateTime.utc(month.year, month.month, day > last ? last : day);
   }

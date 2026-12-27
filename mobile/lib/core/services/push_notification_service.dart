@@ -210,6 +210,21 @@ class PushNotificationService with WidgetsBindingObserver {
     });
   }
 
+  /// Whether the phone shows this app's own reminders; null when it cannot
+  /// be told.
+  Future<bool?> remindersAllowed() async {
+    if (!supported || !_localReady) return null;
+    try {
+      return await _local
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.areNotificationsEnabled();
+    } catch (_) {
+      return null;
+    }
+  }
+
   bool _signingOut = false;
   String? _token;
   Future<void> _syncQueue = Future.value();
