@@ -68,7 +68,7 @@ select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pr
   0, 'AOP-01: a visitor can call no admin function');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace
             where n.nspname='public' and p.proname like 'admin\_%'),
-  (select count(*)::int + 28 from _fn), 'AOP-02: every panel function is listed in this test or in 056 and 059 to 062');
+  (select count(*)::int + 30 from _fn), 'AOP-02: every panel function is listed in this test or in 056, 059 to 062 and 074');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace
             where n.nspname='private' and p.proname in ('masked_phone','person_name','required_reason','require_fresh_code','require_person','apply_support_answer')
               and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))),
