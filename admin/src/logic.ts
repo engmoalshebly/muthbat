@@ -167,6 +167,7 @@ const messages: Record<string, string> = {
   already_suspended: 'الإيقاف مفعّل من قبل. حدّث الصفحة.',
   not_suspended: 'رُفع الإيقاف من قبل. حدّث الصفحة.',
   case_not_found: 'لم يعد هذا البلاغ موجودًا.',
+  rating_not_found: 'تغيّر هذا التقييم أو حُذف. حدّث القائمة.',
   own_case: 'أنت طرف في هذا البلاغ. يغلقه موظف آخر.',
   access_required: 'انتهت مدة الاطلاع على هذا المتجر. افتحها من جديد بسبب.',
   audience_required: 'اختر من تصله الرسالة.',
@@ -231,6 +232,9 @@ const actionNames: Record<string, string> = {
   'person.resume': 'رفع الإيقاف عن حساب',
   'notifications.retry': 'أعاد إرسال الإشعارات الفاشلة',
   'case.close': 'أنهى بلاغًا أو تصعيدًا',
+  'case.ratings_read': 'قرأ تقييمات متجر ضمن اعتراض',
+  'rating.exclude': 'استبعد تقييمًا من متوسط',
+  'rating.restore': 'أعاد تقييمًا إلى متوسط',
   'access.open': 'فتح سجل متجر للقراءة',
   'access.read': 'قرأ من سجل متجر',
   'access.end': 'أنهى الاطلاع على متجر',
@@ -283,7 +287,7 @@ function shown(field: string, value: unknown): string {
   if (field === 'currency') return currencyNames[String(value)] ?? String(value);
   if (field === 'closed' && typeof value === 'number') return `${value} قديمة`;
   if (field === 'closed' || field === 'enforce' || field === 'phone') return value ? 'نعم' : 'لا';
-  if (field === 'kind') return value === 'report' ? 'بلاغ' : 'تصعيد';
+  if (field === 'kind') return value === 'report' ? 'بلاغ' : value === 'rating' ? 'اعتراض على متوسط' : 'تصعيد';
   if (field === 'view') return viewNames[String(value)] ?? String(value);
   if (field === 'audience') return audienceNames[String(value)] ?? String(value);
   if (field === 'limits') return limitsText(value as never);
@@ -298,7 +302,7 @@ export function changesOf(entry: Pick<LogEntry, 'old_data' | 'new_data'> & { act
   const { old_data: before, new_data: after } = entry;
   if (!after) return [];
   return Object.keys(after)
-    .filter((key) => key !== 'wallet' && !(entry.action === 'access.read' && key !== 'view'))
+    .filter((key) => key !== 'wallet' && key !== 'rating' && !(entry.action === 'access.read' && key !== 'view'))
     .filter((key) => !before || JSON.stringify(before[key]) !== JSON.stringify(after[key]))
     .map((key) => {
       const name = fieldNames[key] ?? key;

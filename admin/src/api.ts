@@ -75,11 +75,16 @@ export type Person = {
 
 export type Suspended = { person_id: string; store: string | null; name: string | null; reason: string | null; since: string | null };
 export type Case = {
-  id: string; kind: 'escalation' | 'report'; reason: string | null; message: string; opener_id: string; opener_name: string | null;
+  id: string; kind: 'escalation' | 'report' | 'rating'; reason: string | null; message: string; opener_id: string; opener_name: string | null;
   opener_workspace: 'customer' | 'merchant'; store_id: string; store_name: string; store_owner_id: string;
   reported_id: string | null; reported_name: string | null; dispute_id: string | null; dispute_status: string | null;
   created_at: string; outcome: string | null; handled_at: string | null; handled_by: string | null;
 };
+export type CaseRating = {
+  id: string; customer_id: string; customer: string | null; conduct: number; accuracy: number; dispute_response: number | null;
+  created_at: string; updated_at: string; excluded_at: string | null; entries: number; since: string;
+};
+export type CaseRatings = { current: { average: number; count: number } | null; ratings: CaseRating[] };
 export type Access = { store_id: string; store_name: string; reason: string; until: string };
 export type StoreCustomer = {
   id: string; name: string; linked: boolean; balances: { currency: string; amount: number; entries: number }[];
@@ -177,6 +182,9 @@ export const api = {
   resumePerson: (id: string, reason: string) => call<void>('admin_lift_person_suspension', { p_user_id: id, p_reason: reason }),
   cases: (closed: boolean) => call<Case[]>('admin_cases', { p_closed: closed }),
   closeCase: (id: string, outcome: string) => call<void>('admin_close_case', { p_case_id: id, p_outcome: outcome }),
+  caseRatings: (id: string) => call<CaseRatings>('admin_case_ratings', { p_case_id: id }),
+  excludeRating: (caseId: string, rating: string, excluded: boolean, reason: string) =>
+    call<void>('admin_exclude_rating', { p_case_id: caseId, p_rating_id: rating, p_excluded: excluded, p_reason: reason }),
   access: () => call<Access[]>('admin_my_access'),
   openAccess: (store: string, reason: string, caseId: string | null) =>
     call<string>('admin_open_access', { p_business_id: store, p_reason: reason, p_case_id: caseId }),
