@@ -453,6 +453,22 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets('the form says what does not belong in each kind', (
+    tester,
+  ) async {
+    await show(tester, 'owner');
+    await tester.tap(find.text('عملية جديدة'));
+    await settle(tester);
+    expect(find.textContaining('ما تأخذه لنفسك أو لبيتك'), findsOneWidget);
+    expect(find.textContaining('سداد العملاء سجّله'), findsNothing);
+
+    await tester.tap(find.text('دخل نقدي').last);
+    await settle(tester);
+    expect(find.textContaining('سداد العملاء سجّله'), findsOneWidget);
+    expect(find.textContaining('ما تأخذه لنفسك أو لبيتك'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('offline shows a quiet note and keeps the entry', (tester) async {
     offline = true;
     await show(tester, 'owner');
