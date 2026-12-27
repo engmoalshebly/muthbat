@@ -22,8 +22,10 @@ void main() {
   late LocalLedgerStore ledger;
   late ExpenseStore store;
   var counter = 0;
+  late Database pulse;
   setUpAll(() async {
     sqfliteFfiInit();
+    pulse = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
     await initializeDateFormatting('ar');
   });
   setUp(() async {
@@ -37,17 +39,22 @@ void main() {
     await ledger.database;
     store = ExpenseStore(ledger: ledger, clock: () => DateTime(2026, 12, 12));
   });
+  tearDownAll(() => pulse.close());
   tearDown(() async {
     await ledger.close();
     await folder.delete(recursive: true);
   });
 
-  /// Lets the real database answer, then draws.
+  /// Lets the real database answer, then draws. Every database shares one
+  /// worker, so an answer from [pulse] means it is done with what the screen
+  /// asked before, however slow the machine: a fixed wait left a sheet open
+  /// over the button that was tapped next.
   Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() async {
+        await pulse.rawQuery('SELECT 1');
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      });
       await tester.pump(const Duration(milliseconds: 60));
     }
   }
