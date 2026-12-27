@@ -11,9 +11,11 @@ import '../../../../core/finance/money.dart';
 import '../controllers/merchant_controller.dart';
 import '../../data/models/business_customer_model.dart';
 import '../../data/models/ledger_entry_item_model.dart';
+import '../../data/settlement_prefill.dart';
 import 'attachment_picker_widget.dart';
 import 'package:muthbat/core/finance/amount_input_formatter.dart';
 import 'package:muthbat/app/theme/app_typography.dart';
+import 'package:muthbat/shared/widgets/form_sheet_components.dart';
 import 'package:muthbat/shared/widgets/home_components.dart';
 
 /// شاشة تسجيل العمليات المالية الاحترافية (تعدد العملات + تصنيف الأغراض وطرق السداد)
@@ -23,19 +25,27 @@ class CreateLedgerEntrySheet extends ConsumerStatefulWidget {
     BuildContext context, {
     required BusinessCustomerModel customer,
     String initialType = 'debt',
+    SettlementPrefill? prefill,
   }) => Navigator.of(context).push<bool>(
     MaterialPageRoute<bool>(
-      builder: (_) =>
-          CreateLedgerEntrySheet(customer: customer, initialType: initialType),
+      builder: (_) => CreateLedgerEntrySheet(
+        customer: customer,
+        initialType: prefill == null ? initialType : 'payment',
+        prefill: prefill,
+      ),
     ),
   );
   final BusinessCustomerModel customer;
   final String initialType; // 'debt' or 'payment'
 
+  /// Opens the page as a payment with the amount and details filled in.
+  final SettlementPrefill? prefill;
+
   const CreateLedgerEntrySheet({
     super.key,
     required this.customer,
     this.initialType = 'debt',
+    this.prefill,
   });
 
   @override
@@ -100,6 +110,14 @@ class _CreateLedgerEntrySheetState
     if (_entryType == 'payment') {
       _selectedCategory = 'cash';
       _selectedPaymentMethod = 'cash';
+    }
+    final prefill = widget.prefill;
+    if (prefill != null) {
+      _selectedCurrency = prefill.currencyCode;
+      _selectedPaymentMethod = prefill.paymentMethod;
+      _amountController.text = prefill.amountText;
+      _descController.text = prefill.description;
+      _refController.text = prefill.referenceNumber ?? '';
     }
   }
 
@@ -238,6 +256,7 @@ class _CreateLedgerEntrySheetState
           description: desc,
           dueDate: dueDateStr,
           items: items,
+          clientRequestId: widget.prefill?.noticeId,
         );
 
     if (mounted) {
@@ -412,8 +431,18 @@ class _CreateLedgerEntrySheetState
               children: [
                 _buildCustomerInfoCard(),
                 const SizedBox(height: 12),
-                _buildTypeSwitcher(),
-                const SizedBox(height: 12),
+                // A customer's payment notice can only become a payment.
+                if (widget.prefill?.noticeId == null) ...[
+                  _buildTypeSwitcher(),
+                  const SizedBox(height: 12),
+                ],
+                if (widget.prefill != null && !isDebt) ...[
+                  const FormNote(
+                    text:
+                        'راجع المبلغ ثم احفظ. يُخصم السداد من أقدم الديون أولًا.',
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 _card(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,

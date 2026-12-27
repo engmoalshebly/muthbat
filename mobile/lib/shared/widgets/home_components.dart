@@ -14,6 +14,7 @@ class BalanceHeroPage {
     required this.amount,
     this.stats = const [],
     this.surface = AppColors.summarySurface,
+    this.action,
   });
 
   final String currencyCode;
@@ -28,6 +29,61 @@ class BalanceHeroPage {
 
   /// Small figures under the amount: (label, value).
   final List<(String, String)> stats;
+
+  /// A button beside the amount: (label, icon, what it does).
+  final (String, IconData, VoidCallback)? action;
+}
+
+/// A small pill for a shortcut inside a card: 32px to look at, 40px to touch.
+class CompactAction extends StatelessWidget {
+  const CompactAction({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.tooltip,
+    this.foreground = AppColors.primary,
+    this.background,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final IconData? icon;
+
+  /// The full wording, when [label] is shortened to fit.
+  final String? tooltip;
+  final Color foreground;
+
+  /// A light tint of [foreground] when not given.
+  final Color? background;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = FilledButton(
+      onPressed: onTap,
+      style: FilledButton.styleFrom(
+        backgroundColor: background ?? foreground.withValues(alpha: .10),
+        foregroundColor: foreground,
+        elevation: 0,
+        // The density takes 8px off both the pill and its touch area.
+        visualDensity: const VisualDensity(vertical: -2),
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        shape: const StadiumBorder(),
+        textStyle: AppTypography.caption().copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[Icon(icon, size: 15), const SizedBox(width: 5)],
+          Text(label, maxLines: 1),
+        ],
+      ),
+    );
+    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+  }
 }
 
 /// The balance card at the top of the merchant and customer homes.
@@ -189,19 +245,46 @@ class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          Text(
-            page.label,
-            style: AppTypography.bodySmall(color: AppColors.textWhiteSecondary),
-          ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              formatMoneyAmount(page.amount, page.currencyCode),
-              maxLines: 1,
-              style: AppTypography.financialAmount(color: AppColors.white),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      page.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodySmall(
+                        color: AppColors.textWhiteSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        formatMoneyAmount(page.amount, page.currencyCode),
+                        maxLines: 1,
+                        style: AppTypography.financialAmount(
+                          color: AppColors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (page.action case (final label, final icon, final onTap)) ...[
+                const SizedBox(width: 10),
+                CompactAction(
+                  label: label,
+                  icon: icon,
+                  onTap: onTap,
+                  background: AppColors.white,
+                  foreground: page.surface,
+                ),
+              ],
+            ],
           ),
           HeroStats(page.stats, stacked: stacked),
         ],

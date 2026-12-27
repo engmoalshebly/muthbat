@@ -49,6 +49,8 @@ export function preferenceCategory(
   if (merchant) {
     // The credit-limit alert is about a customer's balance.
     if (type === "system" && entity === "business_customer") return "financial_enabled";
+    // A customer says they paid: money, like the payment it becomes.
+    if (type === "system" && entity === "payment_notice") return "financial_enabled";
     if (type === "link_request" || type === "system") return "reminders_enabled";
   }
   return null;

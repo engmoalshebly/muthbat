@@ -24,6 +24,7 @@ import '../../data/customer_local_store.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../merchant/data/models/ledger_entry_item_model.dart';
+import '../../../payment_notices/my_payment_notices.dart';
 import '../../../platform_review/platform_review_widgets.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import 'customer_entry_details_screen.dart';
@@ -188,6 +189,8 @@ class _CustomerAccountLedgerScreenState
     }
   }
 
+  int _refreshes = 0;
+
   Future<void> _load({bool reset = false}) async {
     if (_busy || !_current) return;
     setState(() {
@@ -335,6 +338,15 @@ class _CustomerAccountLedgerScreenState
     ),
   );
 
+  Future<void> _reportPayment() => MyPaymentNotices.report(
+    context,
+    businessCustomerId: widget.summary.businessCustomerId,
+    businessName: widget.summary.businessName,
+    currencyCode: widget.summary.currencyCode,
+    balance: _displaySummary.currentBalance,
+    actions: _repository,
+  );
+
   Widget _hero() {
     final balance = _displaySummary.currentBalance;
     final last = DateTime.tryParse(_displaySummary.lastEntryAt ?? '');
@@ -355,6 +367,7 @@ class _CustomerAccountLedgerScreenState
             ('الحركات', '${_displaySummary.entryCount}'),
             ('آخر حركة', last == null ? '—' : formatDayHeading(last)),
           ],
+          action: ('أبلغ عن سداد', AppIcons.payment, _reportPayment),
         ),
       ],
     );
@@ -616,12 +629,21 @@ class _CustomerAccountLedgerScreenState
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () => _load(reset: true),
+        onRefresh: () {
+          setState(() => _refreshes++);
+          return _load(reset: true);
+        },
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
             _hero(),
+            MyPaymentNotices(
+              businessCustomerId: widget.summary.businessCustomerId,
+              balance: _displaySummary.currentBalance,
+              actions: _repository,
+              round: _refreshes,
+            ),
             const SizedBox(height: 16),
             HomeSectionTitle(
               'حركات الحساب',

@@ -77,7 +77,7 @@ class _EntryAttachmentSectionState extends State<EntryAttachmentSection> {
           text: 'لا يوجد مرفق لهذه العملية',
         );
       }
-      return _Attachment(path: path);
+      return AttachmentPreview(path: path);
     },
   );
 }
@@ -116,8 +116,9 @@ class _Notice extends StatelessWidget {
   );
 }
 
-class _Attachment extends StatelessWidget {
-  const _Attachment({required this.path});
+/// A document, by its place on this device or its address: photos open large.
+class AttachmentPreview extends StatelessWidget {
+  const AttachmentPreview({super.key, required this.path});
 
   final String path;
 
@@ -183,7 +184,9 @@ class _Attachment extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              path.split(RegExp(r'[\\/]')).last,
+              (_isRemote ? (Uri.tryParse(path)?.path ?? path) : path)
+                  .split(RegExp(r'[\\/]'))
+                  .last,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(

@@ -10,6 +10,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/config/env.dart';
 import '../../../core/security/cloud_session.dart';
 import '../../../core/sync/user_contact_bootstrap.dart';
+import '../../payment_notices/payment_notice_repository.dart';
 import '../../shop_requests/data/shop_local_store.dart';
 import '../../shop_requests/data/shop_request_repository.dart';
 
@@ -106,7 +107,19 @@ class CustomerRepository {
 
   /// Removes a failed request from this device; nothing reached the server.
   Future<void> discardAction(String id) async {
-    if (userId != null) await _outbox.discard(userId!, id);
+    final owner = userId;
+    if (owner == null) return;
+    final action = (await _outbox.list(
+      owner,
+    )).where((row) => row['id'] == id && row['status'] == 'failed').firstOrNull;
+    await _outbox.discard(owner, id);
+    if (action != null) await _deleteImage(action['payload'] as String);
+  }
+
+  /// The photo of a payment notice is of no use once its request is gone.
+  Future<void> _deleteImage(String payload) async {
+    final path = (jsonDecode(payload) as Map)['image_path'];
+    if (path is String) await AppDatabase.instance.deleteStoredAttachment(path);
   }
 
   Future<void> replyToDispute(String id, String message) async {
@@ -139,6 +152,7 @@ class CustomerRepository {
           jsonDecode(action['payload'] as String) as Map,
         );
         final shop = payload['kind'] == ShopLocalStore.kind;
+        final notice = payload['kind'] == PaymentNoticeRepository.kind;
         if (shop && held.contains(payload['request_id'])) continue;
         if (action['status'] != 'pending') {
           // Without its first message the request does not exist.
@@ -153,6 +167,8 @@ class CustomerRepository {
         try {
           if (shop) {
             await _sendShopMessage(payload);
+          } else if (notice) {
+            await PaymentNoticeRepository.send(_client, payload);
           } else {
             final result = await _client
                 .rpc(
@@ -166,28 +182,37 @@ class CustomerRepository {
           }
           if (userId != owner) return;
           await _outbox.complete(owner, action['id'] as String);
+          if (notice) await _deleteImage(action['payload'] as String);
+        } on ReceiptRefused catch (e) {
+          if (userId != owner) return;
+          await _outbox.fail(owner, action['id'] as String, e.message);
         } on PostgrestException catch (e) {
           // Missing deployment, rate limits and auth errors remain retryable.
           if (userId != owner) return;
-          if ([
-            'P0001',
-            '22023',
-            '22P02',
-            '23505',
-            // A check constraint refuses the data itself; resending the same
-            // request can never succeed, and waiting would hold back every
-            // later request.
-            '23514',
-            '42501',
-            '55000',
-          ].contains(e.code)) {
+          if ((notice && e.code == '54000') ||
+              [
+                'P0001',
+                '22023',
+                '22P02',
+                '23505',
+                // A check constraint refuses the data itself; resending the same
+                // request can never succeed, and waiting would hold back every
+                // later request.
+                '23514',
+                '42501',
+                '55000',
+              ].contains(e.code)) {
             if (shop && payload['business_customer_id'] != null) {
               held.add(payload['request_id']);
             }
             await _outbox.fail(
               owner,
               action['id'] as String,
-              shop ? ShopRequestRepository.sendErrorText(e) : friendlyError(e),
+              shop
+                  ? ShopRequestRepository.sendErrorText(e)
+                  : notice
+                  ? PaymentNoticeRepository.sendErrorText(e)
+                  : friendlyError(e),
             );
             continue;
           }
@@ -196,8 +221,11 @@ class CustomerRepository {
             held.add(payload['request_id']);
             continue;
           }
+          // A photo or notice that cannot go now holds nobody else back.
+          if (notice) continue;
           return;
         } catch (_) {
+          if (notice && userId == owner) continue;
           return;
         } // Keep the same request id after uncertain delivery.
       }

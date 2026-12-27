@@ -2068,6 +2068,18 @@ class AppDatabase {
       if (customer.isNotEmpty && customer.first['is_archived'] == 1) {
         throw StateError('العميل مؤرشف؛ لا يمكن إضافة حركة جديدة');
       }
+      // One request is one entry. A confirmed payment notice reuses its id, so
+      // saving it again must not replace the entry and move the balance twice.
+      final recorded = await txn.query(
+        'local_ledger_entries',
+        columns: ['id'],
+        where: 'client_request_id = ?',
+        whereArgs: [entry['client_request_id']],
+        limit: 1,
+      );
+      if (recorded.isNotEmpty) {
+        throw StateError('هذه الدفعة مسجلة من قبل في حساب العميل');
+      }
       if (reversalOfEntryId != null) {
         final originals = await txn.query(
           'local_ledger_entries',
@@ -3759,6 +3771,10 @@ class AppDatabase {
     final directory = await _attachmentsDirectory(userId);
     if (!await directory.exists()) return 0;
     final db = await database;
+    // The customer's outbox is created on first use, so it may not exist yet.
+    final hasOutbox = (await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='customer_outbox'",
+    )).isNotEmpty;
     var removed = 0;
     await for (final item in directory.list()) {
       if (item is! File || _attachmentsBeingSaved.contains(item.path)) continue;
@@ -3778,6 +3794,13 @@ class AppDatabase {
         ),
       );
       if ((queued ?? 0) > 0 || (shown ?? 0) > 0) continue;
+      if (hasOutbox &&
+          (await db.rawQuery(
+            'SELECT 1 FROM customer_outbox WHERE instr(payload, ?) > 0 LIMIT 1',
+            [name],
+          )).isNotEmpty) {
+        continue;
+      }
       if (_accountId != userId) return removed;
       if (_attachmentsBeingSaved.contains(item.path)) continue;
       await item.delete();

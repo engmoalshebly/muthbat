@@ -4,9 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
-import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
@@ -17,6 +15,7 @@ import '../services/cloud_error_text.dart';
 import 'sync_policy.dart';
 export 'sync_policy.dart' show overpaymentPolicyKey;
 import 'business_logo_upload.dart';
+import 'document_upload.dart';
 
 enum SyncState { idle, syncing, synced, offline, error }
 
@@ -1059,40 +1058,14 @@ class SyncEngine with WidgetsBindingObserver {
             mimeType == null) {
           throw StateError('invalid_attachment_payload');
         }
-        final file = File(localPath);
-        if (!await file.exists()) throw StateError('attachment_file_missing');
-        final bytes = await file.readAsBytes();
-        final sessionResponse = await client.functions.invoke(
-          'signed-document-upload',
-          body: {
-            'entityType': 'ledger_entry',
-            'entityId': entityId,
-            'filename': filename,
-            'mimeType': mimeType,
-            'sizeBytes': bytes.length,
-            'sha256Hex': sha256.convert(bytes).toString(),
-          },
+        return uploadDocument(
+          client,
+          entityType: 'ledger_entry',
+          entityId: entityId,
+          path: localPath,
+          filename: filename,
+          mimeType: mimeType,
         );
-        final session = sessionResponse.data as Map;
-        final signedUrl = session['signedUrl']?.toString();
-        final uploadSessionId = session['uploadSessionId']?.toString();
-        if (signedUrl == null || uploadSessionId == null) {
-          throw StateError('signed_upload_session_missing');
-        }
-        final upload = await http.put(
-          Uri.parse(signedUrl),
-          headers: {'content-type': mimeType},
-          body: bytes,
-        );
-        if (upload.statusCode < 200 || upload.statusCode >= 300) {
-          throw HttpException('attachment_upload_${upload.statusCode}');
-        }
-        final finalized = await client.functions.invoke(
-          'finalize-document-upload',
-          body: {'uploadSessionId': uploadSessionId},
-        );
-        final result = finalized.data;
-        return result is Map ? result['fileId']?.toString() : null;
 
       case 'update_business_profile':
         final businessId = payload['businessId']?.toString();
