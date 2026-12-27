@@ -135,7 +135,7 @@ class PushNotificationService with WidgetsBindingObserver {
   Future<List<ExpenseReminder>> Function()? expenseReminderSource;
 
   static const _expenseReminderType = 'expense_reminder';
-  static const _firstExpenseId = 0x4d500000;
+  static const _firstExpenseId = 0x4d500000, _expenseIds = 0x100000;
   static const _expenseChannel = AndroidNotificationChannel(
     'muthbat_expenses',
     'تذكير الالتزامات',
@@ -158,21 +158,29 @@ class PushNotificationService with WidgetsBindingObserver {
               AndroidFlutterLocalNotificationsPlugin
             >();
         if (askPermission) await android?.requestNotificationsPermission();
-        final wanted = {
-          for (final (i, notice) in (await source()).indexed)
-            _firstExpenseId + i: (
-              notice,
-              jsonEncode({
-                'type': _expenseReminderType,
-                'at': notice.at.toUtc().toIso8601String(),
-                'text': '${notice.title}\n${notice.body}',
-              }),
-            ),
-        };
+        // The number comes from the reminder itself, not from its place in
+        // the list: cancelling one that moved would also take away another
+        // that is already on the screen.
+        final wanted = <int, (ExpenseReminder, String)>{};
+        for (final notice in await source()) {
+          final payload = jsonEncode({
+            'type': _expenseReminderType,
+            'at': notice.at.toUtc().toIso8601String(),
+            'text': '${notice.title}\n${notice.body}',
+          });
+          var key = payload.codeUnits.fold(
+            0,
+            (hash, unit) => (hash * 31 + unit) % _expenseIds,
+          );
+          while (wanted.containsKey(_firstExpenseId + key)) {
+            key = (key + 1) % _expenseIds;
+          }
+          wanted[_firstExpenseId + key] = (notice, payload);
+        }
         final armed = <int>{};
         for (final request in await _local.pendingNotificationRequests()) {
           if (request.id < _firstExpenseId ||
-              request.id >= _firstExpenseId + maxExpenseReminders) {
+              request.id >= _firstExpenseId + _expenseIds) {
             continue;
           }
           if (wanted[request.id]?.$2 == request.payload) {
