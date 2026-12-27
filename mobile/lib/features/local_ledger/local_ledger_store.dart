@@ -15,6 +15,8 @@ import '../../core/config/env.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/finance/money.dart';
 import '../../core/security/encrypted_backup.dart';
+import '../expenses/data/expense_book.dart';
+import '../expenses/data/expense_table.dart';
 
 typedef JsonMap = Map<String, dynamic>;
 
@@ -402,7 +404,11 @@ class LocalLedgerStore {
     });
   }
 
-  Future<T> _edit<T>(T Function(JsonMap) action, {String? notebookId}) async {
+  Future<T> _edit<T>(
+    T Function(JsonMap) action, {
+    String? notebookId,
+    Future<void> Function(Transaction txn, JsonMap doc)? after,
+  }) async {
     final db = await database;
     return db.transaction((txn) async {
       final rows = notebookId == null
@@ -425,8 +431,55 @@ class LocalLedgerStore {
         where: 'id=?',
         whereArgs: [doc['id']],
       );
+      await after?.call(txn, doc);
       return result;
     });
+  }
+
+  /// The open notebook if this person may see it, inside [db].
+  Future<JsonMap?> openNotebook(DatabaseExecutor db) async {
+    final rows = await db.rawQuery(
+      'SELECT n.document FROM notebooks n JOIN settings s ON s.active_id=n.id WHERE s.id=1',
+    );
+    if (rows.isEmpty) return null;
+    final doc = jsonDecode(rows.first['document'] as String) as JsonMap;
+    return _visible(doc) ? doc : null;
+  }
+
+  /// The personal expense books this person may see: their account's own
+  /// first, then the latest changed. The same rule as the notebooks.
+  Future<({List<BookMap> books, bool damaged})> readableExpenseBooks(
+    DatabaseExecutor db,
+  ) async {
+    final all = await readExpenseBooks(db);
+    final books = all.books.where(_visible).toList()
+      ..sort((a, b) {
+        final own =
+            (a['owner_id'] == null ? 1 : 0) - (b['owner_id'] == null ? 1 : 0);
+        return own != 0
+            ? own
+            : (b['updated_at'] as String).compareTo(a['updated_at'] as String);
+      });
+    return (books: books, damaged: all.damaged);
+  }
+
+  /// Moving the open notebook to [userId] makes the device's expense book
+  /// theirs too, so nobody else signing in on this phone sees it. An
+  /// account that already has a book keeps it as it is.
+  Future<void> _giveExpensesTo(
+    Transaction txn,
+    String userId,
+    JsonMap moved,
+  ) async {
+    final settings = await txn.query('settings', limit: 1);
+    if (settings.isEmpty || settings.single['active_id'] != moved['id']) {
+      return;
+    }
+    final books = (await readExpenseBooks(txn)).books;
+    if (books.any((book) => book['owner_id'] == userId)) return;
+    for (final book in books.where((book) => book['owner_id'] == null)) {
+      await writeExpenseBook(txn, book..['owner_id'] = userId);
+    }
   }
 
   /// Renames a notebook this person may see. A notebook being moved to an
@@ -519,7 +572,14 @@ class LocalLedgerStore {
           whereArgs: [doc['id']],
         );
       }
+      // Personal expenses were never on the server, so they stay.
+      for (final book in (await readExpenseBooks(txn)).books) {
+        if (book['owner_id'] == userId) {
+          await writeExpenseBook(txn, book..['owner_id'] = null);
+        }
+      }
     });
+    expenseBooksChanged.value++;
   }
 
   Future<void> _openAnotherIfActive(Transaction txn, String removedId) async {
@@ -826,20 +886,33 @@ class LocalLedgerStore {
     String userId,
     String businessId, {
     String? notebookId,
-  }) => _edit((doc) {
-    if (doc['owner_id'] != userId) throw StateError('تغيّر الحساب أثناء النقل');
-    if (doc['transfer_checkpoint'] != 'verified' &&
-        doc['transfer_checkpoint'] != 'complete') {
-      throw StateError('يجب التحقق من بيانات الخادم قبل إكمال النقل.');
-    }
-    if (doc['server_business_id'] != null &&
-        doc['server_business_id'] != businessId) {
-      throw StateError('هذا الدفتر مرتبط بنشاط آخر.');
-    }
-    doc['transfer_state'] = 'complete';
-    doc['transfer_checkpoint'] = 'complete';
-    doc['server_business_id'] = businessId;
-  }, notebookId: notebookId);
+  }) async {
+    var finishedNow = false;
+    await _edit(
+      (doc) {
+        if (doc['owner_id'] != userId) {
+          throw StateError('تغيّر الحساب أثناء النقل');
+        }
+        if (doc['transfer_checkpoint'] != 'verified' &&
+            doc['transfer_checkpoint'] != 'complete') {
+          throw StateError('يجب التحقق من بيانات الخادم قبل إكمال النقل.');
+        }
+        if (doc['server_business_id'] != null &&
+            doc['server_business_id'] != businessId) {
+          throw StateError('هذا الدفتر مرتبط بنشاط آخر.');
+        }
+        finishedNow = doc['transfer_state'] != 'complete';
+        doc['transfer_state'] = 'complete';
+        doc['transfer_checkpoint'] = 'complete';
+        doc['server_business_id'] = businessId;
+      },
+      notebookId: notebookId,
+      after: (txn, doc) async {
+        if (finishedNow) await _giveExpensesTo(txn, userId, doc);
+      },
+    );
+    expenseBooksChanged.value++;
+  }
 
   /// Returns a reserved notebook to local use, keeping its identity. Only
   /// for an import the server confirmed it never received (the caller checks
