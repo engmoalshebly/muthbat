@@ -22,6 +22,8 @@ import 'package:muthbat/features/profiles/presentation/customer_profile_screen.d
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/database_answer.dart';
+
 BusinessCustomerModel customer({
   String name = 'محمد البقال',
   String link = 'linked',
@@ -146,9 +148,7 @@ void main() {
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 6; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
+      await tester.runAsync(() => databaseAnswer(20));
       await tester.pump(const Duration(milliseconds: 200));
     }
   }

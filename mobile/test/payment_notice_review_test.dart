@@ -21,6 +21,8 @@ import 'package:muthbat/features/payment_notices/waiting_payment_notices.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/database_answer.dart';
+
 const _noticeId = 'f2700000-0000-0000-0000-0000000000a1';
 const _shop = 'f2700000-0000-0000-0000-000000000002';
 const _customerId = 'f2700000-0000-0000-0000-000000000003';
@@ -309,9 +311,7 @@ void main() {
     expect(find.text('لا بلاغات بانتظار المراجعة'), findsOneWidget);
     await tester.tap(find.text('السابقة'));
     for (var i = 0; i < 4; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
+      await tester.runAsync(() => databaseAnswer(20));
       await tester.pump(const Duration(milliseconds: 200));
     }
     expect(find.text('لم يقبله المتجر'), findsOneWidget);

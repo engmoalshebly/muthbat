@@ -11,6 +11,8 @@ import 'package:muthbat/features/local_ledger/local_ledger_screen.dart';
 import 'package:muthbat/features/local_ledger/local_ledger_store.dart';
 import 'package:muthbat/features/splash/presentation/screens/welcome_screen.dart';
 
+import 'support/database_answer.dart';
+
 void main() {
   testWidgets(
     'returning user boots into local notebook without Supabase or an account',
@@ -34,9 +36,7 @@ void main() {
       // Let each asynchronous boot step (including SQLite) run on the real
       // event loop before advancing Flutter's clock for route transitions.
       for (var attempt = 0; attempt < 100; attempt++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
+        await tester.runAsync(() => databaseAnswer(50));
         await tester.pump(const Duration(milliseconds: 100));
         if (find.byType(LocalLedgerScreen).evaluate().isNotEmpty &&
             !tester.binding.hasScheduledFrame)

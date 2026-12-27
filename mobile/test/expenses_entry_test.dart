@@ -19,6 +19,8 @@ import 'package:muthbat/features/local_ledger/local_ledger_store.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
 
+import 'support/database_answer.dart';
+
 const alice = '3f1b1f0e-6a0c-4f52-9a57-8f8f5f3c1a11';
 
 class _Auth extends StateNotifier<AuthState> implements AuthController {
@@ -83,9 +85,7 @@ void main() {
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 12; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
+      await tester.runAsync(() => databaseAnswer(10));
       await tester.pump(const Duration(milliseconds: 60));
     }
   }

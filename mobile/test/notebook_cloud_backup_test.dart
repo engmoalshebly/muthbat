@@ -13,6 +13,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'support/database_answer.dart';
+
 const _alice = 'a6600000-0000-0000-0000-00000000000a';
 const _bob = 'b6600000-0000-0000-0000-00000000000b';
 
@@ -223,9 +225,7 @@ void main() {
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 12; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 60)),
-      );
+      await tester.runAsync(() => databaseAnswer(60));
       await tester.pump(const Duration(milliseconds: 100));
     }
   }

@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show FlutterAuthClientOptions, Supabase;
+import 'support/database_answer.dart';
 
 void main() {
   test('notification text shows amounts the way the app does', () {
@@ -77,9 +78,7 @@ void main() {
     );
     Future<void> settle() async {
       for (var i = 0; i < 6; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
+        await tester.runAsync(() => databaseAnswer(50));
         await tester.pump(const Duration(milliseconds: 100));
       }
     }
@@ -89,9 +88,7 @@ void main() {
     Future<void> settleUntil(Finder finder, int count) async {
       for (var i = 0; i < 60; i++) {
         if (finder.evaluate().length == count) return;
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
+        await tester.runAsync(() => databaseAnswer(50));
         await tester.pump(const Duration(milliseconds: 100));
       }
     }

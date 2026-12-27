@@ -8,6 +8,8 @@ import 'package:muthbat/features/local_ledger/local_ledger_screen.dart';
 import 'package:muthbat/features/local_ledger/local_ledger_pdf.dart';
 import 'package:muthbat/app/theme/app_theme.dart';
 
+import 'support/database_answer.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
@@ -16,9 +18,7 @@ void main() {
   /// Lets the expenses card on the home tab finish reading its number.
   Future<void> cardRead(WidgetTester tester) async {
     for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
+      await tester.runAsync(() => databaseAnswer(10));
       await tester.pump();
     }
   }

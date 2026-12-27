@@ -23,6 +23,8 @@ import 'package:muthbat/features/store_cash/data/store_cash_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/database_answer.dart';
+
 const _user = 'c6900000-0000-0000-0000-000000000001';
 const _biz = 'c6900000-0000-0000-0000-0000000000b1';
 
@@ -150,9 +152,7 @@ void main() {
       ),
     );
     for (var i = 0; i < 8; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
+      await tester.runAsync(() => databaseAnswer(30));
       await tester.pump(const Duration(milliseconds: 200));
     }
   }

@@ -17,15 +17,15 @@ import 'package:muthbat/features/local_ledger/local_ledger_store.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
 
+import 'support/database_answer.dart';
+
 void main() {
   late Directory folder;
   late LocalLedgerStore ledger;
   late ExpenseStore store;
   var counter = 0;
-  late Database pulse;
   setUpAll(() async {
     sqfliteFfiInit();
-    pulse = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
     await initializeDateFormatting('ar');
   });
   setUp(() async {
@@ -39,22 +39,15 @@ void main() {
     await ledger.database;
     store = ExpenseStore(ledger: ledger, clock: () => DateTime(2026, 12, 12));
   });
-  tearDownAll(() => pulse.close());
   tearDown(() async {
     await ledger.close();
     await folder.delete(recursive: true);
   });
 
-  /// Lets the real database answer, then draws. Every database shares one
-  /// worker, so an answer from [pulse] means it is done with what the screen
-  /// asked before, however slow the machine: a fixed wait left a sheet open
-  /// over the button that was tapped next.
+  /// Lets the real database answer, then draws.
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 20; i++) {
-      await tester.runAsync(() async {
-        await pulse.rawQuery('SELECT 1');
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      });
+      await tester.runAsync(() => databaseAnswer(10));
       await tester.pump(const Duration(milliseconds: 60));
     }
   }
@@ -69,9 +62,7 @@ void main() {
         .then((value) => result = value, onError: (Object e) => failure = e)
         .whenComplete(() => done = true);
     for (var i = 0; !done && i < 200; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
-      );
+      await tester.runAsync(() => databaseAnswer(5));
       await tester.pump();
     }
     if (failure != null) throw failure!;
