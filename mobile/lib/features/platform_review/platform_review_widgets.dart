@@ -19,6 +19,10 @@ const _reasons = <String, (String, IconData)>{
   'other': ('سبب آخر', Icons.more_horiz_rounded),
 };
 
+/// How a report reads in the person's list; also what is not picked by hand.
+String _reasonName(String reason) =>
+    reason == 'rating' ? 'متوسط غير عادل' : _reasons[reason]?.$1 ?? reason;
+
 /// Shown to a store's members while the platform has suspended it.
 class StoreSuspendedBanner extends StatelessWidget {
   const StoreSuspendedBanner({
@@ -399,7 +403,7 @@ class _MyReportsSectionState extends State<MyReportsSection> {
                   style: AppTypography.titleSmall(color: AppColors.textPrimary),
                 ),
                 Text(
-                  '${_reasons[report.reason]?.$1 ?? report.reason}، ${formatDateTime(report.createdAt)}',
+                  '${_reasonName(report.reason)}، ${formatDateTime(report.createdAt)}',
                   style: AppTypography.caption(color: AppColors.textMuted),
                 ),
                 const SizedBox(height: 6),

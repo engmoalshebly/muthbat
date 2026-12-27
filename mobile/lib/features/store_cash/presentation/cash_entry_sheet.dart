@@ -139,6 +139,12 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
             _category = cashCategories[kind]!.first.$1;
           }),
         ),
+        const SizedBox(height: 10),
+        FormNote(
+          text: expense
+              ? 'لا تسجّل هنا ما تأخذه لنفسك أو لبيتك، لأنه ينقص ربح المتجر.'
+              : 'سداد العملاء سجّله من «تسجيل سداد»، حتى لا يُحسب مرتين.',
+        ),
         const SizedBox(height: 14),
         TextField(
           key: const Key('cash-entry-amount'),

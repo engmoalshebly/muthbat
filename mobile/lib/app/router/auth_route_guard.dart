@@ -52,6 +52,7 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
     AppRoutes.splash,
     AppRoutes.welcome,
     AppRoutes.localLedger,
+    AppRoutes.expenses,
     AppRoutes.workspaces,
     AppRoutes.login,
     AppRoutes.register,

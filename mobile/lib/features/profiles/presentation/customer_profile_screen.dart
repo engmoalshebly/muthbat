@@ -14,6 +14,8 @@ import '../../../core/formatting/date_display.dart';
 import '../../../core/services/contact_launcher.dart';
 import '../../../core/sync/sync_engine.dart';
 import '../../merchant/data/customer_profile_facts.dart';
+import '../../ratings/rating_widgets.dart';
+import '../../ratings/ratings_repository.dart';
 import '../../merchant/data/models/business_customer_model.dart';
 import '../../merchant/presentation/controllers/merchant_controller.dart';
 import '../data/profiles_repository.dart';
@@ -44,6 +46,7 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
   SharedCustomerProfile? _shared;
   Uint8List? _photo;
   StreamSubscription<SyncProgress>? _sync;
+  int _refreshes = 0;
 
   /// Only the newest read may change the page.
   int _localRead = 0;
@@ -58,6 +61,7 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
     unawaited(_open());
     _sync = SyncEngine.instance.progressStream.listen((progress) {
       if (progress.state == SyncState.synced) {
+        setState(() => _refreshes++);
         unawaited(_refresh());
       } else if (progress.state == SyncState.error ||
           progress.state == SyncState.idle) {
@@ -232,7 +236,10 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
         title: const Text('بروفايل الزبون'),
       ),
       body: RefreshIndicator(
-        onRefresh: _refresh,
+        onRefresh: () {
+          setState(() => _refreshes++);
+          return _refresh();
+        },
         color: AppColors.primary,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -294,6 +301,13 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                   const SizedBox(height: 8),
                   ProfileFacts(_money),
                   ProfileFacts(_history),
+                  RatingCard(
+                    businessCustomerId: _customer.id,
+                    side: RatingSide.merchant,
+                    name: name,
+                    refreshes: _refreshes,
+                    awaitsLink: !_customer.isArchived,
+                  ),
                   if (note.isNotEmpty)
                     ProfileCard(
                       child: Column(

@@ -11,7 +11,7 @@ const icons: Record<string, IconName> = {
   'wallet.update': 'finance', 'codes.create': 'ticket', 'codes.revoke': 'ticket', 'person.view': 'show',
   'person.sign_out': 'leave', 'subscription.grant': 'owner',
   'store.suspend': 'stop', 'store.resume': 'done', 'person.suspend': 'stop', 'person.resume': 'done', 'notifications.retry': 'bell',
-  'case.close': 'flag', 'access.open': 'book', 'access.read': 'book', 'access.end': 'book', 'broadcast.send': 'send',
+  'case.close': 'flag', 'case.ratings_read': 'show', 'rating.exclude': 'close', 'rating.restore': 'done', 'access.open': 'book', 'access.read': 'book', 'access.end': 'book', 'broadcast.send': 'send',
   'settings.signup': 'settings', 'settings.plan': 'settings', 'settings.founders': 'settings',
 };
 

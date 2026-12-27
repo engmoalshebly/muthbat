@@ -15,6 +15,8 @@ import '../../core/config/env.dart';
 import '../../core/config/supabase_config.dart';
 import '../../core/finance/money.dart';
 import '../../core/security/encrypted_backup.dart';
+import '../expenses/data/expense_book.dart';
+import '../expenses/data/expense_table.dart';
 
 typedef JsonMap = Map<String, dynamic>;
 
@@ -58,6 +60,12 @@ class LocalLedgerStore {
   static bool visibleTo(Map doc, String? viewer) {
     final owner = doc['owner_id'];
     return owner == null || viewer == unknownViewer || owner == viewer;
+  }
+
+  /// The signed-in account, or null for nobody and when it is not known.
+  String? get signedInId {
+    final viewer = _viewer();
+    return viewer == unknownViewer ? null : viewer;
   }
 
   bool _visible(Map doc) => visibleTo(doc, _viewer());
@@ -402,7 +410,11 @@ class LocalLedgerStore {
     });
   }
 
-  Future<T> _edit<T>(T Function(JsonMap) action, {String? notebookId}) async {
+  Future<T> _edit<T>(
+    T Function(JsonMap) action, {
+    String? notebookId,
+    Future<void> Function(Transaction txn, JsonMap doc)? after,
+  }) async {
     final db = await database;
     return db.transaction((txn) async {
       final rows = notebookId == null
@@ -425,8 +437,55 @@ class LocalLedgerStore {
         where: 'id=?',
         whereArgs: [doc['id']],
       );
+      await after?.call(txn, doc);
       return result;
     });
+  }
+
+  /// The open notebook if this person may see it, inside [db].
+  Future<JsonMap?> openNotebook(DatabaseExecutor db) async {
+    final rows = await db.rawQuery(
+      'SELECT n.document FROM notebooks n JOIN settings s ON s.active_id=n.id WHERE s.id=1',
+    );
+    if (rows.isEmpty) return null;
+    final doc = jsonDecode(rows.first['document'] as String) as JsonMap;
+    return _visible(doc) ? doc : null;
+  }
+
+  /// The personal expense books this person may see: their account's own
+  /// first, then the latest changed. The same rule as the notebooks.
+  Future<({List<BookMap> books, bool damaged})> readableExpenseBooks(
+    DatabaseExecutor db,
+  ) async {
+    final all = await readExpenseBooks(db);
+    final books = all.books.where(_visible).toList()
+      ..sort((a, b) {
+        final own =
+            (a['owner_id'] == null ? 1 : 0) - (b['owner_id'] == null ? 1 : 0);
+        return own != 0
+            ? own
+            : (b['updated_at'] as String).compareTo(a['updated_at'] as String);
+      });
+    return (books: books, damaged: all.damaged);
+  }
+
+  /// Moving the open notebook to [userId] makes the device's expense book
+  /// theirs too, so nobody else signing in on this phone sees it. An
+  /// account that already has a book keeps it as it is.
+  Future<void> _giveExpensesTo(
+    Transaction txn,
+    String userId,
+    JsonMap moved,
+  ) async {
+    final settings = await txn.query('settings', limit: 1);
+    if (settings.isEmpty || settings.single['active_id'] != moved['id']) {
+      return;
+    }
+    final books = (await readExpenseBooks(txn)).books;
+    if (books.any((book) => book['owner_id'] == userId)) return;
+    for (final book in books.where((book) => book['owner_id'] == null)) {
+      await writeExpenseBook(txn, book..['owner_id'] = userId);
+    }
   }
 
   /// Renames a notebook this person may see. A notebook being moved to an
@@ -519,7 +578,14 @@ class LocalLedgerStore {
           whereArgs: [doc['id']],
         );
       }
+      // Personal expenses were never on the server, so they stay.
+      for (final book in (await readExpenseBooks(txn)).books) {
+        if (book['owner_id'] == userId) {
+          await writeExpenseBook(txn, book..['owner_id'] = null);
+        }
+      }
     });
+    expenseBooksChanged.value++;
   }
 
   Future<void> _openAnotherIfActive(Transaction txn, String removedId) async {
@@ -826,20 +892,33 @@ class LocalLedgerStore {
     String userId,
     String businessId, {
     String? notebookId,
-  }) => _edit((doc) {
-    if (doc['owner_id'] != userId) throw StateError('تغيّر الحساب أثناء النقل');
-    if (doc['transfer_checkpoint'] != 'verified' &&
-        doc['transfer_checkpoint'] != 'complete') {
-      throw StateError('يجب التحقق من بيانات الخادم قبل إكمال النقل.');
-    }
-    if (doc['server_business_id'] != null &&
-        doc['server_business_id'] != businessId) {
-      throw StateError('هذا الدفتر مرتبط بنشاط آخر.');
-    }
-    doc['transfer_state'] = 'complete';
-    doc['transfer_checkpoint'] = 'complete';
-    doc['server_business_id'] = businessId;
-  }, notebookId: notebookId);
+  }) async {
+    var finishedNow = false;
+    await _edit(
+      (doc) {
+        if (doc['owner_id'] != userId) {
+          throw StateError('تغيّر الحساب أثناء النقل');
+        }
+        if (doc['transfer_checkpoint'] != 'verified' &&
+            doc['transfer_checkpoint'] != 'complete') {
+          throw StateError('يجب التحقق من بيانات الخادم قبل إكمال النقل.');
+        }
+        if (doc['server_business_id'] != null &&
+            doc['server_business_id'] != businessId) {
+          throw StateError('هذا الدفتر مرتبط بنشاط آخر.');
+        }
+        finishedNow = doc['transfer_state'] != 'complete';
+        doc['transfer_state'] = 'complete';
+        doc['transfer_checkpoint'] = 'complete';
+        doc['server_business_id'] = businessId;
+      },
+      notebookId: notebookId,
+      after: (txn, doc) async {
+        if (finishedNow) await _giveExpensesTo(txn, userId, doc);
+      },
+    );
+    expenseBooksChanged.value++;
+  }
 
   /// Returns a reserved notebook to local use, keeping its identity. Only
   /// for an import the server confirmed it never received (the caller checks
@@ -943,24 +1022,31 @@ class LocalLedgerStore {
   /// [markBackedUp] once the file is confirmed saved.
   Future<({String text, String fingerprint})> backupAll({
     String? password,
+    bool includeExpenses = true,
   }) async {
     final db = await database;
     final docs = await _allDocuments(db);
-    if (docs.isEmpty) throw StateError('لا يوجد دفتر');
-    final notebooks = <JsonMap>[];
-    for (final doc in docs) {
-      validate(doc);
-      final payload = jsonEncode(doc);
-      notebooks.add({
+    final books = includeExpenses
+        ? (await readableExpenseBooks(db)).books
+        : <BookMap>[];
+    if (docs.isEmpty && books.isEmpty) throw StateError('لا يوجد دفتر');
+    docs.forEach(validate);
+    JsonMap sealed(JsonMap content) {
+      final payload = jsonEncode(content);
+      return {
         'payload': payload,
         'sha256': sha256.convert(utf8.encode(payload)).toString(),
-      });
+      };
     }
+
     final envelope = jsonEncode({
       'format': bundleFormat,
       'version': 1,
       'created_at': DateTime.now().toUtc().toIso8601String(),
-      'notebooks': notebooks,
+      'notebooks': [for (final doc in docs) sealed(doc)],
+      // Older versions of the app restore the notebooks and pass this by.
+      if (books.isNotEmpty)
+        'expenses': [for (final book in books) sealed(book)],
     });
     final text = password == null || password.isEmpty
         ? envelope
@@ -972,6 +1058,7 @@ class LocalLedgerStore {
     // hand it out, so it is never recorded as protecting the data.
     try {
       decodeBackupBundle(envelope);
+      decodeBackupExpenses(envelope);
       if (utf8.encode(text).length > maxBackupBytes) {
         throw const FormatException('too large');
       }
@@ -980,7 +1067,7 @@ class LocalLedgerStore {
         'حجم الدفاتر أكبر من أن يُحفظ في نسخة واحدة. انسخ كل دفتر على حدة.',
       );
     }
-    return (text: text, fingerprint: _contentFingerprint(docs));
+    return (text: text, fingerprint: _contentFingerprint(docs, books));
   }
 
   static const bundleFormat = 'muthbat-notebooks';
@@ -992,22 +1079,25 @@ class LocalLedgerStore {
     final db = await database;
     await _ensureBackupState(db);
     final docs = await _allDocuments(db);
+    final books = (await readableExpenseBooks(db)).books;
     final rows = await db.query('backup_state', where: 'id = 1');
     final row = rows.isEmpty ? null : rows.single;
     final last = row == null
         ? null
         : DateTime.tryParse(row['last_backup_at'] as String? ?? '');
-    final hasData = docs.any(
-      (doc) =>
-          doc['transfer_state'] != 'complete' &&
-          ((doc['entries'] as List).isNotEmpty ||
-              (doc['customers'] as List).isNotEmpty),
-    );
+    final hasData =
+        books.isNotEmpty ||
+        docs.any(
+          (doc) =>
+              doc['transfer_state'] != 'complete' &&
+              ((doc['entries'] as List).isNotEmpty ||
+                  (doc['customers'] as List).isNotEmpty),
+        );
     return LocalBackupStatus(
       lastBackupAt: last,
       hasData: hasData,
       hasUnbackedChanges:
-          hasData && row?['fingerprint'] != _contentFingerprint(docs),
+          hasData && row?['fingerprint'] != _contentFingerprint(docs, books),
     );
   }
 
@@ -1042,16 +1132,20 @@ class LocalLedgerStore {
 
   /// Financial content of the notebooks still kept only on this device.
   /// Transferred notebooks live on the server and do not need a backup.
-  static String _contentFingerprint(List<JsonMap> docs) => sha256
-      .convert(
-        utf8.encode(
-          docs
-              .where((doc) => doc['transfer_state'] != 'complete')
-              .map(transferFingerprint)
-              .join(','),
-        ),
-      )
-      .toString();
+  /// Expense books are only ever here. Without one the value stays what it
+  /// always was, so an update alone never asks anybody for a new backup.
+  static String _contentFingerprint(List<JsonMap> docs, List<BookMap> books) {
+    String hash(String text) => sha256.convert(utf8.encode(text)).toString();
+    final notebooks = hash(
+      docs
+          .where((doc) => doc['transfer_state'] != 'complete')
+          .map(transferFingerprint)
+          .join(','),
+    );
+    if (books.isEmpty) return notebooks;
+    final expenses = books.map(ExpenseBook.fingerprint).toList()..sort();
+    return hash('$notebooks|${expenses.join(',')}');
+  }
 
   /// Excludes transfer progress so a retry can validate the same financial snapshot.
   static String transferFingerprint(JsonMap doc) => sha256
@@ -1150,8 +1244,17 @@ class LocalLedgerStore {
       }
     }
     final docs = decodeBackupBundle(text);
+    var expenses = <BookMap>[];
+    var expensesDamaged = false;
+    try {
+      expenses = decodeBackupExpenses(text);
+    } on FormatException {
+      // The debts come back even when the expenses beside them cannot.
+      if (docs.isEmpty) rethrow;
+      expensesDamaged = true;
+    }
     final db = await database;
-    return db.transaction((txn) async {
+    final result = await db.transaction((txn) async {
       final kept = <JsonMap>[];
       var added = 0;
       final skipped = <String>[];
@@ -1175,7 +1278,25 @@ class LocalLedgerStore {
           skipped.add(e.message.toString());
         }
       }
-      if (kept.isEmpty) throw StateError(skipped.first);
+      final notebooksLeftOut = skipped.length;
+      final books = await _restoreExpenses(txn, expenses);
+      skipped.addAll(books.skipped);
+      if (expensesDamaged) skipped.add('تعذرت قراءة المصروفات فيها.');
+      LocalRestoreResult outcome() => LocalRestoreResult(
+        restored: kept.length,
+        added: added,
+        skippedReasons: skipped,
+        expensesAdded: books.added,
+        expenseConflicts: books.conflicts,
+      );
+      if (kept.isEmpty) {
+        if (books.added == 0 &&
+            books.conflicts.isEmpty &&
+            notebooksLeftOut > 0) {
+          throw StateError(skipped.first);
+        }
+        return outcome();
+      }
       final settings = await txn.query('settings', limit: 1);
       final current = settings.isEmpty
           ? null
@@ -1208,12 +1329,75 @@ class LocalLedgerStore {
         'id': 1,
         'active_id': active,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      return LocalRestoreResult(
-        restored: kept.length,
-        added: added,
-        skippedReasons: skipped,
-      );
+      return outcome();
     });
+    if (result.expensesAdded > 0) expenseBooksChanged.value++;
+    return result;
+  }
+
+  /// Adds the books this device does not have. A different book of the same
+  /// person is left for them to choose, and one that belongs to another
+  /// account is not touched or shown.
+  Future<({int added, List<ExpenseConflict> conflicts, List<String> skipped})>
+  _restoreExpenses(Transaction txn, List<BookMap> restored) async {
+    var added = 0;
+    final conflicts = <ExpenseConflict>[];
+    final skipped = <String>[];
+    if (restored.isEmpty) {
+      return (added: added, conflicts: conflicts, skipped: skipped);
+    }
+    final here = (await readExpenseBooks(txn)).books;
+    final fileIds = {for (final book in restored) book['id']};
+    for (final book in restored) {
+      final same = here.where((b) => b['id'] == book['id']).firstOrNull;
+      final kept =
+          same ??
+          here
+              .where(
+                (b) =>
+                    b['owner_id'] == book['owner_id'] &&
+                    !fileIds.contains(b['id']),
+              )
+              .firstOrNull;
+      if (kept != null && !(_visible(kept) && _visible(book))) {
+        skipped.add(
+          'في النسخة مصروفات شخصية تخص حسابًا آخر على هذا الهاتف، ولم تتغير.',
+        );
+      } else if (kept == null) {
+        await writeExpenseBook(txn, book);
+        if (_visible(book)) {
+          added++;
+        } else {
+          skipped.add(
+            'في النسخة مصروفات شخصية تخص حسابًا آخر. تظهر عند الدخول به.',
+          );
+        }
+      } else if (ExpenseBook.fingerprint(kept) !=
+          ExpenseBook.fingerprint(book)) {
+        conflicts.add((kept: kept, backup: book));
+      }
+    }
+    return (added: added, conflicts: conflicts, skipped: skipped);
+  }
+
+  /// After the person chose the backup's book over the one on the device.
+  /// It keeps belonging to whoever the replaced one belonged to.
+  Future<void> replaceExpenseBook(ExpenseConflict conflict) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final kept = (await readableExpenseBooks(
+        txn,
+      )).books.where((book) => book['id'] == conflict.kept['id']).firstOrNull;
+      if (kept == null) {
+        throw StateError('تغيرت مصروفاتك على الجهاز. أعد استعادة النسخة.');
+      }
+      await removeExpenseBook(txn, kept['id'] as String);
+      await writeExpenseBook(txn, {
+        ...conflict.backup,
+        'owner_id': kept['owner_id'],
+      });
+    });
+    expenseBooksChanged.value++;
   }
 
   static String _lastActivity(JsonMap doc) {
@@ -1294,7 +1478,10 @@ class LocalLedgerStore {
     final envelope = jsonDecode(text);
     if (envelope is Map && envelope['format'] == bundleFormat) {
       final notebooks = envelope['notebooks'];
-      if (envelope['version'] != 1 || notebooks is! List || notebooks.isEmpty) {
+      if (envelope['version'] != 1 ||
+          notebooks is! List ||
+          // A person may keep expenses without any notebook.
+          (notebooks.isEmpty && envelope['expenses'] == null)) {
         throw const FormatException('صيغة النسخة غير مدعومة');
       }
       final docs = <JsonMap>[];
@@ -1319,6 +1506,39 @@ class LocalLedgerStore {
       return docs;
     }
     return [decodeBackup(text)];
+  }
+
+  /// The personal expense books in a backup file; none in an older one.
+  static List<BookMap> decodeBackupExpenses(String text) {
+    final envelope = jsonDecode(text);
+    if (envelope is! Map ||
+        envelope['format'] != bundleFormat ||
+        envelope['expenses'] == null) {
+      return const [];
+    }
+    final items = envelope['expenses'];
+    if (items is! List || items.isEmpty) {
+      throw const FormatException('النسخة غير صالحة');
+    }
+    final books = <BookMap>[];
+    final ids = <Object?>{};
+    for (final item in items) {
+      if (item is! Map || item['payload'] is! String) {
+        throw const FormatException('النسخة غير صالحة');
+      }
+      final payload = item['payload'] as String;
+      if (sha256.convert(utf8.encode(payload)).toString() != item['sha256']) {
+        throw const FormatException('النسخة تالفة أو تغير محتواها');
+      }
+      final book = jsonDecode(payload);
+      if (book is! BookMap) throw const FormatException('النسخة غير صالحة');
+      ExpenseBook.validate(book);
+      if (!ids.add(book['id'])) {
+        throw const FormatException('النسخة تحتوي سجلًا مكررًا');
+      }
+      books.add(book);
+    }
+    return books;
   }
 
   static JsonMap decodeBackup(String text) {
@@ -1650,11 +1870,22 @@ class LocalRestoreResult {
     required this.restored,
     required this.added,
     this.skippedReasons = const [],
+    this.expensesAdded = 0,
+    this.expenseConflicts = const [],
   });
 
   final int restored;
   final int added;
   final List<String> skippedReasons;
+
+  /// Personal expense books that came back.
+  final int expensesAdded;
+
+  /// Books that differ from the device's; nothing was replaced yet.
+  final List<ExpenseConflict> expenseConflicts;
 }
+
+/// The device's own expense book and the different one in a backup.
+typedef ExpenseConflict = ({BookMap kept, BookMap backup});
 
 typedef LocalNotebookViewer = String? Function();

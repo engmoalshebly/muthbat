@@ -13,6 +13,8 @@ import '../../merchant/presentation/controllers/merchant_controller.dart';
 import '../../merchant/presentation/widgets/business_logo_avatar.dart';
 import '../../platform_review/platform_review_widgets.dart';
 import '../../shop_requests/presentation/shop_requests_screen.dart';
+import '../../ratings/rating_widgets.dart';
+import '../../ratings/ratings_repository.dart';
 import '../data/profiles_repository.dart';
 import 'profile_parts.dart';
 
@@ -41,6 +43,7 @@ class StoreProfileScreen extends ConsumerStatefulWidget {
 
 class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
   StoreProfile? _store;
+  int _refreshes = 0;
 
   String get _relation => widget.summary.businessCustomerId;
 
@@ -105,7 +108,10 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
         title: const Text('بروفايل المتجر'),
       ),
       body: RefreshIndicator(
-        onRefresh: _refresh,
+        onRefresh: () {
+          setState(() => _refreshes++);
+          return _refresh();
+        },
         color: AppColors.primary,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -147,8 +153,16 @@ class _StoreProfileScreenState extends ConsumerState<StoreProfileScreen> {
               ],
             ),
             const SizedBox(height: 8),
+            if (store != null && store.hasRatings)
+              Center(child: StoreAverage(store.rating)),
             ProfileFacts(_money(summaries)),
             ProfileFacts(_history(summaries)),
+            RatingCard(
+              businessCustomerId: _relation,
+              side: RatingSide.customer,
+              name: name,
+              refreshes: _refreshes,
+            ),
             const SizedBox(height: 16),
             TextButton.icon(
               onPressed: () => showAbuseReportSheet(

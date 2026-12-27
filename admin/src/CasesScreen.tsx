@@ -1,9 +1,9 @@
-import { useCallback, useState } from 'react';
-import { api, type Case } from './api';
+import { useCallback, useEffect, useState } from 'react';
+import { api, type Case, type CaseRating, type CaseRatings } from './api';
 import { Icon, IconBox } from './Icon';
 import { caseReasonNames, dateText, disputeStatusNames, minutesLeft, sideNames, waitText } from './logic';
 import { StoreView, type OpenStore } from './StoreView';
-import { Actions, Empty, Pills, Problem, Refresh, Sheet, useLoad, useNotice, type Fail, type ScreenProps } from './ui';
+import { Actions, Empty, needReason, Pills, Problem, ReasonField, Refresh, Sheet, useLoad, useNotice, type Fail, type ScreenProps } from './ui';
 
 export type { OpenStore };
 
@@ -29,6 +29,7 @@ function Cases({ active, fail, openStore, openPerson, changed }: ScreenProps & {
   const { data, setData, error, busy, load } = useLoad(read, active, fail);
   const access = useLoad(api.access, active, fail);
   const [closing, setClosing] = useState<Case | null>(null);
+  const [rated, setRated] = useState<Case | null>(null);
   const [notice, notify] = useNotice();
 
   return (
@@ -70,7 +71,7 @@ function Cases({ active, fail, openStore, openPerson, changed }: ScreenProps & {
             <header>
               <IconBox name={c.kind === 'escalation' ? 'alert' : 'flag'} tone={view === 'open' ? 'warning' : 'muted'} />
               <div>
-                <strong>{c.kind === 'escalation' ? 'تصعيد اعتراض' : `بلاغ: ${caseReasonNames[c.reason ?? ''] ?? c.reason}`}</strong>
+                <strong>{titleOf(c)}</strong>
                 <small>من {sideNames[c.opener_workspace]}</small>
               </div>
               {c.dispute_status && <span className="tag">{disputeStatusNames[c.dispute_status] ?? c.dispute_status}</span>}
@@ -97,13 +98,20 @@ function Cases({ active, fail, openStore, openPerson, changed }: ScreenProps & {
               </time>
               {view === 'open' && (
                 <>
-                  <button onClick={() => openStore({ id: c.store_id, name: c.store_name, caseId: c.id, disputeId: c.dispute_id })}>
-                    <Icon name="book" /> {c.dispute_id ? 'قراءة الاعتراض' : 'قراءة السجل'}
-                  </button>
+                  {c.kind === 'rating' ? (
+                    <button aria-expanded={rated?.id === c.id} onClick={() => setRated(rated?.id === c.id ? null : c)}>
+                      <Icon name="show" /> {rated?.id === c.id ? 'إخفاء التقييمات' : 'عرض التقييمات'}
+                    </button>
+                  ) : (
+                    <button onClick={() => openStore({ id: c.store_id, name: c.store_name, caseId: c.id, disputeId: c.dispute_id })}>
+                      <Icon name="book" /> {c.dispute_id ? 'قراءة الاعتراض' : 'قراءة السجل'}
+                    </button>
+                  )}
                   <button className="soft" onClick={() => setClosing(c)}><Icon name="reply" /> إنهاء المراجعة</button>
                 </>
               )}
             </footer>
+            {view === 'open' && rated?.id === c.id && <Ratings item={c} fail={fail} notify={notify} openPerson={openPerson} />}
           </article>
         ))}
       </div>
@@ -124,12 +132,100 @@ function Cases({ active, fail, openStore, openPerson, changed }: ScreenProps & {
   );
 }
 
+const titleOf = (c: Case) =>
+  c.kind === 'escalation' ? 'تصعيد اعتراض'
+    : c.kind === 'rating' ? 'اعتراض على متوسط التقييم'
+      : `بلاغ: ${caseReasonNames[c.reason ?? ''] ?? c.reason}`;
+
+/** The single ratings behind a store's average. Each opening is recorded. */
+function Ratings({ item, fail, notify, openPerson }: {
+  item: Case; fail: Fail; notify: (text: string) => void; openPerson: (id: string) => void;
+}) {
+  const [data, setData] = useState<CaseRatings | null>(null);
+  const [error, setError] = useState('');
+  const [changing, setChanging] = useState<CaseRating | null>(null);
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      setData(await api.caseRatings(item.id));
+    } catch (e) {
+      setError(fail(e));
+    }
+  }, [item.id, fail]);
+  useEffect(() => void load(), [load]);
+
+  return (
+    <div>
+      <Problem text={error} retry={() => void load()} />
+      {!data && !error && <p role="status">جارٍ التحميل…</p>}
+      {data && (
+        <>
+          <p className="hint plain">
+            {data.current
+              ? `المتوسط الظاهر: ${data.current.average.toFixed(1)} من 5، وعدد المقيّمين ${data.current.count}.`
+              : 'لا يظهر متوسط الآن: أقل من 3 تقييمات محسوبة.'}
+            {' '}سُجّل اطلاعك. لا تذكر للمتجر من قيّمه.
+          </p>
+          <ul className="rows">
+            {data.ratings.map((r) => (
+              <li key={r.id}>
+                <div>
+                  <button className="name" onClick={() => openPerson(r.customer_id)}>{r.customer ?? 'مستخدم بلا اسم'}</button>
+                  <span>
+                    دقة الحساب {r.accuracy}، حسن التعامل {r.conduct}
+                    {r.dispute_response !== null && `، الرد على الاعتراضات ${r.dispute_response}`}
+                  </span>
+                  <br />
+                  <span>{dateText(r.updated_at)}، عدد العمليات {r.entries}</span>
+                </div>
+                {r.excluded_at && <span className="tag">مستبعد</span>}
+                <button className="soft" onClick={() => setChanging(r)}>{r.excluded_at ? 'إعادة' : 'استبعاد'}</button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {changing && (
+        <ExcludeSheet
+          item={item} rating={changing} fail={fail}
+          onClose={(done) => {
+            setChanging(null);
+            if (!done) return;
+            notify(changing.excluded_at ? 'أُعيد التقييم إلى المتوسط' : 'استُبعد التقييم من المتوسط');
+            void load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ExcludeSheet({ item, rating, fail, onClose }: {
+  item: Case; rating: CaseRating; fail: Fail; onClose: (done: boolean) => void;
+}) {
+  const [reason, setReason] = useState('');
+  const back = !!rating.excluded_at;
+  return (
+    <Sheet
+      icon="flag" title={back ? 'إعادة التقييم إلى المتوسط' : 'استبعاد التقييم من المتوسط'} note={item.store_name}
+      submit={back ? 'إعادة' : 'استبعاد'} danger={!back} fail={fail} onClose={onClose}
+      work={async () => {
+        needReason(reason);
+        await api.excludeRating(item.id, rating.id, !back, reason);
+      }}
+    >
+      <ReasonField value={reason} onChange={setReason} />
+      <p className="hint plain">تبقى النجوم كما كتبها صاحبها. لا تكتب اسمه في السبب.</p>
+    </Sheet>
+  );
+}
+
 function CloseSheet({ item, fail, onClose }: { item: Case; fail: Fail; onClose: (done: boolean) => void }) {
   const [text, setText] = useState('');
   const both = item.kind === 'escalation';
   return (
     <Sheet
-      icon="reply" title={both ? 'نتيجة مراجعة الاعتراض' : 'الرد على البلاغ'} note={item.store_name}
+      icon="reply" title={both ? 'نتيجة مراجعة الاعتراض' : item.kind === 'rating' ? 'الرد على الاعتراض' : 'الرد على البلاغ'} note={item.store_name}
       submit={both ? 'إرسال النتيجة' : 'إرسال الرد'} fail={fail} onClose={onClose}
       work={() => {
         if (text.trim().length < 5) throw 'اكتب النتيجة أولًا.';
@@ -142,6 +238,7 @@ function CloseSheet({ item, fail, onClose }: { item: Case; fail: Fail; onClose: 
       <p className="hint plain">
         {both
           ? 'اكتب ما يظهر في السجل فقط: من سجّل القيد، ومتى، وما تبادله الطرفان. لا تحكم بصحة الدين.'
+          : item.kind === 'rating' ? 'اذكر هل تغيّر المتوسط، ولا تذكر من قيّم المتجر أو ما كتبه.'
           : 'لا تذكر ما اتخذته بحق الطرف الآخر. إن لزم إيقاف، فمن صفحة المستخدم.'}
       </p>
     </Sheet>

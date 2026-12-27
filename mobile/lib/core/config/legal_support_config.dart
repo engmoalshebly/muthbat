@@ -22,8 +22,11 @@ class LegalSupportValues {
 class LegalSupportConfig {
   LegalSupportConfig._();
 
-  static const String legalDocumentVersion = '2026-12';
-  static const String defaultBaseUrl = 'https://engmoalshebly.github.io/muthbat';
+  /// Year and month. The server compares it: from 2027-01 on, the documents
+  /// tell people about ratings (`private.ratings_documents_version`).
+  static const String legalDocumentVersion = '2027-01';
+  static const String defaultBaseUrl =
+      'https://engmoalshebly.github.io/muthbat';
   static const String defaultSupportEmail = 'support@muthbat.app';
 
   static const String _envBaseUrl = String.fromEnvironment('LEGAL_BASE_URL');

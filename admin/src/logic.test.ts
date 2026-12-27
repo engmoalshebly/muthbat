@@ -123,6 +123,11 @@ test('settings and readings are explained in the log', () => {
   expect(actionText({ action: 'settings.plan', target_id: 'pro', old_data: null, new_data: null })).toBe('عدّل خطة: محترف');
 });
 
+test('a closed objection to an average is not called an escalation', () => {
+  expect(changesOf({ old_data: null, new_data: { kind: 'rating' } })).toEqual(['النوع: اعتراض على متوسط']);
+  expect(changesOf({ action: 'rating.exclude', old_data: null, new_data: { rating: 'some-id' } })).toEqual([]);
+});
+
 test('sizes and the time left', () => {
   expect(sizeText(81_942_195)).toBe('78 م.ب');
   expect(sizeText(2 * 1024 ** 3)).toBe('2.0 غ.ب');

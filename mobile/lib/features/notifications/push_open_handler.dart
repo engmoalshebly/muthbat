@@ -9,18 +9,34 @@ import 'notification_repository.dart';
 
 class NotificationRouteObserver extends NavigatorObserver {
   String? current;
+  final _open = <Route<dynamic>>[];
+
+  /// Whether any screen was shown yet.
+  bool get started => _open.isNotEmpty;
+
+  /// Whether [name] is open, on top or under another screen.
+  bool isOpen(String name) => _open.any((r) => r.settings.name == name);
+
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _open.add(route);
     current = route.settings.name;
   }
 
   @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _open.remove(route);
+
+  @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _open.remove(route);
     current = previousRoute?.settings.name;
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _open.remove(oldRoute);
+    if (newRoute != null) _open.add(newRoute);
     current = newRoute?.settings.name;
   }
 }
@@ -40,12 +56,39 @@ class PushOpenHandler extends ConsumerStatefulWidget {
 }
 
 class _PushOpenHandlerState extends ConsumerState<PushOpenHandler> {
-  Timer? _timer;
+  Timer? _timer, _expensesTimer;
   @override
   void initState() {
     super.initState();
     PushNotificationService.instance.opened.addListener(_schedule);
+    PushNotificationService.instance.expensesOpened.addListener(
+      _scheduleExpenses,
+    );
     _schedule();
+    _scheduleExpenses();
+  }
+
+  void _scheduleExpenses() {
+    _expensesTimer?.cancel();
+    if (PushNotificationService.instance.expensesOpened.value) {
+      _expensesTimer = Timer(const Duration(milliseconds: 500), _openExpenses);
+    }
+  }
+
+  /// The person's own expenses need no account and no connection, only the
+  /// first screen after the splash. The app lock covers whatever is open.
+  void _openExpenses() {
+    if (!mounted) return;
+    final navigator = widget.navigatorKey.currentState;
+    if (navigator == null ||
+        !widget.observer.started ||
+        widget.observer.isOpen(AppRoutes.splash)) {
+      _scheduleExpenses();
+      return;
+    }
+    PushNotificationService.instance.expensesOpened.value = false;
+    if (widget.observer.isOpen(AppRoutes.expenses)) return;
+    navigator.pushNamed(AppRoutes.expenses);
   }
 
   void _schedule() {
@@ -96,7 +139,11 @@ class _PushOpenHandlerState extends ConsumerState<PushOpenHandler> {
   @override
   void dispose() {
     _timer?.cancel();
+    _expensesTimer?.cancel();
     PushNotificationService.instance.opened.removeListener(_schedule);
+    PushNotificationService.instance.expensesOpened.removeListener(
+      _scheduleExpenses,
+    );
     super.dispose();
   }
 
