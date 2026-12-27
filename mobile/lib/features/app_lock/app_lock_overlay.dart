@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../app/router/back_cover.dart';
 import '../../app/theme/app_colors.dart';
 
 import '../../core/security/app_lock_service.dart';
@@ -88,18 +89,13 @@ class _AppLockOverlayState extends State<AppLockOverlay>
           ),
         if (_locked)
           Positioned.fill(
-            // This sibling of the app Navigator must never inherit its
-            // HeroControllerScope from MaterialApp.
-            child: HeroControllerScope.none(
-              child: Navigator(
-                onGenerateRoute: (_) => MaterialPageRoute<void>(
-                  builder: (_) => AppLockScreen(
-                    onUnlocked: () => setState(() {
-                      _locked = false;
-                      _pausedAt = null;
-                    }),
-                  ),
-                ),
+            child: BackCover(
+              level: BackCover.appLock,
+              builder: (_) => AppLockScreen(
+                onUnlocked: () => setState(() {
+                  _locked = false;
+                  _pausedAt = null;
+                }),
               ),
             ),
           ),

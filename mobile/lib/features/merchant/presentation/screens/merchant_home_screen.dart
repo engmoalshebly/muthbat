@@ -408,34 +408,42 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
-      extendBody: true,
-      bottomNavigationBar: MuthbatBottomNav(
-        currentIndex: _currentTab,
-        onTap: _switchTab,
-        items: _navItems,
-        action: ref.watch(assistantChannelProvider) == null
-            ? null
-            : MuthbatNavAction(
-                label: 'المساعد',
-                emblem: const AssistantMark(),
-                badge: ref.watch(assistantProvider.select((s) => s.unread)),
-                onTap: () => Navigator.pushNamed(
-                  context,
-                  AppRoutes.assistant,
-                  arguments: AssistantAudience.merchant,
+    // The system back button returns to the home tab before it leaves the
+    // app, like the device notebook.
+    return PopScope(
+      canPop: _currentTab == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _switchTab(0);
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.backgroundLight,
+        extendBody: true,
+        bottomNavigationBar: MuthbatBottomNav(
+          currentIndex: _currentTab,
+          onTap: _switchTab,
+          items: _navItems,
+          action: ref.watch(assistantChannelProvider) == null
+              ? null
+              : MuthbatNavAction(
+                  label: 'المساعد',
+                  emblem: const AssistantMark(),
+                  badge: ref.watch(assistantProvider.select((s) => s.unread)),
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    AppRoutes.assistant,
+                    arguments: AssistantAudience.merchant,
+                  ),
                 ),
-              ),
-      ),
-      body: IndexedStack(
-        index: _currentTab,
-        children: [
-          _buildHomeTab(),
-          _buildCustomersTab(),
-          _currentTab == 2 ? _buildReportsTab() : const SizedBox.shrink(),
-          _buildProfileTab(),
-        ],
+        ),
+        body: IndexedStack(
+          index: _currentTab,
+          children: [
+            _buildHomeTab(),
+            _buildCustomersTab(),
+            _currentTab == 2 ? _buildReportsTab() : const SizedBox.shrink(),
+            _buildProfileTab(),
+          ],
+        ),
       ),
     );
   }
