@@ -46,6 +46,10 @@ class CustomerRepository {
   final SupabaseClient? _injectedClient;
   final _outbox = CustomerOutbox();
   bool _flushing = false;
+
+  /// Payment notices on their way, across every instance: several parts of the
+  /// app send the same outbox, and two at once would each store the photo.
+  static final _sendingNotices = <String>{};
   final local = CustomerLocalStore();
 
   /// Sync all relationships sequentially; navigation never waits for this.
@@ -164,7 +168,16 @@ class CustomerRepository {
         if (sent++ >= 50) return;
         if (elapsed.elapsed >= const Duration(seconds: 20)) return;
         if (userId != owner) return;
+        final id = action['id'] as String;
+        if (notice && !_sendingNotices.add(id)) continue;
         try {
+          // Another sender may have finished it since the list was read.
+          if (notice &&
+              !(await _outbox.list(
+                owner,
+              )).any((row) => row['id'] == id && row['status'] == 'pending')) {
+            continue;
+          }
           if (shop) {
             await _sendShopMessage(payload);
           } else if (notice) {
@@ -226,8 +239,10 @@ class CustomerRepository {
           return;
         } catch (_) {
           if (notice && userId == owner) continue;
-          return;
-        } // Keep the same request id after uncertain delivery.
+          return; // Keep the same request id after uncertain delivery.
+        } finally {
+          if (notice) _sendingNotices.remove(id);
+        }
       }
     } finally {
       _flushing = false;
