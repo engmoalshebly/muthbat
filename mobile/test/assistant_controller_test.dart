@@ -421,25 +421,50 @@ void main() {
     expect(await first.session.read(key: 'visitor'), 'key-of-first');
   });
 
-  test('starting over forgets the messages and the visitor', () async {
+  test('deleting empties this phone and the conversation goes on', () async {
     await AppDatabase.instance.bindAccount(_first);
     final store = AssistantStore(_first);
-    await store.session.write(key: 'visitor', value: 'old');
+    await store.session.write(key: 'visitor', value: 'same');
     final assistant = testAssistant(service, store: store);
     addTearDown(assistant.dispose);
     await assistant.open();
+    service.client.ready();
     await assistant.send('سؤال');
+    service.client.accept(service.client.sent.single.$1);
+    service.client.reply('r1', 'الرد');
+    await assistant.deleteFromDevice();
+    expect(assistant.state.messages, isEmpty);
+    expect(await store.load(), isEmpty);
+    // The service still knows the visitor, on the connection already open.
+    expect(await store.session.read(key: 'visitor'), 'same');
+    expect(service.clients, hasLength(1));
+    expect(service.client.closed, isFalse);
+    expect(assistant.state.link, AssistantLink.online);
+    // Delivered once more after a reconnection, it stays deleted.
+    service.client.reply('r1', 'الرد');
+    expect(assistant.state.messages, isEmpty);
+    await assistant.send('سؤال آخر');
+    service.client.reply('r2', 'رد آخر');
+    expect(assistant.state.messages.map((m) => m.text), ['سؤال آخر', 'رد آخر']);
+  });
+
+  test('a question that has not gone out is deleted, not sent later', () async {
+    await AppDatabase.instance.bindAccount(_first);
+    final store = AssistantStore(_first);
+    await store.session.write(key: 'visitor', value: 'same');
+    final assistant = testAssistant(service, store: store);
+    addTearDown(assistant.dispose);
+    await assistant.open();
+    await assistant.send('سؤال لم يخرج');
     final old = service.client;
-    await assistant.startOver();
+    await assistant.deleteFromDevice();
+    // The client keeps what waits, so another takes its place.
     expect(old.closed, isTrue);
     expect(service.client, isNot(same(old)));
     expect(service.client.sent, isEmpty);
     expect(assistant.state.messages, isEmpty);
-    expect(await store.session.read(key: 'visitor'), isNull);
     expect(await store.load(), isEmpty);
-    // A late event of the old connection belongs to nobody.
-    old.reply('late', 'رد قديم');
-    expect(assistant.state.messages, isEmpty);
+    expect(await store.session.read(key: 'visitor'), 'same');
   });
 
   test('a refused question can be sent again as the same message', () async {

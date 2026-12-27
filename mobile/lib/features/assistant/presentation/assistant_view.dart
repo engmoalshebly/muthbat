@@ -70,13 +70,13 @@ class _AssistantViewState extends ConsumerState<AssistantView> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  Future<void> _startOver() async {
+  Future<void> _delete() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('بدء محادثة جديدة؟'),
+        title: const Text('حذف المحادثة من الجوال؟'),
         content: const Text(
-          'تُمسح هذه المحادثة من جهازك ولا يمكن استرجاعها، ويبدأ المساعد معك من جديد.',
+          'تُحذف الرسائل من هذا الجوال فقط ولا يمكن استرجاعها فيه. تبقى نسختها لدى خدمة المساعد، وتُكمل معه المحادثة نفسها.',
         ),
         actions: [
           TextButton(
@@ -84,13 +84,14 @@ class _AssistantViewState extends ConsumerState<AssistantView> {
             child: const Text('إلغاء'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('محادثة جديدة'),
+            child: const Text('حذف من الجوال'),
           ),
         ],
       ),
     );
-    if (confirmed == true && mounted) await _controller.startOver();
+    if (confirmed == true && mounted) await _controller.deleteFromDevice();
   }
 
   @override
@@ -106,7 +107,7 @@ class _AssistantViewState extends ConsumerState<AssistantView> {
       children: [
         _Header(
           link: state.link,
-          onStartOver: state.messages.isEmpty ? null : _startOver,
+          onDelete: state.messages.isEmpty ? null : _delete,
         ),
         _LinkNotice(link: state.link, onRetry: _controller.retryConnection),
         Expanded(
@@ -128,10 +129,12 @@ class _AssistantViewState extends ConsumerState<AssistantView> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.link, required this.onStartOver});
+  const _Header({required this.link, required this.onDelete});
 
   final AssistantLink link;
-  final VoidCallback? onStartOver;
+
+  /// Null while there is nothing to delete.
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -195,12 +198,13 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(
-            tooltip: 'محادثة جديدة',
-            onPressed: onStartOver,
-            color: AppColors.primary,
-            icon: const Icon(Icons.edit_square, size: 21),
-          ),
+          if (onDelete != null)
+            IconButton(
+              tooltip: 'حذف المحادثة من الجوال',
+              onPressed: onDelete,
+              color: AppColors.textMuted,
+              icon: const Icon(Icons.delete_outline_rounded, size: 22),
+            ),
         ],
       ),
     );
