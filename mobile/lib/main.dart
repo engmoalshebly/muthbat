@@ -88,6 +88,15 @@ Future<void> _bootstrap() async {
     );
     SupabaseConfig.cloudReady = true;
 
+    // Another person may be using the phone now: every open page, card and
+    // reminder reads again what they may see.
+    Supabase.instance.client.auth.onAuthStateChange.listen((change) {
+      if (change.event == AuthChangeEvent.signedIn ||
+          change.event == AuthChangeEvent.signedOut) {
+        ExpenseStore.changes.value++;
+      }
+    }, onError: (Object _) {});
+
     // 3. تهيئة خدمة إشعارات الدفع (FCM)
     await PushNotificationService.instance.init();
   } catch (e) {

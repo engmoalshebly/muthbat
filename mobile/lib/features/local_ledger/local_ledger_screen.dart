@@ -32,6 +32,8 @@ import '../../core/database/app_database.dart';
 import '../auth/presentation/controllers/auth_controller.dart';
 import '../auth/presentation/validators/auth_validators.dart';
 import '../expenses/data/expense_book.dart';
+import '../expenses/data/expense_store.dart';
+import '../expenses/presentation/expenses_card.dart';
 import 'local_ledger_store.dart';
 import 'notebook_cloud_backup.dart';
 import 'notebook_cloud_backup_screen.dart';
@@ -112,6 +114,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     await Navigator.pushNamed(context, route);
     await reload();
   }
+
+  late final expenses = ExpenseStore(ledger: store);
 
   /// A notebook, or personal expenses without one.
   bool get canBackUp => doc != null || (backupStatus?.hasData ?? false);
@@ -1382,6 +1386,13 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         'سجّل الدخول بالحساب المرتبط بهذا الدفتر لاستكمال النقل.',
       );
     }
+    String? expensesNote;
+    try {
+      expensesNote = ExpenseStore.transferNote(await expenses.books(), user.id);
+    } catch (_) {
+      // Unreadable expenses do not stop moving the notebook.
+    }
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1416,6 +1427,10 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               const Text(
                 'ستُنشأ نسخة احتياطية مشفرة تلقائيًا قبل الرفع. بعد الحجز لا يمكن نقل الدفتر إلى حساب آخر، وإذا انقطع الاتصال يمكنك الاستئناف بالحساب نفسه.',
               ),
+              if (expensesNote != null) ...[
+                const SizedBox(height: 12),
+                Text(expensesNote),
+              ],
             ],
           ),
         ),
@@ -1791,6 +1806,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                             label: const Text('الإعدادات'),
                           ),
                           const SizedBox(height: 16),
+                          ExpensesCard(store: expenses),
+                          const SizedBox(height: 16),
                           const Text(
                             'عند حذف التطبيق، اختر «الاحتفاظ ببيانات التطبيق» إذا ظهر الخيار. الاحتفاظ يعتمد على نظام الهاتف، وإعادة التثبيت تحتاج نسخة بالتوقيع نفسه. صدّر نسخة احتياطية خارج التطبيق لضمان إمكانية استعادة دفترك إذا حُذفت البيانات أو مفاتيح التشفير.',
                             style: TextStyle(
@@ -1860,6 +1877,11 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                                 onTap: () => setState(() => tab = 2),
                               ),
                             ],
+                          ),
+                          const SizedBox(height: 12),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: ExpensesCard(store: expenses),
                           ),
                           const SizedBox(height: 12),
                           Padding(

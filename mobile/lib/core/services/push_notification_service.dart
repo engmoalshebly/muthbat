@@ -320,10 +320,6 @@ class PushNotificationService with WidgetsBindingObserver {
             event.event == AuthChangeEvent.tokenRefreshed) {
           _signingOut = false;
           unawaited(syncDeviceToken());
-          // The reminders of whoever is using the phone now.
-          if (event.event == AuthChangeEvent.signedIn) {
-            unawaited(syncExpenseReminders());
-          }
         } else if (event.event == AuthChangeEvent.signedOut) {
           opened.value = null;
           unawaited(_local.cancelAll().then((_) => syncExpenseReminders()));

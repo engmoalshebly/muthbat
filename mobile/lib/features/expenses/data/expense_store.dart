@@ -82,6 +82,16 @@ class ExpenseStore {
     changes.value++;
   }
 
+  /// What moving the open notebook to [userId] does to the person's own
+  /// expenses; null when this device has none of its own.
+  static String? transferNote(List<BookMap> books, String userId) {
+    if (!books.any((book) => book['owner_id'] == null)) return null;
+    return books.any((book) => book['owner_id'] == userId)
+        ? 'مصروفاتك الشخصية لا تنتقل إلى المتجر، وتبقى على هذا الهاتف كما هي.'
+        : 'مصروفاتك الشخصية لا تنتقل إلى المتجر. ستبقى على هذا الهاتف وتظهر '
+              'لك وأنت داخل بحسابك فقط.';
+  }
+
   static BookMap _find(List<BookMap> books, String id) => books.firstWhere(
     (book) => book['id'] == id,
     orElse: () => throw StateError('السجل غير موجود. أعد فتح مصروفاتي.'),
