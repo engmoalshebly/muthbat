@@ -1,3 +1,11 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M12,22a2,2 0,0 0,2 -2h-4a2,2 0,0 0,2 2M18,16v-5c0,-3.07 -1.63,-5.64 -4.5,-6.32V4a1.5,1.5 0,0 0,-3 0v0.68C7.64,5.36 6,7.92 6,11v5l-2,2v1h16v-1z" />
+<!-- The app's mark, traced from assets/logos/brand_mark_white.png. Android draws
+     only the shape of a status icon, in one color, so every path is white. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="980" android:viewportHeight="980">
+    <group android:translateX="-136.5" android:translateY="-179.5">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M710,228 H404 C313,228 244,297 244,390 V812 C244,880 270,925 325,972 C400,1035 500,1085 610,1111 V1085 C607,1030 590,990 545,950 C495,905 440,872 385,828 C355,803 341,785 341,755 V392 C341,350 372,321 412,321 H710 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M746,228 C760,228 772,234 784,246 L994,458 C1003,467 1007,478 1007,491 H825 C778,491 746,460 746,410 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M446,496 H745 C783,496 783,553 745,553 H446 C408,553 408,496 446,496 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M446,600 H745 C783,600 783,657 745,657 H446 C408,657 408,600 446,600 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M440,757 H556 C572,757 582,762 594,774 L674,857 L968,582 C982,566 1009,558 1009,580 V682 C1009,712 998,735 976,755 L711,990 C686,1013 652,1013 628,990 L437,799 C420,780 418,757 440,757 Z" />
+    </group>
 </vector>

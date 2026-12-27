@@ -99,6 +99,7 @@ class PushNotificationService with WidgetsBindingObserver {
             importance: Importance.defaultImportance,
             priority: Priority.defaultPriority,
             icon: 'ic_stat_notification',
+            color: _accent,
           ),
         ),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -133,6 +134,9 @@ class PushNotificationService with WidgetsBindingObserver {
 
   /// What to remind about now, for whoever is using the phone.
   Future<List<ExpenseReminder>> Function()? expenseReminderSource;
+
+  /// `notification_accent` in the Android resources.
+  static const _accent = Color(0xFF006F56);
 
   static const _expenseReminderType = 'expense_reminder';
   static const _firstExpenseId = 0x4d500000, _expenseIds = 0x100000;
@@ -206,6 +210,7 @@ class PushNotificationService with WidgetsBindingObserver {
                 importance: Importance.defaultImportance,
                 priority: Priority.defaultPriority,
                 icon: 'ic_stat_notification',
+                color: _accent,
               ),
             ),
             androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -305,6 +310,7 @@ class PushNotificationService with WidgetsBindingObserver {
               importance: Importance.high,
               priority: Priority.high,
               icon: 'ic_stat_notification',
+              color: _accent,
               visibility: NotificationVisibility.private,
             ),
           ),

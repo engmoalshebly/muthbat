@@ -1,4 +1,4 @@
-import { renderTemplate } from "../../_shared/automation-template.ts";
+import { currencySymbol, formatAmount, renderTemplate } from "../../_shared/automation-template.ts";
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { corsHeaders } from "../../_shared/cors.ts";
 import { requestAddress } from "../../_shared/request-address.ts";
@@ -41,6 +41,13 @@ Deno.test("reminder templates drop variables the rule does not fill", () => {
     "مرحبًا أحمد، عليك 500 YER خلال يوم.",
   );
   assertEquals(renderTemplate("{constructor} {toString}", {}), "");
+});
+
+Deno.test("reminder amounts read the way the app shows them", () => {
+  assertEquals(formatAmount(2000), "2,000");
+  assertEquals(formatAmount(1050.5), "1,050.50");
+  assertEquals(currencySymbol("YER"), "ر.ي");
+  assertEquals(currencySymbol("EUR"), "EUR");
 });
 
 Deno.test("a blocked caller waits only until the current window ends", () => {

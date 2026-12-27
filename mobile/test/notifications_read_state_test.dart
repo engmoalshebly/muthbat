@@ -22,6 +22,15 @@ void main() {
       readableNotificationText('تم تسجيل دين بمبلغ 200.0000 SAR. راجع حسابك.'),
       'تم تسجيل دين بمبلغ \u2066200\u2069 ر.س. راجع حسابك.',
     );
+    // The server groups thousands; "2,000 YER" was once shown as "2,0 ر.ي".
+    expect(
+      readableNotificationText('بمبلغ 2,000 YER. راجع حسابك.'),
+      'بمبلغ \u20662,000\u2069 ر.ي. راجع حسابك.',
+    );
+    expect(
+      readableNotificationText('بمبلغ 1,010,050 SAR.'),
+      'بمبلغ \u20661,010,050\u2069 ر.س.',
+    );
     expect(readableNotificationText('لديك تحديث جديد'), 'لديك تحديث جديد');
   });
 

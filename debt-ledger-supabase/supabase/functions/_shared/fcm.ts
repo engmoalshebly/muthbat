@@ -99,6 +99,7 @@ export function fcmPayload(token: string, notice: Notice) {
         notification: {
           channel_id: "muthbat_updates",
           icon: "ic_stat_notification",
+          color: "#006F56",
           sound: "default",
           tag: notice.notification_id,
           visibility: "PRIVATE",

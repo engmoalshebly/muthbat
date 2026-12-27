@@ -2,7 +2,7 @@ import { optionsResponse } from "../_shared/cors.ts";
 import { requireWorkerSecret } from "../_shared/auth.ts";
 import { errorResponse, json, requirePost } from "../_shared/http.ts";
 import { serviceClient } from "../_shared/supabase.ts";
-import { renderTemplate } from "../_shared/automation-template.ts";
+import { currencySymbol, formatAmount, renderTemplate } from "../_shared/automation-template.ts";
 
 type AutomationRule = {
   id: string;
@@ -331,8 +331,8 @@ Deno.serve(async (request) => {
 
             const messageBody = renderTemplate(rule.message_template, {
               customer_name: customerName,
-              amount: outstanding,
-              currency: entry.currency_code,
+              amount: formatAmount(outstanding),
+              currency: currencySymbol(entry.currency_code),
               due_date: entry.due_date ?? todayDate,
               business_name: business.name,
             });
@@ -343,7 +343,7 @@ Deno.serve(async (request) => {
                 p_run_id: runRecord.id,
                 p_user_id: targetUserId ?? null,
                 p_type: "payment_due",
-                p_title: `تذكير استحقاق من ${business.name}`,
+                p_title: `تذكير بموعد سداد لدى ${business.name}`,
                 p_body: messageBody,
                 p_entity_type: "ledger_entry",
                 p_entity_id: entry.id,
@@ -449,7 +449,7 @@ Deno.serve(async (request) => {
                 p_run_id: runRecord.id,
                 p_user_id: businessOwner,
                 p_type: "system",
-                p_title: `تنبيه تأخر الرد على اعتراض - ${business.name}`,
+                p_title: `اعتراض ينتظر ردك في ${business.name}`,
                 p_body: messageBody,
                 p_entity_type: "dispute",
                 p_entity_id: dispute.id,
