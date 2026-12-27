@@ -93,8 +93,6 @@ class MemoryStore extends AssistantStore {
   @override
   Future<void> save(List<AssistantMessage> messages) async =>
       this.messages = messages;
-  @override
-  Future<void> clear() async => messages = const [];
 }
 
 AssistantController testAssistant(
