@@ -36,6 +36,7 @@ Deno.test("the assistant's identity is signed here and the profile goes only whe
   let profile: Record<string, unknown> = {};
   let stores: unknown[] = [];
   let photoBytes = 10;
+  let photoError: { status: number; body: unknown } | null = null;
   let hadPhoto = false;
   let daraiStatus = 200;
   let limited = false;
@@ -70,6 +71,7 @@ Deno.test("the assistant's identity is signed here and the profile goes only whe
       if (url.pathname === "/rest/v1/businesses") return reply(stores);
       if (url.pathname.startsWith("/storage/v1/object/")) {
         check(authorization === "Bearer valid-user-token", "The photo must be read with the person's own access");
+        if (photoError) return reply(photoError.body, photoError.status);
         return new Response(new Uint8Array(photoBytes), { status: 200, headers: { "content-type": "image/jpeg" } });
       }
       throw new Error(`Unexpected request ${method} ${url}`);
@@ -125,8 +127,19 @@ Deno.test("the assistant's identity is signed here and the profile goes only whe
     check(darai.map((c) => c.method).join() === "PUT,PUT,DELETE", `A removed photo must be erased, got ${darai.map((c) => c.method)}`);
     hadPhoto = false;
 
-    // Darai takes photos up to 2 MB; the rest still goes.
+    // A photo that cannot be read for now is not a removed one: Darai keeps it
+    // and the app is told to try again. One that is gone from storage is.
     profile = { ...profile, avatar_path: `${userId}/me.jpg` };
+    hadPhoto = true;
+    photoError = { status: 503, body: { statusCode: "503", error: "unavailable", message: "unavailable" } };
+    check((await send({ share_profile: true })).status === 502 && calls() === 0, "A photo that could not be read must not be erased");
+    photoError = { status: 400, body: { statusCode: "404", error: "not_found", message: "Object not found" } };
+    check((await send({ share_profile: true })).status === 200, "A photo that is gone must not stop the profile");
+    check(darai.map((c) => c.method).join() === "PUT,PUT,DELETE", `A photo that is gone must be erased, got ${darai.map((c) => c.method)}`);
+    photoError = null;
+    hadPhoto = false;
+
+    // Darai takes photos up to 2 MB; the rest still goes.
     photoBytes = 2 * 1024 * 1024 + 1;
     check((await send({ share_profile: true })).status === 200 && calls() === 1, "A photo that is too large must be left out");
     // Someone else's file is never read.

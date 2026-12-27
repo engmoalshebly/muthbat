@@ -6,7 +6,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../core/database/pending_settings.dart';
 import '../../core/services/network_status.dart';
+import '../../core/sync/settings_sync.dart';
 import '../auth/presentation/controllers/auth_controller.dart';
 import 'data/assistant_channel.dart';
 import 'data/assistant_identity.dart';
@@ -551,6 +553,13 @@ final assistantProvider =
                     auth.avatarPath,
                   );
                 },
+                unsent: () async =>
+                    (await const PendingSettings().list(owner)).any(
+                      (change) =>
+                          !change.refused &&
+                          (change.key == SettingsSync.profileKey ||
+                              change.key == SettingsSync.avatarKey),
+                    ),
               ),
         visitorName: () =>
             assistantVisitorName(ref.read(authControllerProvider)),

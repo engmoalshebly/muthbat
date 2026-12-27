@@ -7,13 +7,20 @@ import '../../../core/security/cloud_session.dart';
 /// `assistant-identity` on the server. The server signs, reads the person's
 /// own profile and writes it in the service; the app holds no secret.
 class AssistantIdentity {
-  AssistantIdentity(this.accountId, {this.profile, SupabaseClient? client})
-    : _injected = client;
+  AssistantIdentity(
+    this.accountId, {
+    this.profile,
+    this.unsent,
+    SupabaseClient? client,
+  }) : _injected = client;
 
   final String accountId;
 
   /// What the profile holds now, to tell a changed one from one already sent.
   final Object? Function()? profile;
+
+  /// Whether a change made to it on this phone still waits for the server.
+  final Future<bool> Function()? unsent;
 
   final SupabaseClient? _injected;
   SupabaseClient get _client => _injected ?? Supabase.instance.client;
@@ -44,17 +51,22 @@ class AssistantIdentity {
   }
 
   /// Sends the profile when it has not been sent since the app was opened or
-  /// has changed. A failure never holds a question back; the next question
-  /// tries again.
+  /// has changed. A failure, or a change the server does not have yet, never
+  /// holds a question back; the next question tries again.
   Future<void> shareProfile() async {
     final now = (profile?.call(),);
     if (now == _shared) return;
     _shared = now;
+    var current = false;
     try {
+      // The server shares its own copy, which is the old one until then.
+      final waiting = await unsent?.call() ?? false;
       await _call(const {'share_profile': true});
+      current = !waiting;
     } catch (_) {
-      if (_shared == now) _shared = null;
+      // The next question tries again.
     }
+    if (!current && _shared == now) _shared = null;
   }
 
   Future<Map<dynamic, dynamic>> _call(Map<String, dynamic> body) async {

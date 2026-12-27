@@ -137,4 +137,21 @@ void main() {
     // The server reads the profile itself; the app sends none of it.
     expect(asked.last, {'share_profile': true});
   });
+
+  test('a change the server does not have yet is shared again', () async {
+    await signIn();
+    var waiting = true;
+    final identity = AssistantIdentity(
+      _owner,
+      profile: () => 'سارة أحمد',
+      unsent: () async => waiting,
+      client: client,
+    );
+    await identity.shareProfile();
+    waiting = false;
+    await identity.shareProfile();
+    expect(asked, hasLength(2));
+    await identity.shareProfile();
+    expect(asked, hasLength(2));
+  });
 }

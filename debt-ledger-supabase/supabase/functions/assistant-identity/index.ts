@@ -39,7 +39,10 @@ async function ownProfile(user: User, client: AuthenticatedRequest["client"]): P
     phone: /^\+[1-9][0-9]{6,14}$/.test(phone) ? phone : undefined,
   };
   if (typeof data.avatar_path === "string" && data.avatar_path.startsWith(`${user.id}/`)) {
-    const { data: photo } = await client.storage.from("avatars").download(data.avatar_path);
+    const { data: photo, error: unread } = await client.storage.from("avatars").download(data.avatar_path);
+    // Sending no photo erases the one Darai has, so only a photo that is gone
+    // counts as none. After any other failure the app tries again.
+    if (unread && (unread as { statusCode?: string }).statusCode !== "404") throw unread;
     if (photo && photo.size > 0 && photo.size <= MAX_PHOTO_BYTES) profile.photo = await photo.arrayBuffer();
   }
   return profile;
