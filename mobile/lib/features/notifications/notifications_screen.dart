@@ -36,13 +36,16 @@ import '../support/presentation/support_inbox_screen.dart';
 
 /// Server texts carry raw amounts such as "SAR 200.0000"; show them the way
 /// the rest of the app does: "200 ر.س".
-String readableNotificationText(Object? text) =>
-    '${text ?? ''}'.replaceAllMapped(
-      RegExp(r'\b(?:([A-Z]{3}) (\d+(?:\.\d+)?)|(\d+(?:\.\d+)?) ([A-Z]{3}))\b'),
-      (m) => m[1] != null
-          ? formatMoneyAmount(num.parse(m[2]!), m[1]!)
-          : formatMoneyAmount(num.parse(m[3]!), m[4]!),
-    );
+String readableNotificationText(
+  Object? text,
+) => '${text ?? ''}'.replaceAllMapped(
+  RegExp(
+    r'\b(?:([A-Z]{3}) (\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?) ([A-Z]{3}))\b',
+  ),
+  (m) => m[1] != null
+      ? formatMoneyAmount(num.parse(m[2]!.replaceAll(',', '')), m[1]!)
+      : formatMoneyAmount(num.parse(m[3]!.replaceAll(',', '')), m[4]!),
+);
 
 class NotificationBell extends StatefulWidget {
   const NotificationBell({super.key, required this.workspace});

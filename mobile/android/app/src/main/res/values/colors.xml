@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The green of the app's mark, behind or on the notification icon. -->
+    <color name="notification_accent">#006F56</color>
+</resources>

@@ -17,6 +17,7 @@ import 'package:muthbat/features/support/presentation/account_services_screen.da
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show AuthRetryableFetchException, FunctionsFetchException;
+import 'support/database_answer.dart';
 
 const _user = '11111111-1111-4111-8111-111111111111';
 
@@ -80,9 +81,10 @@ Future<LocalLedgerStore> _store(WidgetTester tester) async {
 }
 
 Future<void> _settle(WidgetTester tester) async {
-  await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 200)),
-  );
+  for (var i = 0; i < 20; i++) {
+    await tester.runAsync(() => databaseAnswer(10));
+    await tester.pump();
+  }
   await tester.pumpAndSettle();
 }
 

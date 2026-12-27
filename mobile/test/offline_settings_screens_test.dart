@@ -49,6 +49,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'support/database_answer.dart';
+
 const _user = 'f3300000-0000-0000-0000-000000000001';
 const _empty = 'f3300000-0000-0000-0000-000000000002';
 const _biz = 'f3300000-0000-0000-0000-0000000000b1';
@@ -306,9 +308,7 @@ void main() {
   );
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 12; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 40)),
-      );
+      await tester.runAsync(() => databaseAnswer(40));
       await tester.pump(const Duration(milliseconds: 100));
     }
   }
@@ -494,9 +494,7 @@ void main() {
           ),
         );
         for (var i = 0; i < 12; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 40)),
-          );
+          await tester.runAsync(() => databaseAnswer(40));
           // Long enough for the client's own repeated tries to end.
           await tester.pump(Duration(milliseconds: online ? 1500 : 100));
         }

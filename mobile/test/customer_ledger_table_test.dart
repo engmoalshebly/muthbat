@@ -14,6 +14,8 @@ import 'package:muthbat/features/merchant/presentation/screens/customer_ledger_s
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/database_answer.dart';
+
 const _customer = BusinessCustomerModel(
   id: 'c1',
   businessId: 'shop',
@@ -107,9 +109,7 @@ void main() {
     );
     // The screen reads the device database, which needs real time to answer.
     for (var i = 0; i < 6; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
+      await tester.runAsync(() => databaseAnswer(20));
       await tester.pump(const Duration(milliseconds: 200));
     }
   }

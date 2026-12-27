@@ -20,6 +20,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show SupabaseClient;
 import 'package:uuid/uuid.dart';
 
+import 'support/database_answer.dart';
+
 const alice = '3f1b1f0e-6a0c-4f52-9a57-8f8f5f3c1a11';
 const bob = '7c2d9b44-1d0b-4b7e-8f0a-2f9d6f3e2b22';
 
@@ -417,10 +419,8 @@ void main() {
       ),
     );
     Future<void> settle() async {
-      for (var i = 0; i < 12; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(() => databaseAnswer(20));
         await tester.pump(const Duration(milliseconds: 60));
       }
     }
@@ -452,10 +452,8 @@ void main() {
       ),
     );
     Future<void> settle() async {
-      for (var i = 0; i < 12; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(() => databaseAnswer(20));
         await tester.pump(const Duration(milliseconds: 60));
       }
     }
@@ -493,10 +491,8 @@ void main() {
       ),
     );
     Future<void> settle() async {
-      for (var i = 0; i < 12; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(() => databaseAnswer(20));
         await tester.pump(const Duration(milliseconds: 60));
       }
     }

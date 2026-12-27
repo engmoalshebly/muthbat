@@ -23,6 +23,10 @@ Deno.test("Android payload preserves identity, string data, privacy and channel"
     "Android channel mismatch",
   );
   assert(
+    payload.android.notification.color === "#006F56",
+    "notices carry the brand color",
+  );
+  assert(
     payload.android.notification.tag === "notice-1",
     "retries replace same tray notice",
   );

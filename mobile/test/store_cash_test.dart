@@ -20,6 +20,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'support/database_answer.dart';
+
 const _user = 'c6700000-0000-0000-0000-000000000001';
 const _biz = 'c6700000-0000-0000-0000-0000000000b1';
 
@@ -363,10 +365,8 @@ void main() {
   });
 
   Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 12; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 40)),
-      );
+    for (var i = 0; i < 30; i++) {
+      await tester.runAsync(() => databaseAnswer(40));
       await tester.pump(const Duration(milliseconds: 100));
     }
   }
@@ -375,9 +375,7 @@ void main() {
   /// together, and how long each takes depends on the machine.
   Future<void> settleUntil(WidgetTester tester, bool Function() done) async {
     for (var i = 0; i < 100 && !done(); i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 40)),
-      );
+      await tester.runAsync(() => databaseAnswer(40));
       await tester.pump(const Duration(milliseconds: 100));
     }
   }

@@ -16,6 +16,8 @@ import 'package:muthbat/features/profiles/presentation/profile_sharing_card.dart
 import 'package:muthbat/shared/widgets/account_components.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'support/database_answer.dart';
+
 class _Auth extends StateNotifier<AuthState> implements AuthController {
   _Auth(super.state);
   @override
@@ -152,9 +154,10 @@ Widget localLedger(LocalLedgerStore store, {double textScale = 1}) =>
     _app(LocalLedgerScreen(store: store), textScale: textScale);
 
 Future<void> settleLocal(WidgetTester tester) async {
-  await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 200)),
-  );
+  for (var i = 0; i < 20; i++) {
+    await tester.runAsync(() => databaseAnswer(10));
+    await tester.pump();
+  }
   await tester.pumpAndSettle();
 }
 
