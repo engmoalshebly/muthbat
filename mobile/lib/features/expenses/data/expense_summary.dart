@@ -13,6 +13,8 @@ class ExpenseSummary {
     required this.perDay,
     required this.daysLeft,
     required this.byCategory,
+    required this.dues,
+    required this.expected,
   });
 
   factory ExpenseSummary.of(
@@ -59,9 +61,33 @@ class ExpenseSummary {
       }
     }
 
-    const reserved = 0;
+    final now = monthOf(today, startDay);
+    final nowEnd = dayText(now.end);
+    final current = range.start == now.start;
+    var reserved = 0;
+    final dues = <BookMap>[], expected = <BookMap>[];
+    for (final due in ExpenseBook.dues(book)) {
+      if (due['currency'] != currency || due['cancelled'] == true) continue;
+      final on = due['due_on'] as String;
+      final left = ExpenseBook.remaining(book, due);
+      final shown =
+          (on.compareTo(from) >= 0 && on.compareTo(to) < 0) ||
+          (current && left > 0 && on.compareTo(from) < 0);
+      if (due['kind'] == 'income') {
+        if (shown && left > 0) expected.add(due);
+      } else {
+        if (on.compareTo(nowEnd) < 0) reserved += left;
+        if (shown) dues.add(due);
+      }
+    }
+    for (final list in [dues, expected]) {
+      list.sort(
+        (a, b) => (a['due_on'] as String).compareTo(b['due_on'] as String),
+      );
+    }
+
     final available = balance == null ? null : balance - reserved;
-    final daysLeft = monthOf(today, startDay).end.difference(today).inDays;
+    final daysLeft = now.end.difference(today).inDays;
     return ExpenseSummary._(
       spent: spent,
       income: income,
@@ -73,6 +99,8 @@ class ExpenseSummary {
           : _roundDown(available ~/ daysLeft, currency),
       daysLeft: daysLeft,
       byCategory: byCategory,
+      dues: dues,
+      expected: expected,
     );
   }
 
@@ -91,6 +119,13 @@ class ExpenseSummary {
   final int daysLeft;
   final Map<String, int> byCategory;
 
+  /// Bills of the shown month, and in the current one the older unpaid
+  /// ones. Earliest first.
+  final List<BookMap> dues;
+
+  /// Regular income that has not been received yet.
+  final List<BookMap> expected;
+
   static int _roundDown(int minor, String currency) {
     var unit = Money.factor;
     for (var i = CurrencyCatalog.forCode(currency).decimalScale; i > 0; i--) {
@@ -107,4 +142,5 @@ Set<String> currenciesUsed(BookMap book) => {
     op['currency'] as String,
     if (op['to_currency'] != null) op['to_currency'] as String,
   ],
+  for (final plan in ExpenseBook.plans(book)) plan['currency'] as String,
 };
