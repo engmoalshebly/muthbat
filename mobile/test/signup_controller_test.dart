@@ -21,6 +21,7 @@ void main() {
   late app.AuthController auth;
   var signInWorks = true;
   var codeAccepted = true;
+  var sessionEnds = false;
 
   String jwt() {
     String enc(Object v) =>
@@ -54,6 +55,10 @@ void main() {
           case 'send-whatsapp-otp':
             return reply({'success': true, 'challengeId': 'challenge'}, 201);
           case 'verify-whatsapp-otp':
+            if (sessionEnds) {
+              await Supabase.instance.client.auth.signOut();
+              await Future<void>.delayed(const Duration(milliseconds: 200));
+            }
             return codeAccepted
                 ? reply({'success': true})
                 : reply({
@@ -89,6 +94,7 @@ void main() {
   setUp(() async {
     signInWorks = true;
     codeAccepted = true;
+    sessionEnds = false;
     auth = app.AuthController();
     await auth.ready;
     expect(
@@ -127,6 +133,12 @@ void main() {
     expect(auth.currentState.errorCode, AuthErrorCode.invalidOtp);
     codeAccepted = true;
     expect(await auth.verifySignupOtp('123456'), isTrue);
+  });
+
+  test('an earlier session ending does not undo a sign-up', () async {
+    sessionEnds = true;
+    expect(await auth.verifySignupOtp('123456'), isTrue);
+    expect(auth.currentState.status, app.AuthStatus.authenticated);
   });
 
   test('a created account that did not open asks to sign in', () async {

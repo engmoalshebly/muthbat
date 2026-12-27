@@ -254,6 +254,10 @@ class AuthController extends StateNotifier<AuthState> {
     _watchSessionExpiry();
   }
 
+  /// A sign-up or recovery is under way. The end of an earlier session must
+  /// not replace it: it holds the password still needed to sign in.
+  bool get _signingUp => !state.hasLocalAccess && state.pendingAction != null;
+
   Future<bool> _restoreLocalOwner() async {
     final revision = _sessionRevision;
     final business = await AppDatabase.instance.restoreRememberedOwner();
@@ -269,6 +273,7 @@ class AuthController extends StateNotifier<AuthState> {
       final cachedAccess = await BusinessAccessRepository().cached(
         AppDatabase.instance.accountId!,
       );
+      if (_signingUp) return false;
       state = AuthState(
         status: AuthStatus.localOnly,
         userId: AppDatabase.instance.accountId,
@@ -293,7 +298,7 @@ class AuthController extends StateNotifier<AuthState> {
     final profile = ownerId == null
         ? null
         : await AppDatabase.instance.getProfile(ownerId);
-    if (!mounted || revision != _sessionRevision) return false;
+    if (!mounted || revision != _sessionRevision || _signingUp) return false;
     state = AuthState(
       status: AuthStatus.localOnly,
       userId: ownerId,
@@ -387,8 +392,8 @@ class AuthController extends StateNotifier<AuthState> {
     if (event == AuthChangeEvent.signedOut) {
       _sessionRevision++;
       _sessionExpiryTimer?.cancel();
-      if (_explicitSignOut) return;
-      if (!await _restoreLocalOwner() && mounted) {
+      if (_explicitSignOut || _signingUp) return;
+      if (!await _restoreLocalOwner() && mounted && !_signingUp) {
         state = const AuthState(status: AuthStatus.unauthenticated);
       }
       return;
