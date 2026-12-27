@@ -19,7 +19,8 @@ class ExpensesCard extends StatefulWidget {
   State<ExpensesCard> createState() => _ExpensesCardState();
 }
 
-class _ExpensesCardState extends State<ExpensesCard> {
+class _ExpensesCardState extends State<ExpensesCard>
+    with WidgetsBindingObserver {
   static const _invite = 'سجّل مصروفاتك والتزاماتك الشهرية';
 
   late final ExpenseStore _store = widget.store ?? ExpenseStore.instance;
@@ -29,14 +30,22 @@ class _ExpensesCardState extends State<ExpensesCard> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     ExpenseStore.changes.addListener(_load);
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     ExpenseStore.changes.removeListener(_load);
     super.dispose();
+  }
+
+  /// A new month may have begun while the app was in the background.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
   }
 
   Future<void> _load() async {

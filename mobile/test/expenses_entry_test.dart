@@ -119,6 +119,34 @@ void main() {
     expect(find.byType(ExpensesScreen), findsOneWidget);
   });
 
+  testWidgets('coming back in a new month shows that month', (tester) async {
+    await tester.runAsync(() => spend(30));
+    var now = DateTime.now();
+    await open(
+      tester,
+      Scaffold(
+        body: ExpensesCard(
+          store: ExpenseStore(ledger: ledger, clock: () => now),
+        ),
+      ),
+    );
+    expect(inCard('30'), findsOneWidget);
+    now = DateTime(now.year, now.month + 1, 3);
+    for (final state in const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await settle(tester);
+    expect(inCard('صرفت هذا الشهر'), findsOneWidget);
+    expect(inCard('30'), findsNothing);
+  });
+
   testWidgets('a notebook shows spent, then what is left', (tester) async {
     await tester.runAsync(() async {
       await ledger.create('دفتري', 'YER');
