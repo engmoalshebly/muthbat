@@ -190,7 +190,7 @@ void main() {
     tester,
   ) async {
     await open(tester, _customer({'YER': 400}), [_debt('a', 1000, 'YER')]);
-    final settleDebt = find.text('سداد هذا الدين');
+    final settleDebt = find.byTooltip('سداد هذا الدين');
     await tester.ensureVisible(settleDebt);
     await tester.tap(settleDebt);
     await settle(tester);
@@ -209,7 +209,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await open(tester, customer, [_debt('a', 1000, 'YER')]);
       expect(find.text('سداد الكل'), findsNothing);
-      expect(find.text('سداد هذا الدين'), findsNothing);
+      expect(find.byTooltip('سداد هذا الدين'), findsNothing);
     }
   });
 

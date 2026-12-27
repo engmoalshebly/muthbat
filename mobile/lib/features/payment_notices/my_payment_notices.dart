@@ -3,38 +3,62 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_decorations.dart';
-import '../../app/theme/app_icons.dart';
 import '../../app/theme/app_typography.dart';
-import '../../core/finance/currency_info.dart';
-import '../../core/formatting/date_display.dart';
+import '../../shared/widgets/home_components.dart';
 import '../../shared/widgets/top_notice.dart';
 import '../customer/data/customer_outbox.dart';
 import '../customer/data/customer_repository.dart';
+import 'payment_notice_components.dart';
 import 'payment_notice_repository.dart';
 import 'payment_notice_sheet.dart';
 
-/// On the customer's statement: the button that reports a payment, and the
-/// notices that are still open or were refused lately.
+/// On the customer's statement: the notices that are still open or were
+/// refused lately. Takes no room when there are none.
 class MyPaymentNotices extends StatefulWidget {
   const MyPaymentNotices({
     super.key,
     required this.businessCustomerId,
-    required this.businessName,
-    required this.currencyCode,
     required this.balance,
     required this.actions,
     this.round = 0,
     this.repository,
   });
 
-  final String businessCustomerId, businessName, currencyCode;
+  final String businessCustomerId;
   final double balance;
   final CustomerRepository actions;
   final PaymentNoticeRepository? repository;
 
   /// Raised by the page each time it is refreshed.
   final int round;
+
+  /// Opens the form and sends what the customer saves.
+  static Future<void> report(
+    BuildContext context, {
+    required String businessCustomerId,
+    required String businessName,
+    required String currencyCode,
+    required double balance,
+    required CustomerRepository actions,
+    PaymentNoticeRepository? repository,
+  }) async {
+    final saved = await PaymentNoticeSheet.open(
+      context,
+      businessCustomerId: businessCustomerId,
+      businessName: businessName,
+      currencyCode: currencyCode,
+      balance: balance,
+      repository: repository ?? PaymentNoticeRepository(),
+    );
+    if (saved != true) return;
+    unawaited(actions.flushOutbox());
+    if (!context.mounted) return;
+    TopNotice.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('حُفظ البلاغ. يصل إلى المتجر عند توفر الإنترنت.'),
+      ),
+    );
+  }
 
   @override
   State<MyPaymentNotices> createState() => _MyPaymentNoticesState();
@@ -93,107 +117,74 @@ class _MyPaymentNoticesState extends State<MyPaymentNotices> {
       )
       .take(5);
 
-  Future<void> _open() async {
-    final saved = await PaymentNoticeSheet.open(
-      context,
-      businessCustomerId: widget.businessCustomerId,
-      businessName: widget.businessName,
-      currencyCode: widget.currencyCode,
-      balance: widget.balance,
-      repository: _repository,
-    );
-    if (saved != true) return;
-    unawaited(widget.actions.flushOutbox());
-    if (!mounted) return;
-    TopNotice.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('حُفظ البلاغ. يصل إلى المتجر عند توفر الإنترنت.'),
-      ),
-    );
-  }
-
   Future<void> _retry(PaymentNotice notice) async {
     await widget.actions.retryAction(notice.outboxId!);
     await widget.actions.flushOutbox();
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      FilledButton.icon(
-        onPressed: _open,
-        style: FilledButton.styleFrom(
-          backgroundColor: AppColors.paymentGreen,
-          minimumSize: const Size.fromHeight(46),
-        ),
-        icon: const Icon(AppIcons.payment, size: 19),
-        label: const Text('أبلغ عن سداد'),
-      ),
-      for (final notice in _shown)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: _NoticeCard(
-            notice: notice,
-            onRetry: notice.sendError == null ? null : () => _retry(notice),
-            onDiscard: notice.sendError == null
-                ? null
-                : () => widget.actions.discardAction(notice.outboxId!),
-          ),
-        ),
-    ],
-  );
-}
-
-class _NoticeCard extends StatelessWidget {
-  const _NoticeCard({required this.notice, this.onRetry, this.onDiscard});
-
-  final PaymentNotice notice;
-  final VoidCallback? onRetry, onDiscard;
-
-  @override
   Widget build(BuildContext context) {
-    final refused =
-        notice.status == 'rejected' || notice.status == PaymentNotice.unsent;
-    final color = refused ? AppColors.error : AppColors.warningStrong;
-    final about =
-        notice.sendError ??
-        (notice.status == 'rejected' ? 'السبب: ${notice.rejectReason}' : null);
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: .06),
-        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        border: Border.all(color: color.withValues(alpha: .2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'بلاغ سداد ${formatMoneyAmount(notice.amount, notice.currencyCode)}',
-            style: AppTypography.titleSmall(color: AppColors.textPrimary),
+    final shown = _shown.toList();
+    if (shown.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        const HomeSectionTitle('بلاغات السداد', inset: false),
+        const SizedBox(height: 8),
+        NoticeCard(
+          child: Column(
+            children: [
+              for (final notice in shown)
+                NoticeRow(
+                  notice: notice,
+                  title: 'سداد إلى المتجر',
+                  last: notice == shown.last,
+                  footer: _footer(notice),
+                ),
+            ],
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget? _footer(PaymentNotice notice) {
+    final failed = notice.sendError != null;
+    final about = failed
+        ? notice.sendError!
+        : notice.status == 'rejected'
+        ? 'السبب: ${notice.rejectReason}'
+        : null;
+    if (about == null) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 6),
+        Text(
+          about,
+          style: AppTypography.caption(color: AppColors.textSecondary),
+        ),
+        if (failed) ...[
           const SizedBox(height: 2),
-          Text(
-            '${notice.statusLabel} • ${formatDayHeading(notice.createdAt)}',
-            style: AppTypography.caption(color: color),
+          Row(
+            children: [
+              CompactAction(
+                label: 'إعادة الإرسال',
+                icon: Icons.refresh_rounded,
+                onTap: () => _retry(notice),
+              ),
+              const SizedBox(width: 8),
+              CompactAction(
+                label: 'إخفاء',
+                foreground: AppColors.textSecondary,
+                background: AppColors.transparent,
+                onTap: () => widget.actions.discardAction(notice.outboxId!),
+              ),
+            ],
           ),
-          if (about != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              about,
-              style: AppTypography.caption(color: AppColors.textSecondary),
-            ),
-          ],
-          if (onRetry != null)
-            Row(
-              children: [
-                TextButton(onPressed: onRetry, child: const Text('إعادة')),
-                TextButton(onPressed: onDiscard, child: const Text('إخفاء')),
-              ],
-            ),
         ],
-      ),
+      ],
     );
   }
 }

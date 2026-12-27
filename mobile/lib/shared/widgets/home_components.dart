@@ -34,6 +34,58 @@ class BalanceHeroPage {
   final (String, IconData, VoidCallback)? action;
 }
 
+/// A small pill for a shortcut inside a card: 32px to look at, 40px to touch.
+class CompactAction extends StatelessWidget {
+  const CompactAction({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.tooltip,
+    this.foreground = AppColors.primary,
+    this.background,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final IconData? icon;
+
+  /// The full wording, when [label] is shortened to fit.
+  final String? tooltip;
+  final Color foreground;
+
+  /// A light tint of [foreground] when not given.
+  final Color? background;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = FilledButton(
+      onPressed: onTap,
+      style: FilledButton.styleFrom(
+        backgroundColor: background ?? foreground.withValues(alpha: .10),
+        foregroundColor: foreground,
+        elevation: 0,
+        // The density takes 8px off both the pill and its touch area.
+        visualDensity: const VisualDensity(vertical: -2),
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        shape: const StadiumBorder(),
+        textStyle: AppTypography.caption().copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[Icon(icon, size: 15), const SizedBox(width: 5)],
+          Text(label, maxLines: 1),
+        ],
+      ),
+    );
+    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+  }
+}
+
 /// The balance card at the top of the merchant and customer homes.
 ///
 /// Each currency is its own card. With more than one, the cards swipe
@@ -224,22 +276,12 @@ class _BalanceHeroCarouselState extends State<BalanceHeroCarousel> {
               ),
               if (page.action case (final label, final icon, final onTap)) ...[
                 const SizedBox(width: 10),
-                FilledButton.icon(
-                  onPressed: onTap,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.white,
-                    foregroundColor: page.surface,
-                    minimumSize: const Size(0, 40),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppDecorations.radiusControl,
-                      ),
-                    ),
-                  ),
-                  icon: Icon(icon, size: 18),
-                  label: Text(label, maxLines: 1),
+                CompactAction(
+                  label: label,
+                  icon: icon,
+                  onTap: onTap,
+                  background: AppColors.white,
+                  foreground: page.surface,
                 ),
               ],
             ],

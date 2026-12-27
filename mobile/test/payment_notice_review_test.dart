@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,6 +17,7 @@ import 'package:muthbat/features/merchant/presentation/widgets/create_ledger_ent
 import 'package:muthbat/features/payment_notices/my_payment_notices.dart';
 import 'package:muthbat/features/payment_notices/payment_notice_repository.dart';
 import 'package:muthbat/features/payment_notices/payment_notice_review_screen.dart';
+import 'package:muthbat/features/payment_notices/waiting_payment_notices.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -42,6 +44,17 @@ PaymentNotice _notice({
   rejectReason: status == 'rejected' ? 'لم يصلني المبلغ' : null,
   createdAt: DateTime.now(),
 );
+
+class _Lists extends PaymentNoticeRepository {
+  @override
+  Future<List<PaymentNotice>> waiting(String businessId) async => const [];
+  @override
+  Future<List<PaymentNotice>> answered(String businessId) async => [
+    _notice(status: 'rejected'),
+  ];
+  @override
+  Future<String?> localCustomerId(String serverId) async => null;
+}
 
 class _Notices extends PaymentNoticeRepository {
   _Notices(this.notice, {this.payment, this.url});
@@ -233,8 +246,6 @@ void main() {
       Scaffold(
         body: MyPaymentNotices(
           businessCustomerId: _customerId,
-          businessName: 'بقالة النور',
-          currencyCode: 'YER',
           balance: 1500,
           actions: CustomerRepository(),
           repository: _Notices(_notice(status: 'rejected')),
@@ -242,7 +253,17 @@ void main() {
       ),
     );
     expect(find.text('السبب: لم يصلني المبلغ'), findsOneWidget);
-    await tester.tap(find.text('أبلغ عن سداد'));
+    unawaited(
+      MyPaymentNotices.report(
+        tester.element(find.byType(MyPaymentNotices)),
+        businessCustomerId: _customerId,
+        businessName: 'بقالة النور',
+        currencyCode: 'YER',
+        balance: 1500,
+        actions: CustomerRepository(),
+        repository: _Notices(_notice()),
+      ),
+    );
     await tester.pumpAndSettle();
     final amount = find.byKey(const Key('notice-amount'));
     expect(tester.widget<TextField>(amount).controller!.text, '1500');
@@ -251,6 +272,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('اكتب مبلغًا أكبر من صفر.'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the store finds answered notices in their own list', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      PaymentNoticesScreen(businessId: 'shop', repository: _Lists()),
+    );
+    expect(find.text('لا بلاغات بانتظار المراجعة'), findsOneWidget);
+    await tester.tap(find.text('السابقة'));
+    for (var i = 0; i < 4; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('لم يقبله المتجر'), findsOneWidget);
+    expect(find.text('لا بلاغات بانتظار المراجعة'), findsNothing);
   });
 
   test('one notice is recorded once on this device', () async {

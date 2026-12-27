@@ -338,6 +338,15 @@ class _CustomerAccountLedgerScreenState
     ),
   );
 
+  Future<void> _reportPayment() => MyPaymentNotices.report(
+    context,
+    businessCustomerId: widget.summary.businessCustomerId,
+    businessName: widget.summary.businessName,
+    currencyCode: widget.summary.currencyCode,
+    balance: _displaySummary.currentBalance,
+    actions: _repository,
+  );
+
   Widget _hero() {
     final balance = _displaySummary.currentBalance;
     final last = DateTime.tryParse(_displaySummary.lastEntryAt ?? '');
@@ -358,6 +367,7 @@ class _CustomerAccountLedgerScreenState
             ('الحركات', '${_displaySummary.entryCount}'),
             ('آخر حركة', last == null ? '—' : formatDayHeading(last)),
           ],
+          action: ('أبلغ عن سداد', AppIcons.payment, _reportPayment),
         ),
       ],
     );
@@ -628,11 +638,8 @@ class _CustomerAccountLedgerScreenState
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
             _hero(),
-            const SizedBox(height: 12),
             MyPaymentNotices(
               businessCustomerId: widget.summary.businessCustomerId,
-              businessName: widget.summary.businessName,
-              currencyCode: widget.summary.currencyCode,
               balance: _displaySummary.currentBalance,
               actions: _repository,
               round: _refreshes,

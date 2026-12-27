@@ -5,18 +5,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/router/app_routes.dart';
 import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_decorations.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/finance/currency_info.dart';
 import '../../core/formatting/date_display.dart';
 import '../../core/services/cloud_error_text.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/form_sheet_components.dart';
+import '../../shared/widgets/home_components.dart';
 import '../../shared/widgets/top_notice.dart';
 import '../merchant/data/models/business_customer_model.dart';
 import '../merchant/data/settlement_prefill.dart';
 import '../merchant/presentation/controllers/merchant_controller.dart';
 import '../merchant/presentation/widgets/create_ledger_entry_sheet.dart';
 import '../merchant/presentation/widgets/entry_attachment_section.dart';
+import 'payment_notice_components.dart';
 import 'payment_notice_repository.dart';
 
 /// The payment page a store member confirms [notice] with.
@@ -180,30 +183,38 @@ class _PaymentNoticeReviewScreenState
       appBar: AppBar(title: const Text('بلاغ سداد')),
       bottomNavigationBar: !open
           ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: sheetPrimaryButton(
-                        label: 'تأكيد وتسجيل',
-                        icon: Icons.check_rounded,
-                        color: AppColors.paymentGreen,
-                        busy: _busy,
-                        onPressed: _loading ? null : _confirm,
+          : DecoratedBox(
+              decoration: const BoxDecoration(
+                color: AppColors.white,
+                border: Border(top: BorderSide(color: AppColors.borderLight)),
+              ),
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: _answer(
+                          label: 'تأكيد وتسجيل',
+                          icon: Icons.check_rounded,
+                          foreground: AppColors.white,
+                          background: AppColors.paymentGreen,
+                          onPressed: _loading ? null : _confirm,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: sheetSecondaryButton(
-                        label: 'لم يصلني',
-                        onPressed: _busy || _loading ? null : _reject,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: _answer(
+                          label: 'لم يصلني',
+                          foreground: AppColors.error,
+                          background: AppColors.error.withValues(alpha: .08),
+                          onPressed: _loading ? null : _reject,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -224,21 +235,77 @@ class _PaymentNoticeReviewScreenState
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                 children: [
-                  SubjectSummaryCard(
-                    label: 'يقول العميل إنه دفع',
-                    title: _customer?.localDisplayName ?? 'عميل',
-                    amount: formatMoneyAmount(
-                      notice.amount,
-                      notice.currencyCode,
+                  NoticeCard(
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                          child: Column(
+                            children: [
+                              NoticeStatusPill(
+                                label: open
+                                    ? 'بانتظار مراجعتك'
+                                    : confirmed
+                                    ? 'سُجل السداد'
+                                    : _payment == LocalPayment.refused
+                                    ? 'تعذر التسجيل'
+                                    : 'لم يُقبل',
+                                look: open
+                                    ? noticeLook(notice)
+                                    : confirmed
+                                    ? (
+                                        AppColors.success,
+                                        Icons.check_circle_rounded,
+                                      )
+                                    : (AppColors.error, Icons.cancel_rounded),
+                              ),
+                              const SizedBox(height: 10),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  formatMoneyAmount(
+                                    notice.amount,
+                                    notice.currencyCode,
+                                  ),
+                                  style: AppTypography.financialAmount(
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Divider(height: 1, color: AppColors.borderLight),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          child: Column(
+                            children: [
+                              _detail(
+                                'العميل',
+                                _customer?.localDisplayName ?? 'عميل',
+                              ),
+                              _detail('طريقة الدفع', notice.methodLabel),
+                              if (notice.referenceNumber != null)
+                                _detail(
+                                  notice.paymentMethod == 'cheque'
+                                      ? 'رقم الشيك'
+                                      : 'رقم الحوالة',
+                                  '\u2066${notice.referenceNumber}\u2069',
+                                ),
+                              _detail(
+                                'وقت البلاغ',
+                                '${formatDayHeading(notice.createdAt)}، ${formatTimeOfDay(notice.createdAt)}',
+                              ),
+                              if (notice.note != null)
+                                _detail('ملاحظة', notice.note!),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    amountColor: AppColors.paymentGreen,
-                    lines: [
-                      'طريقة الدفع: ${notice.methodLabel}',
-                      if (notice.referenceNumber != null)
-                        'الرقم المرجعي: ${notice.referenceNumber}',
-                      'أُرسل ${formatDayHeading(notice.createdAt)}، ${formatTimeOfDay(notice.createdAt)}',
-                      if (notice.note != null) 'ملاحظة: ${notice.note}',
-                    ],
                   ),
                   const SizedBox(height: 12),
                   if (open)
@@ -263,13 +330,8 @@ class _PaymentNoticeReviewScreenState
                           : Icons.block_rounded,
                       color: confirmed ? AppColors.success : AppColors.error,
                     ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'صورة الإيصال',
-                    style: AppTypography.titleSmall(
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
+                  const SizedBox(height: 18),
+                  const HomeSectionTitle('صورة الإيصال', inset: false),
                   const SizedBox(height: 8),
                   _receiptView(notice),
                 ],
@@ -278,13 +340,78 @@ class _PaymentNoticeReviewScreenState
     );
   }
 
+  Widget _answer({
+    required String label,
+    required Color foreground,
+    required Color background,
+    required VoidCallback? onPressed,
+    IconData? icon,
+  }) => FilledButton(
+    onPressed: _busy ? null : onPressed,
+    style: FilledButton.styleFrom(
+      foregroundColor: foreground,
+      backgroundColor: background,
+      minimumSize: const Size.fromHeight(44),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      textStyle: AppTypography.bodyMedium().copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+      ),
+    ),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 6)],
+        Flexible(child: Text(label, maxLines: 1)),
+      ],
+    ),
+  );
+
+  Widget _detail(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: AppTypography.bodySmall(color: AppColors.textMuted)),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: AppTypography.bodySmall(
+              color: AppColors.textPrimary,
+            ).copyWith(fontWeight: FontWeight.w500),
+          ),
+        ),
+      ],
+    ),
+  );
+
   Widget _receiptView(PaymentNotice notice) {
     if (_receipt == null) {
-      return FormNote(
-        text: notice.hasReceipt
-            ? 'أرفق العميل صورة لم تصل بعد. اسحب للأسفل للتحديث.'
-            : 'لم يرفق العميل صورة.',
-        icon: Icons.image_outlined,
+      return NoticeCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        child: Column(
+          children: [
+            Icon(
+              notice.hasReceipt
+                  ? Icons.hourglass_top_rounded
+                  : Icons.image_not_supported_outlined,
+              size: 24,
+              color: AppColors.textMuted,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              notice.hasReceipt
+                  ? 'أرفق العميل صورة لم تصل بعد. اسحب للأسفل للتحديث.'
+                  : 'لم يرفق العميل صورة',
+              textAlign: TextAlign.center,
+              style: AppTypography.caption(color: AppColors.textMuted),
+            ),
+          ],
+        ),
       );
     }
     return FutureBuilder<String?>(

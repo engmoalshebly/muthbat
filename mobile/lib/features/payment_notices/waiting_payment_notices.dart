@@ -10,13 +10,14 @@ import '../../app/theme/app_icons.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/database/app_database.dart';
 import '../../core/finance/currency_info.dart';
-import '../../core/formatting/date_display.dart';
 import '../../core/sync/sync_engine.dart';
 import '../../shared/widgets/empty_state.dart';
+import '../../shared/widgets/home_components.dart';
+import 'payment_notice_components.dart';
 import 'payment_notice_repository.dart';
 import 'payment_notice_review_screen.dart';
 
-/// «n بلاغات سداد بانتظار المراجعة». Takes no room when none waits.
+/// A customer's new notices, on their page. Takes no room when none waits.
 class WaitingPaymentNotices extends ConsumerStatefulWidget {
   const WaitingPaymentNotices({
     super.key,
@@ -89,14 +90,11 @@ class _WaitingPaymentNoticesState extends ConsumerState<WaitingPaymentNotices> {
         repository: widget.repository,
       );
     } else {
-      await Navigator.of(context).push(
-        AppRoutes.accountPage(
-          builder: (_) => PaymentNoticesScreen(
-            businessId: widget.businessId,
-            customerId: widget.customerId,
-            repository: widget.repository,
-          ),
-        ),
+      await PaymentNoticesScreen.open(
+        context,
+        businessId: widget.businessId,
+        customerId: widget.customerId,
+        repository: widget.repository,
       );
     }
     if (!mounted) return;
@@ -109,41 +107,85 @@ class _WaitingPaymentNoticesState extends ConsumerState<WaitingPaymentNotices> {
     if (_notices.isEmpty) return const SizedBox.shrink();
     final count = _notices.length;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-      child: Material(
-        color: AppColors.paymentGreen.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-        child: ListTile(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: NoticeCard(
+        child: InkWell(
           onTap: _open,
-          leading: const Icon(AppIcons.payment, color: AppColors.paymentGreen),
-          title: Text(switch (count) {
-            1 => 'بلاغ سداد بانتظار مراجعتك',
-            2 => 'بلاغا سداد بانتظار مراجعتك',
-            <= 10 => '$count بلاغات سداد بانتظار مراجعتك',
-            _ => '$count بلاغ سداد بانتظار مراجعتك',
-          }, style: AppTypography.titleSmall(color: AppColors.textPrimary)),
-          subtitle: count == 1
-              ? Text(
-                  formatMoneyAmount(
-                    _notices.single.amount,
-                    _notices.single.currencyCode,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: AppColors.paymentGreen.withValues(alpha: .10),
+                    borderRadius: BorderRadius.circular(
+                      AppDecorations.radiusControl,
+                    ),
                   ),
-                )
-              : null,
-          trailing: const Icon(Icons.chevron_right_rounded),
+                  child: const Icon(
+                    AppIcons.receipt,
+                    size: 17,
+                    color: AppColors.paymentGreen,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        switch (count) {
+                          1 => 'بلاغ سداد جديد',
+                          2 => 'بلاغا سداد جديدان',
+                          <= 10 => '$count بلاغات سداد جديدة',
+                          _ => '$count بلاغ سداد جديد',
+                        },
+                        style: AppTypography.bodyMedium(
+                          color: AppColors.textPrimary,
+                        ).copyWith(fontWeight: FontWeight.w500),
+                      ),
+                      Text(
+                        count == 1
+                            ? formatMoneyAmount(
+                                _notices.single.amount,
+                                _notices.single.currencyCode,
+                              )
+                            : 'بانتظار مراجعتك',
+                        style: AppTypography.caption(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                CompactAction(
+                  label: 'مراجعة',
+                  foreground: AppColors.paymentGreen,
+                  onTap: _open,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-/// The store's waiting notices, or one customer's by their id on this device.
+/// The store's waiting or answered notices, or one customer's by their id on this device.
 Future<List<PaymentNotice>> noticesFor(
   PaymentNoticeRepository repository,
   String businessId,
-  String? customerId,
-) async {
-  final all = await repository.waiting(businessId);
+  String? customerId, {
+  bool answered = false,
+}) async {
+  final all = answered
+      ? await repository.answered(businessId)
+      : await repository.waiting(businessId);
   if (customerId == null) return all;
   final serverId =
       await AppDatabase.instance.getServerId(customerId) ?? customerId;
@@ -162,8 +204,25 @@ class PaymentNoticesScreen extends StatefulWidget {
   });
 
   final String businessId;
+
+  /// Only this customer's notices.
   final String? customerId;
   final PaymentNoticeRepository? repository;
+
+  static Future<void> open(
+    BuildContext context, {
+    required String businessId,
+    String? customerId,
+    PaymentNoticeRepository? repository,
+  }) => Navigator.of(context).push(
+    AppRoutes.accountPage(
+      builder: (_) => PaymentNoticesScreen(
+        businessId: businessId,
+        customerId: customerId,
+        repository: repository,
+      ),
+    ),
+  );
 
   @override
   State<PaymentNoticesScreen> createState() => _PaymentNoticesScreenState();
@@ -171,7 +230,11 @@ class PaymentNoticesScreen extends StatefulWidget {
 
 class _PaymentNoticesScreenState extends State<PaymentNoticesScreen> {
   late final _repository = widget.repository ?? PaymentNoticeRepository();
+
+  /// Waiting for the store, or already answered.
+  bool _answered = false;
   List<(PaymentNotice, String?)>? _notices;
+  int _loads = 0;
 
   @override
   void initState() {
@@ -180,11 +243,13 @@ class _PaymentNoticesScreenState extends State<PaymentNoticesScreen> {
   }
 
   Future<void> _load() async {
+    final load = ++_loads;
     final rows = <(PaymentNotice, String?)>[];
     for (final notice in await noticesFor(
       _repository,
       widget.businessId,
       widget.customerId,
+      answered: _answered,
     )) {
       final id = await _repository.localCustomerId(notice.businessCustomerId);
       final customer = id == null
@@ -192,52 +257,85 @@ class _PaymentNoticesScreenState extends State<PaymentNoticesScreen> {
           : await AppDatabase.instance.getCustomerById(id);
       rows.add((notice, customer?['local_display_name'] as String?));
     }
-    if (mounted) setState(() => _notices = rows);
+    // The other tab may have been opened meanwhile.
+    if (mounted && load == _loads) setState(() => _notices = rows);
+  }
+
+  void _show(bool answered) {
+    if (answered == _answered) return;
+    setState(() {
+      _answered = answered;
+      _notices = null;
+    });
+    unawaited(_load());
+  }
+
+  Future<void> _review(PaymentNotice notice) async {
+    await PaymentNoticeReviewScreen.open(
+      context,
+      noticeId: notice.id,
+      initial: notice,
+      repository: widget.repository,
+    );
+    if (mounted) await _load();
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.backgroundLight,
     appBar: AppBar(title: const Text('بلاغات السداد')),
-    body: switch (_notices) {
-      null => const Center(child: CircularProgressIndicator()),
-      [] => const EmptyState(
-        icon: AppIcons.payment,
-        title: 'لا بلاغات سداد بانتظار المراجعة',
-      ),
-      final notices => RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
-            for (final (notice, name) in notices)
-              Card(
-                color: AppColors.white,
-                child: ListTile(
-                  title: Text(name ?? 'عميل'),
-                  subtitle: Text(
-                    '${notice.methodLabel} • ${formatDayHeading(notice.createdAt)}',
-                  ),
-                  trailing: Text(
-                    formatMoneyAmount(notice.amount, notice.currencyCode),
-                    style: AppTypography.titleSmall(
-                      color: AppColors.paymentGreen,
-                    ),
-                  ),
-                  onTap: () async {
-                    await PaymentNoticeReviewScreen.open(
-                      context,
-                      noticeId: notice.id,
-                      initial: notice,
-                      repository: widget.repository,
-                    );
-                    await _load();
-                  },
+    body: RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SegmentedPills<bool>(
+              options: const [(false, 'بانتظار المراجعة'), (true, 'السابقة')],
+              selected: _answered,
+              onSelected: _show,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ...switch (_notices) {
+            null => const [
+              Padding(
+                padding: EdgeInsets.only(top: 60),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            ],
+            [] => [
+              EmptyState(
+                icon: AppIcons.receipt,
+                title: _answered
+                    ? 'لا بلاغات سابقة'
+                    : 'لا بلاغات بانتظار المراجعة',
+                subtitle: _answered
+                    ? null
+                    : 'يظهر هنا ما يبلغك به عملاؤك المرتبطون عند السداد.',
+              ),
+            ],
+            final notices => [
+              NoticeCard(
+                child: Column(
+                  children: [
+                    for (final row in notices)
+                      NoticeRow(
+                        notice: row.$1,
+                        title: row.$2 ?? 'عميل',
+                        showStatus: _answered,
+                        last: row == notices.last,
+                        onTap: () => _review(row.$1),
+                      ),
+                  ],
                 ),
               ),
-          ],
-        ),
+            ],
+          },
+        ],
       ),
-    },
+    ),
   );
 }

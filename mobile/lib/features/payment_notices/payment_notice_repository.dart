@@ -360,6 +360,30 @@ class PaymentNoticeRepository {
     ];
   }
 
+  /// Notices the store has answered, latest first.
+  Future<List<PaymentNotice>> answered(String businessId) async {
+    final store = AppDatabase.instance;
+    final owner = store.accountId;
+    if (owner == null || businessId.isEmpty) return const [];
+    final serverId = await store.getServerId(businessId) ?? businessId;
+    final key = 'payment_notices:answered:$serverId';
+    List<Map<String, dynamic>> rows;
+    try {
+      rows = await (await _open())
+          .from('payment_notices')
+          .select()
+          .eq('business_id', serverId)
+          .neq('status', 'pending')
+          .order('decided_at', ascending: false)
+          .limit(100)
+          .timeout(_timeout);
+      await SavedPages.write(owner, key, {'rows': rows});
+    } catch (_) {
+      rows = SavedPages.rows((await SavedPages.read(key))?['rows']);
+    }
+    return rows.map(PaymentNotice.fromMap).toList();
+  }
+
   /// One notice as the server has it now; null when it is not visible.
   Future<PaymentNotice?> byId(String id) async {
     final row = await (await _open())

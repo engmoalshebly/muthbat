@@ -1481,20 +1481,6 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                       ),
                       const SizedBox(height: 8),
                       Wrap(spacing: 4, runSpacing: 4, children: tags),
-                      if (settlement != null) ...[
-                        const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          onPressed: () =>
-                              _openCreateEntry('payment', prefill: settlement),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.paymentGreen,
-                            minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                          ),
-                          icon: const Icon(AppIcons.payment, size: 16),
-                          label: const Text('سداد هذا الدين'),
-                        ),
-                      ],
                     ],
                   ),
                 ),
@@ -1514,6 +1500,15 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                     ),
                     const SizedBox(height: 6),
                     _syncBadge(entry),
+                    if (settlement != null)
+                      CompactAction(
+                        label: 'سداد',
+                        tooltip: 'سداد هذا الدين',
+                        icon: AppIcons.payment,
+                        foreground: AppColors.paymentGreen,
+                        onTap: () =>
+                            _openCreateEntry('payment', prefill: settlement),
+                      ),
                   ],
                 ),
               ],

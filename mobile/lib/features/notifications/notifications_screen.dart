@@ -773,6 +773,26 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                           color: AppColors.textSecondary,
                         ),
                       ),
+                      if (notificationPaymentNoticeId(row) != null) ...[
+                        const SizedBox(height: 6),
+                        const Row(
+                          children: [
+                            Text(
+                              'مراجعة البلاغ',
+                              style: TextStyle(
+                                fontSize: AppTypeSize.caption,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.paymentGreen,
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: AppColors.paymentGreen,
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
