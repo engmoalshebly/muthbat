@@ -4,6 +4,7 @@ import '../../features/splash/presentation/screens/welcome_screen.dart';
 import 'package:flutter/material.dart';
 import '../../features/auth/presentation/screens/workspaces_screen.dart';
 import '../../features/app_lock/app_lock_settings_screen.dart';
+import '../../features/expenses/presentation/expenses_screen.dart';
 import '../../features/local_ledger/local_ledger_screen.dart';
 import '../../features/auth/presentation/screens/account_recovery_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
@@ -40,6 +41,7 @@ class AppRoutes {
   static const String welcome = '/welcome';
   static const String login = '/login';
   static const String localLedger = '/local-ledger';
+  static const String expenses = '/expenses';
   static const String workspaces = '/workspaces';
   static const String register = '/register';
   static const String otp = '/otp';
@@ -128,6 +130,11 @@ class AppRoutes {
       case appLockSettings:
         return _guardedRoute(
           builder: (_) => const AppLockSettingsScreen(),
+          settings: settings,
+        );
+      case expenses:
+        return _guardedRoute(
+          builder: (_) => const ExpensesScreen(),
           settings: settings,
         );
       case localLedger:

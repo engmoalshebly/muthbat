@@ -192,6 +192,14 @@ class NotebookCloudBackup {
     }
     try {
       final packed = await compute(_pack, copy.text);
+      if (packed.notebooks == 0) {
+        // The server keeps copies of notebooks; it has no use for a file
+        // with personal expenses alone.
+        throw StateError(
+          'النسخ السحابي يحتاج دفترًا على الجهاز. '
+          'احفظ مصروفاتك بخيار «حفظ نسخة على الجهاز».',
+        );
+      }
       if (packed.bytes > maxCompressedBytes) {
         throw StateError(
           'حجم الدفاتر أكبر من أن يُحفظ في السحابة. استخدم «حفظ نسخة على الجهاز».',

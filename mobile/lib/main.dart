@@ -17,6 +17,8 @@ import 'core/sync/sync_engine.dart';
 import 'core/sync/background_sync.dart';
 import 'core/security/app_lock_service.dart';
 import 'core/security/secure_auth_storage.dart';
+import 'features/expenses/data/expense_reminders.dart';
+import 'features/expenses/data/expense_store.dart';
 import 'features/local_ledger/local_ledger_store.dart';
 import 'firebase_options.dart';
 
@@ -66,6 +68,12 @@ Future<void> _bootstrap() async {
   final build = await AppBuildInfo.load();
   await AppVersionGate.instance.load();
 
+  // Reminders of the person's own bills, scheduled by the phone itself.
+  final push = PushNotificationService.instance;
+  push.expenseReminderSource = () async =>
+      expenseReminders(await ExpenseStore.instance.books(), DateTime.now());
+  ExpenseStore.changes.addListener(push.syncExpenseReminders);
+
   try {
     // Cloud failure must not prevent opening the independent local notebook.
     await SupabaseConfig.init();
@@ -79,6 +87,15 @@ Future<void> _bootstrap() async {
       authOptions: secureAuthOptions(SupabaseConfig.effectiveUrl),
     );
     SupabaseConfig.cloudReady = true;
+
+    // Another person may be using the phone now: every open page, card and
+    // reminder reads again what they may see.
+    Supabase.instance.client.auth.onAuthStateChange.listen((change) {
+      if (change.event == AuthChangeEvent.signedIn ||
+          change.event == AuthChangeEvent.signedOut) {
+        ExpenseStore.changes.value++;
+      }
+    }, onError: (Object _) {});
 
     // 3. تهيئة خدمة إشعارات الدفع (FCM)
     await PushNotificationService.instance.init();

@@ -13,6 +13,16 @@ void main() {
   sqfliteFfiInit();
   setUpAll(() => initializeDateFormatting('ar'));
 
+  /// Lets the expenses card on the home tab finish reading its number.
+  Future<void> cardRead(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+  }
+
   testWidgets('local notebook renders without Supabase and opens entry form', (
     tester,
   ) async {
@@ -81,6 +91,7 @@ void main() {
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    await cardRead(tester);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async => (await store.database).close());
   });
@@ -167,6 +178,7 @@ void main() {
       () => localLedgerPdf(doc, JsonMap.from(doc['customers'][0])),
     );
     expect(String.fromCharCodes(bytes!.take(4)), '%PDF');
+    await cardRead(tester);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async => (await store.database).close());
   });

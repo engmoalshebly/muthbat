@@ -6,6 +6,7 @@ import 'package:muthbat/shared/widgets/offline_note.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
 import '../../../../app/theme/app_colors.dart';
+import '../../../expenses/presentation/expenses_card.dart';
 import '../../../local_ledger/local_ledger_store.dart';
 import '../../../store_team/presentation/store_invites_screen.dart';
 import '../controllers/auth_controller.dart';
@@ -169,6 +170,7 @@ class _WorkspacesScreenState extends ConsumerState<WorkspacesScreen> {
               Icons.add_rounded,
               () => _open('local'),
             ),
+          const ExpensesCard(),
           const SizedBox(height: 20),
           const Text(
             'حسابي',

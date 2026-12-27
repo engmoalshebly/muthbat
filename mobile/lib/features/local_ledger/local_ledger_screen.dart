@@ -31,6 +31,9 @@ import '../../core/database/db_encryption.dart';
 import '../../core/database/app_database.dart';
 import '../auth/presentation/controllers/auth_controller.dart';
 import '../auth/presentation/validators/auth_validators.dart';
+import '../expenses/data/expense_book.dart';
+import '../expenses/data/expense_store.dart';
+import '../expenses/presentation/expenses_card.dart';
 import 'local_ledger_store.dart';
 import 'notebook_cloud_backup.dart';
 import 'notebook_cloud_backup_screen.dart';
@@ -112,11 +115,17 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     await reload();
   }
 
+  late final expenses = ExpenseStore(ledger: store);
+
+  /// A notebook, or personal expenses without one.
+  bool get canBackUp => doc != null || (backupStatus?.hasData ?? false);
+
   Future<void> backup() async {
-    final password = await _promptBackupPassword();
-    if (password == null) return; // dialog dismissed/cancelled
+    final choice = await _promptBackupPassword();
+    if (choice == null) return; // dialog dismissed/cancelled
     final copy = await store.backupAll(
-      password: password.isEmpty ? null : password,
+      password: choice.password.isEmpty ? null : choice.password,
+      includeExpenses: choice.expenses,
     );
     final status = await shareBytes(
       utf8.encode(copy.text),
@@ -166,10 +175,11 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   }
 
   Future<void> saveLocalBackup() async {
-    final password = await _promptBackupPassword();
-    if (password == null || !mounted) return;
+    final choice = await _promptBackupPassword();
+    if (choice == null || !mounted) return;
     final copy = await store.backupAll(
-      password: password.isEmpty ? null : password,
+      password: choice.password.isEmpty ? null : choice.password,
+      includeExpenses: choice.expenses,
     );
     final path = await FileSaver.instance.saveAs(
       name: 'muthbat-backup-${DateTime.now().millisecondsSinceEpoch}',
@@ -334,19 +344,21 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     title: 'النسخ الاحتياطي والاستعادة',
                     note: doc != null
                         ? 'تُفتح النسخة المستعادة كدفتر منفصل، مع الاحتفاظ بدفترك الحالي.'
+                        : canBackUp
+                        ? 'تشمل النسخة مصروفاتك الشخصية المحفوظة على الجهاز.'
                         : 'أنشئ دفترًا أو استعد نسخة لتفعيل خيارات الحفظ.',
                     children: [
                       option(
                         Icons.save_alt_rounded,
                         'حفظ نسخة على الجهاز',
                         'اختر مجلدًا على الجهاز لحفظ ملف النسخة',
-                        doc == null ? null : saveLocalBackup,
+                        canBackUp ? saveLocalBackup : null,
                       ),
                       option(
                         AppIcons.share,
                         'مشاركة نسخة احتياطية',
                         'إرسال ملف يمكن حمايته بكلمة مرور',
-                        doc == null ? null : backup,
+                        canBackUp ? backup : null,
                       ),
                       option(
                         Icons.restore_rounded,
@@ -411,12 +423,22 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
 
   /// Returns the chosen password, `''` when the user opted out of
   /// protection, or `null` when the dialog was cancelled/dismissed.
-  Future<String?> _promptBackupPassword() async {
+  /// Also whether personal expenses go into the copy, asked only when there
+  /// are some beside a notebook.
+  Future<({String password, bool expenses})?> _promptBackupPassword() async {
+    var askExpenses = false;
+    try {
+      askExpenses = doc != null && (await expenses.books()).isNotEmpty;
+    } catch (_) {
+      // Unreadable expenses are not in the copy anyway.
+    }
+    if (!mounted) return null;
+    var include = true;
     final controller = TextEditingController();
     final confirmController = TextEditingController();
     var protect = true;
     String? error;
-    final result = await showDialog<String>(
+    final result = await showDialog<({String password, bool expenses})>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
@@ -455,6 +477,18 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                       ),
                     ),
                   ],
+                  if (askExpenses)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: include,
+                      onChanged: (v) =>
+                          setDialogState(() => include = v ?? true),
+                      title: const Text('تضمين «مصروفاتي»'),
+                      subtitle: const Text(
+                        'أزل العلامة إن كانت النسخة لشخص آخر.',
+                      ),
+                      controlAffinity: ListTileControlAffinity.leading,
+                    ),
                   if (error != null) ...[
                     const SizedBox(height: 8),
                     Text(error!, style: const TextStyle(color: AppColors.red)),
@@ -470,7 +504,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               FilledButton(
                 onPressed: () {
                   if (!protect) {
-                    Navigator.pop(context, '');
+                    Navigator.pop(context, (password: '', expenses: include));
                     return;
                   }
                   if (controller.text.length < 6) {
@@ -484,7 +518,10 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     setDialogState(() => error = 'كلمتا المرور غير متطابقتين');
                     return;
                   }
-                  Navigator.pop(context, controller.text);
+                  Navigator.pop(context, (
+                    password: controller.text,
+                    expenses: include,
+                  ));
                 },
                 child: const Text('إنشاء النسخة'),
               ),
@@ -955,24 +992,41 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   @override
   void initState() {
     super.initState();
+    ExpenseStore.changes.addListener(_expensesChanged);
     reload();
+  }
+
+  @override
+  void dispose() {
+    ExpenseStore.changes.removeListener(_expensesChanged);
+    super.dispose();
+  }
+
+  /// Expenses count for the backup as much as the debts do.
+  Future<void> _expensesChanged() async {
+    final status = await _readBackupStatus();
+    if (mounted) setState(() => backupStatus = status);
+  }
+
+  Future<LocalBackupStatus?> _readBackupStatus() async {
+    try {
+      final status = await store.backupStatus();
+      unawaited(
+        PushNotificationService.instance.syncBackupReminder(
+          needed: status.hasUnbackedChanges,
+          lastBackupAt: status.lastBackupAt,
+        ),
+      );
+      return status;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> reload() async {
     try {
       final value = await store.current();
-      LocalBackupStatus? status;
-      try {
-        status = await store.backupStatus();
-        unawaited(
-          PushNotificationService.instance.syncBackupReminder(
-            needed: status.hasUnbackedChanges,
-            lastBackupAt: status.lastBackupAt,
-          ),
-        );
-      } catch (_) {
-        status = null;
-      }
+      final status = await _readBackupStatus();
       if (mounted) {
         setState(() {
           backupStatus = status;
@@ -1227,9 +1281,22 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
     });
     await reload();
     if (!mounted) return;
+    var replaced = 0;
+    for (final conflict in outcome.expenseConflicts) {
+      if (await _askReplaceExpenses(conflict)) {
+        await store.replaceExpenseBook(conflict);
+        replaced++;
+      }
+      if (!mounted) return;
+    }
+    if (replaced > 0) await reload();
+    if (!mounted) return;
     final skipped = outcome.skippedReasons.length;
+    final expensesBack = outcome.expensesAdded + replaced > 0;
     final message = [
-      if (outcome.added == 0)
+      if (outcome.added == 0 && expensesBack)
+        'عادت مصروفاتك من النسخة.'
+      else if (outcome.added == 0)
         outcome.restored > 1
             ? 'دفاتر هذه النسخة موجودة على الجهاز بالفعل، ولم يتغير شيء.'
             : 'هذه النسخة موجودة على الجهاز بالفعل، ولم يتغير شيء.'
@@ -1237,11 +1304,43 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         'تمت استعادة ${outcome.restored} دفاتر من النسخة.'
       else
         'تمت استعادة النسخة وفتحها.',
+      if (outcome.added > 0 && expensesBack) 'وعادت مصروفاتك.',
       if (skipped > 0)
-        'تُرك $skipped دفتر لأنه يتعارض مع ما على الجهاز: '
+        'لم يُستعد $skipped مما في النسخة: '
             '${outcome.skippedReasons.first}',
     ].join(' ');
     TopNotice.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<bool> _askReplaceExpenses(ExpenseConflict conflict) async {
+    String line(BookMap book) {
+      final ops = ExpenseBook.ops(book).toList()..sort(ExpenseBook.compareOps);
+      if (ops.isEmpty) return 'لا توجد عمليات';
+      return '${ops.length} عملية، آخرها ${ops.last['day']}';
+    }
+
+    final replace = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('مصروفاتك على الجهاز تختلف عن النسخة'),
+        content: Text(
+          'على الجهاز: ${line(conflict.kept)}\n'
+          'في النسخة: ${line(conflict.backup)}\n\n'
+          'الاستبدال يحذف المصروفات الموجودة على الجهاز الآن.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('استبدله بما في النسخة'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('أبقِ الموجود'),
+          ),
+        ],
+      ),
+    );
+    return replace == true;
   }
 
   Future<String?> _promptRestorePassword() async {
@@ -1331,6 +1430,13 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
         'سجّل الدخول بالحساب المرتبط بهذا الدفتر لاستكمال النقل.',
       );
     }
+    String? expensesNote;
+    try {
+      expensesNote = ExpenseStore.transferNote(await expenses.books(), user.id);
+    } catch (_) {
+      // Unreadable expenses do not stop moving the notebook.
+    }
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1365,6 +1471,10 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               const Text(
                 'ستُنشأ نسخة احتياطية مشفرة تلقائيًا قبل الرفع. بعد الحجز لا يمكن نقل الدفتر إلى حساب آخر، وإذا انقطع الاتصال يمكنك الاستئناف بالحساب نفسه.',
               ),
+              if (expensesNote != null) ...[
+                const SizedBox(height: 12),
+                Text(expensesNote),
+              ],
             ],
           ),
         ),
@@ -1740,6 +1850,8 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                             label: const Text('الإعدادات'),
                           ),
                           const SizedBox(height: 16),
+                          ExpensesCard(store: expenses),
+                          const SizedBox(height: 16),
                           const Text(
                             'عند حذف التطبيق، اختر «الاحتفاظ ببيانات التطبيق» إذا ظهر الخيار. الاحتفاظ يعتمد على نظام الهاتف، وإعادة التثبيت تحتاج نسخة بالتوقيع نفسه. صدّر نسخة احتياطية خارج التطبيق لضمان إمكانية استعادة دفترك إذا حُذفت البيانات أو مفاتيح التشفير.',
                             style: TextStyle(
@@ -1809,6 +1921,11 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                                 onTap: () => setState(() => tab = 2),
                               ),
                             ],
+                          ),
+                          const SizedBox(height: 12),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: ExpensesCard(store: expenses),
                           ),
                           const SizedBox(height: 12),
                           Padding(
