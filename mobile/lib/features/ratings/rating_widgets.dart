@@ -61,6 +61,7 @@ class RatingCard extends ConsumerStatefulWidget {
     required this.side,
     required this.name,
     this.refreshes = 0,
+    this.awaitsLink = false,
   });
 
   final String businessCustomerId;
@@ -71,6 +72,9 @@ class RatingCard extends ConsumerStatefulWidget {
 
   /// Another number reads the rating again.
   final int refreshes;
+
+  /// Whether a link may still come, so the card says that it waits for one.
+  final bool awaitsLink;
 
   @override
   ConsumerState<RatingCard> createState() => _RatingCardState();
@@ -174,9 +178,9 @@ class _RatingCardState extends ConsumerState<RatingCard> {
     if (mine == null) return const SizedBox.shrink();
     final stars = mine.stars;
     final refusal = mine.refusal;
-    // Nothing to say to someone who never could, or no longer can.
-    if (stars == null &&
-        const {'rating_not_linked', 'rating_own_store'}.contains(refusal)) {
+    final notLinked = refusal == 'rating_not_linked';
+    // Nothing to say to someone who no longer can.
+    if (stars == null && notLinked && !widget.awaitsLink) {
       return const SizedBox.shrink();
     }
     final waits = mine.editableFrom;
@@ -233,7 +237,13 @@ class _RatingCardState extends ConsumerState<RatingCard> {
                 ),
           if (refusal != null)
             Text(
-              RatingsRepository.refusals[refusal] ?? 'التقييم غير متاح الآن.',
+              notLinked && widget.awaitsLink
+                  ? 'يتاح التقييم بعد أن يقبل الزبون طلب الربط.'
+                  : refusal == 'rating_own_store' &&
+                        widget.side == RatingSide.merchant
+                  ? 'لا يُقيَّم مالك المتجر أو من يعمل فيه.'
+                  : RatingsRepository.refusals[refusal] ??
+                        'التقييم غير متاح الآن.',
               style: caption,
             )
           else if (waits != null)

@@ -186,12 +186,35 @@ void main() {
   ) async {
     await show(tester, card(RatingSide.merchant));
     expect(find.byType(Text), findsNothing);
-    for (final refusal in ['rating_not_linked', 'rating_own_store']) {
-      await tester.pumpWidget(const SizedBox());
-      ratings.answer = MyRating(refusal: refusal);
-      await show(tester, card(RatingSide.merchant));
-      expect(find.byType(Text), findsNothing);
-    }
+    ratings.answer = const MyRating(refusal: 'rating_not_linked');
+    await tester.pumpWidget(const SizedBox());
+    await show(tester, card(RatingSide.customer));
+    expect(find.byType(Text), findsNothing);
+  });
+
+  testWidgets('it says that it waits for the link, or is not for the owner', (
+    tester,
+  ) async {
+    Widget waiting(int refreshes) => RatingCard(
+      businessCustomerId: 'c1',
+      side: RatingSide.merchant,
+      name: 'محمد',
+      refreshes: refreshes,
+      awaitsLink: true,
+    );
+    ratings.answer = const MyRating(refusal: 'rating_not_linked');
+    await show(tester, waiting(0));
+    expect(
+      find.text('يتاح التقييم بعد أن يقبل الزبون طلب الربط.'),
+      findsOneWidget,
+    );
+    expect(find.text('أضف تقييمك'), findsNothing);
+    ratings.answer = const MyRating(refusal: 'rating_own_store');
+    await show(tester, waiting(1));
+    expect(find.text('لا يُقيَّم مالك المتجر أو من يعمل فيه.'), findsOneWidget);
+    ratings.answer = const MyRating();
+    await show(tester, waiting(2));
+    expect(find.text('أضف تقييمك'), findsOneWidget);
   });
 
   testWidgets('a rating may be deleted while its edit waits', (tester) async {

@@ -306,6 +306,7 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                     side: RatingSide.merchant,
                     name: name,
                     refreshes: _refreshes,
+                    awaitsLink: !_customer.isArchived,
                   ),
                   if (note.isNotEmpty)
                     ProfileCard(
