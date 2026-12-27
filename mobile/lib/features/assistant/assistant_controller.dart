@@ -143,6 +143,9 @@ class AssistantController extends StateNotifier<AssistantState>
   bool _idle = false;
   final List<String> _unreadIds = [];
 
+  /// Messages deleted from this phone, in case the service delivers one again.
+  final Set<String> _deletedIds = {};
+
   /// Connects ahead of the first question. Sends nothing the person wrote,
   /// except questions still waiting from an earlier visit.
   Future<void> connect() {
@@ -221,22 +224,28 @@ class AssistantController extends StateNotifier<AssistantState>
     unawaited(client.reconnect());
   }
 
-  /// Erases the conversation from this phone and begins a new one.
-  Future<void> startOver() async {
+  /// Empties the conversation on this phone only. The service keeps knowing
+  /// the visitor, so the same conversation goes on with the next question.
+  Future<void> deleteFromDevice() async {
     await _ready;
     if (!mounted) return;
-    unawaited(_client?.dispose());
-    _client = null;
+    final unsent = state.messages.any(
+      (m) => m.fromUser && m.delivery == AssistantDelivery.waiting,
+    );
+    _deletedIds.addAll(state.messages.map((message) => message.id));
     _unreadIds.clear();
     _acceptedAt = null;
     _replyTimer?.cancel();
-    // Erased on purpose, so there is nothing left to look for.
+    // Emptied on purpose, so there is nothing left to look for.
     _restored = true;
-    state = const AssistantState(loaded: true, link: AssistantLink.connecting);
-    await (_ready = () async {
-      await store.clear();
-      if (mounted) _connect();
-    }());
+    state = AssistantState(loaded: true, link: state.link);
+    if (unsent && _client != null) {
+      // The client holds what waits and would still send it.
+      unawaited(_client!.dispose());
+      state = state.copyWith(link: AssistantLink.connecting);
+      _connect();
+    }
+    await store.save(const []);
   }
 
   Future<void> _start() async {
@@ -336,7 +345,11 @@ class AssistantController extends StateNotifier<AssistantState>
     if (payload is! Map<String, dynamic>) return;
     final id = payload['message_id'];
     // The service may deliver a reply again after a reconnection.
-    if (id is! String || state.messages.any((m) => m.id == id)) return;
+    if (id is! String ||
+        _deletedIds.contains(id) ||
+        state.messages.any((m) => m.id == id)) {
+      return;
+    }
     final text = payload['text'];
     final sentAt = event['ts'];
     // A reply that waited on the server keeps the time it was written.

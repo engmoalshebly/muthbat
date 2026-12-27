@@ -142,6 +142,40 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('one conversation, which can be deleted from the phone', (
+    tester,
+  ) async {
+    await show(tester, page);
+    service.client.ready();
+    await tester.pump();
+    final delete = find.byTooltip('حذف المحادثة من الجوال');
+    expect(find.byTooltip('محادثة جديدة'), findsNothing);
+    expect(delete, findsNothing, reason: 'there is nothing to delete yet');
+    await tester.tap(find.text('كيف أسجل سداد عميل؟'));
+    await tester.pump();
+    service.client.accept(service.client.sent.single.$1);
+    service.client.reply('r1', 'اختر العميل ثم سجّل السداد.');
+    await tester.pump();
+
+    await tester.tap(delete);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('من هذا الجوال فقط'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(find.text('اختر العميل ثم سجّل السداد.'), findsOneWidget);
+
+    await tester.tap(delete);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حذف من الجوال'));
+    await tester.pumpAndSettle();
+    expect(find.text('اختر العميل ثم سجّل السداد.'), findsNothing);
+    expect(find.text('أهلًا بك، أنا ثابت'), findsOneWidget);
+    expect(delete, findsNothing);
+    expect(service.clients, hasLength(1));
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
   testWidgets('what the field accepts is sent, not dropped', (tester) async {
     await show(tester, page);
     // Each counts as one in the field and as two in the text's length.

@@ -59,12 +59,6 @@ class AssistantStore {
       ],
     });
   }
-
-  /// Forgets the messages and the visitor, so the service starts afresh too.
-  Future<void> clear() async {
-    await save(const []);
-    await _write(_AccountSession.page, const {});
-  }
 }
 
 /// Hands the package the account's database in place of the phone-wide secure
