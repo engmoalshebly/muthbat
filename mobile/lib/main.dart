@@ -17,6 +17,8 @@ import 'core/sync/sync_engine.dart';
 import 'core/sync/background_sync.dart';
 import 'core/security/app_lock_service.dart';
 import 'core/security/secure_auth_storage.dart';
+import 'features/expenses/data/expense_reminders.dart';
+import 'features/expenses/data/expense_store.dart';
 import 'features/local_ledger/local_ledger_store.dart';
 import 'firebase_options.dart';
 
@@ -65,6 +67,12 @@ Future<void> _bootstrap() async {
   // and the first sync. Neither throws.
   final build = await AppBuildInfo.load();
   await AppVersionGate.instance.load();
+
+  // Reminders of the person's own bills, scheduled by the phone itself.
+  final push = PushNotificationService.instance;
+  push.expenseReminderSource = () async =>
+      expenseReminders(await ExpenseStore.instance.books(), DateTime.now());
+  ExpenseStore.changes.addListener(push.syncExpenseReminders);
 
   try {
     // Cloud failure must not prevent opening the independent local notebook.

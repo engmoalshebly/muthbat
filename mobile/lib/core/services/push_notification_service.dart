@@ -13,6 +13,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:uuid/uuid.dart';
 import '../../firebase_options.dart';
 import '../database/app_database.dart';
+import '../../features/expenses/data/expense_reminders.dart';
 import '../../features/notifications/notification_repository.dart';
 
 @pragma('vm:entry-point')
@@ -126,6 +127,89 @@ class PushNotificationService with WidgetsBindingObserver {
     return due;
   }
 
+  /// A tapped expense reminder, waiting for the app to be ready to show the
+  /// section. It belongs to the phone, not to an account.
+  final expensesOpened = ValueNotifier<bool>(false);
+
+  /// What to remind about now, for whoever is using the phone.
+  Future<List<ExpenseReminder>> Function()? expenseReminderSource;
+
+  static const _expenseReminderType = 'expense_reminder';
+  static const _firstExpenseId = 0x4d500000;
+  static const _expenseChannel = AndroidNotificationChannel(
+    'muthbat_expenses',
+    'تذكير الالتزامات',
+    description: 'مواعيد التزاماتك الشخصية ودخلك الثابت',
+    importance: Importance.defaultImportance,
+  );
+  Future<void> _expenseQueue = Future.value();
+
+  /// Replaces the scheduled expense reminders with the ones due now. One at
+  /// a time, so the last change always wins. Never throws. [askPermission]
+  /// only after the person adds a bill or a regular income.
+  Future<void> syncExpenseReminders({bool askPermission = false}) {
+    if (!supported) return Future.value();
+    return _expenseQueue = _expenseQueue.then((_) async {
+      final source = expenseReminderSource;
+      if (!_localReady || source == null) return;
+      try {
+        final android = _local
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >();
+        if (askPermission) await android?.requestNotificationsPermission();
+        final wanted = {
+          for (final (i, notice) in (await source()).indexed)
+            _firstExpenseId + i: (
+              notice,
+              jsonEncode({
+                'type': _expenseReminderType,
+                'at': notice.at.toUtc().toIso8601String(),
+                'text': '${notice.title}\n${notice.body}',
+              }),
+            ),
+        };
+        final armed = <int>{};
+        for (final request in await _local.pendingNotificationRequests()) {
+          if (request.id < _firstExpenseId ||
+              request.id >= _firstExpenseId + maxExpenseReminders) {
+            continue;
+          }
+          if (wanted[request.id]?.$2 == request.payload) {
+            armed.add(request.id);
+          } else {
+            await _local.cancel(id: request.id);
+          }
+        }
+        if (wanted.length == armed.length) return;
+        await android?.createNotificationChannel(_expenseChannel);
+        for (final MapEntry(key: id, value: (notice, payload))
+            in wanted.entries) {
+          if (armed.contains(id)) continue;
+          await _local.zonedSchedule(
+            id: id,
+            scheduledDate: tz.TZDateTime.from(notice.at, tz.UTC),
+            title: notice.title,
+            body: notice.body,
+            notificationDetails: const NotificationDetails(
+              android: AndroidNotificationDetails(
+                'muthbat_expenses',
+                'تذكير الالتزامات',
+                importance: Importance.defaultImportance,
+                priority: Priority.defaultPriority,
+                icon: 'ic_stat_notification',
+              ),
+            ),
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            payload: payload,
+          );
+        }
+      } catch (error) {
+        debugPrint('[Expenses] reminders not updated: ${error.runtimeType}');
+      }
+    });
+  }
+
   bool _signingOut = false;
   String? _token;
   Future<void> _syncQueue = Future.value();
@@ -148,6 +232,7 @@ class PushNotificationService with WidgetsBindingObserver {
         },
       );
       _localReady = true;
+      unawaited(syncExpenseReminders());
       await _local
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -220,9 +305,13 @@ class PushNotificationService with WidgetsBindingObserver {
             event.event == AuthChangeEvent.tokenRefreshed) {
           _signingOut = false;
           unawaited(syncDeviceToken());
+          // The reminders of whoever is using the phone now.
+          if (event.event == AuthChangeEvent.signedIn) {
+            unawaited(syncExpenseReminders());
+          }
         } else if (event.event == AuthChangeEvent.signedOut) {
           opened.value = null;
-          unawaited(_local.cancelAll());
+          unawaited(_local.cancelAll().then((_) => syncExpenseReminders()));
         }
         // A token refresh that fails offline arrives here as an error; the
         // account controller already keeps the local session for it.
@@ -237,6 +326,10 @@ class PushNotificationService with WidgetsBindingObserver {
   }
 
   void _open(Map<String, dynamic> data) {
+    if (data['type'] == _expenseReminderType) {
+      expensesOpened.value = true;
+      return;
+    }
     if (data['notification_id'] is String && data['user_id'] is String) {
       opened.value = data;
     }
@@ -254,6 +347,7 @@ class PushNotificationService with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       unawaited(retryPendingTokenDeletion());
       unawaited(syncDeviceToken());
+      unawaited(syncExpenseReminders());
     }
   }
 
@@ -382,5 +476,6 @@ class PushNotificationService with WidgetsBindingObserver {
     _token = null;
     opened.value = null;
     await _local.cancelAll();
+    await syncExpenseReminders();
   }
 }
