@@ -81,14 +81,15 @@ class _Notices extends PaymentNoticeRepository {
 }
 
 class _Merchant extends MerchantRepository {
-  _Merchant() : super(requestSync: () {});
+  _Merchant(this.shop) : super(requestSync: () {});
+  final String shop;
   @override
   Future<BusinessCustomerModel?> getCustomer(String customerId) async =>
-      const BusinessCustomerModel(
+      BusinessCustomerModel(
         id: 'local-1',
-        businessId: _shop,
+        businessId: shop,
         localDisplayName: 'سالم',
-        currencyBalances: {'SAR': 900},
+        currencyBalances: const {'SAR': 900},
       );
 }
 
@@ -111,11 +112,15 @@ void main() {
   });
   tearDownAll(() => AppDatabase.instance.lockAccount());
 
-  Future<void> pump(WidgetTester tester, Widget home) async {
+  Future<void> pump(
+    WidgetTester tester,
+    Widget home, {
+    String customerShop = _shop,
+  }) async {
     tester.view.physicalSize = const Size(400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final merchant = _Merchant();
+    final merchant = _Merchant(customerShop);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -168,6 +173,26 @@ void main() {
     expect(find.text('250.5'), findsOneWidget);
     expect(find.text('7788'), findsOneWidget);
     expect(find.text('دين على العميل'), findsNothing, reason: 'payment only');
+  });
+
+  testWidgets('a notice to another store is not recorded in the open one', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      PaymentNoticeReviewScreen(
+        noticeId: _noticeId,
+        repository: _Notices(_notice()),
+      ),
+      customerShop: 'another-shop',
+    );
+    await tester.tap(find.text('تأكيد وتسجيل'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(CreateLedgerEntrySheet), findsNothing);
+    expect(find.textContaining('يخص متجرًا آخر'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('a refusal sends its reason', (tester) async {

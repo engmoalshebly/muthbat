@@ -133,6 +133,17 @@ class _PaymentNoticeReviewScreenState
       _say('بيانات هذا العميل لم تصل إلى جهازك بعد. زامن ثم أعد المحاولة.');
       return;
     }
+    // The payment is recorded in the open store, while a notification may be
+    // about another one whose customers are still on this device.
+    if (ref.read(merchantControllerProvider).businessId.isEmpty) {
+      await ref.read(merchantControllerProvider.notifier).loadDashboard();
+      if (!mounted) return;
+    }
+    if (customer.businessId !=
+        ref.read(merchantControllerProvider).businessId) {
+      _say('هذا البلاغ يخص متجرًا آخر غير المفتوح الآن، فلم يُسجل السداد.');
+      return;
+    }
     final saved = await CreateLedgerEntrySheet.open(
       context,
       customer: customer,
