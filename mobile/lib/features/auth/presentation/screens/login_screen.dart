@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router/app_routes.dart';
+import '../../../../app/router/back_to_notebook.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/config/env.dart';
 import '../../../../shared/widgets/top_notice.dart';
@@ -164,120 +165,123 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final loading = auth.status == AuthStatus.loading;
-    return CompactAuthLayout(
-      title: 'أهلًا بعودتك',
-      subtitle: 'سجّل الدخول برقم هاتفك وكلمة المرور لمتابعة حساباتك.',
-      footer: [
-        AuthSwitchLink(
-          question: 'ليس لديك حساب؟',
-          action: 'إنشاء حساب',
-          onPressed: loading
-              ? null
-              : () {
+    return BackToNotebook(
+      busy: loading,
+      child: CompactAuthLayout(
+        title: 'أهلًا بعودتك',
+        subtitle: 'سجّل الدخول برقم هاتفك وكلمة المرور لمتابعة حساباتك.',
+        footer: [
+          AuthSwitchLink(
+            question: 'ليس لديك حساب؟',
+            action: 'إنشاء حساب',
+            onPressed: loading
+                ? null
+                : () {
+                    _clearAuthError();
+                    Navigator.pushNamed(
+                      context,
+                      AppRoutes.register,
+                      arguments: _customerMode ? 'customer' : 'merchant',
+                    );
+                  },
+          ),
+        ],
+        children: [
+          AuthRoleTabs(
+            customerSelected: _customerMode,
+            onChanged: loading
+                ? null
+                : (customer) => setState(() => _customerMode = customer),
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            controller: _phoneController,
+            enabled: !loading,
+            keyboardType: TextInputType.phone,
+            textDirection: TextDirection.ltr,
+            autofillHints: const [AutofillHints.telephoneNumberNational],
+            textInputAction: TextInputAction.next,
+            onChanged: (_) {
+              if (_phoneError != null) setState(() => _phoneError = null);
+              _clearAuthError();
+            },
+            decoration: compactAuthDecoration(
+              'رقم الهاتف',
+              error: _phoneError,
+              prefix: CountryCodePickerButton(
+                selectedCountry: _selectedCountry,
+                onSelected: (v) {
+                  setState(() {
+                    _selectedCountry = v;
+                    _phoneError = null;
+                  });
                   _clearAuthError();
-                  Navigator.pushNamed(
-                    context,
-                    AppRoutes.register,
-                    arguments: _customerMode ? 'customer' : 'merchant',
-                  );
                 },
-        ),
-      ],
-      children: [
-        AuthRoleTabs(
-          customerSelected: _customerMode,
-          onChanged: loading
-              ? null
-              : (customer) => setState(() => _customerMode = customer),
-        ),
-        const SizedBox(height: 20),
-        TextField(
-          controller: _phoneController,
-          enabled: !loading,
-          keyboardType: TextInputType.phone,
-          textDirection: TextDirection.ltr,
-          autofillHints: const [AutofillHints.telephoneNumberNational],
-          textInputAction: TextInputAction.next,
-          onChanged: (_) {
-            if (_phoneError != null) setState(() => _phoneError = null);
-            _clearAuthError();
-          },
-          decoration: compactAuthDecoration(
-            'رقم الهاتف',
-            error: _phoneError,
-            prefix: CountryCodePickerButton(
-              selectedCountry: _selectedCountry,
-              onSelected: (v) {
-                setState(() {
-                  _selectedCountry = v;
-                  _phoneError = null;
-                });
-                _clearAuthError();
-              },
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-        TextField(
-          controller: _passwordController,
-          enabled: !loading,
-          obscureText: _obscurePassword,
-          autofillHints: const [AutofillHints.password],
-          textInputAction: TextInputAction.done,
-          onChanged: (_) {
-            if (_passwordError != null) setState(() => _passwordError = null);
-            _clearAuthError();
-          },
-          onSubmitted: (_) {
-            if (!loading) _handleLogin();
-          },
-          decoration: compactAuthDecoration(
-            'كلمة المرور',
-            error: _passwordError,
-            icon: Icons.lock_outline_rounded,
-            suffix: IconButton(
-              tooltip: 'إظهار أو إخفاء كلمة المرور',
-              icon: Icon(
-                _obscurePassword
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
               ),
-              onPressed: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
             ),
           ),
-        ),
-        if (EnvConfig.phoneVerificationEnabled)
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton(
-              onPressed: loading
-                  ? null
-                  : () {
-                      _clearAuthError();
-                      Navigator.pushNamed(context, AppRoutes.recovery);
-                    },
-              child: const Text('نسيت كلمة المرور؟'),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _passwordController,
+            enabled: !loading,
+            obscureText: _obscurePassword,
+            autofillHints: const [AutofillHints.password],
+            textInputAction: TextInputAction.done,
+            onChanged: (_) {
+              if (_passwordError != null) setState(() => _passwordError = null);
+              _clearAuthError();
+            },
+            onSubmitted: (_) {
+              if (!loading) _handleLogin();
+            },
+            decoration: compactAuthDecoration(
+              'كلمة المرور',
+              error: _passwordError,
+              icon: Icons.lock_outline_rounded,
+              suffix: IconButton(
+                tooltip: 'إظهار أو إخفاء كلمة المرور',
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
+              ),
             ),
           ),
-        if (auth.errorMessage != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: AuthMessageBanner(
-              message: auth.errorMessage!,
-              errorCode: auth.errorCode,
-              actions: _bannerActions(auth),
-              onDismiss: _clearAuthError,
+          if (EnvConfig.phoneVerificationEnabled)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton(
+                onPressed: loading
+                    ? null
+                    : () {
+                        _clearAuthError();
+                        Navigator.pushNamed(context, AppRoutes.recovery);
+                      },
+                child: const Text('نسيت كلمة المرور؟'),
+              ),
             ),
+          if (auth.errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: AuthMessageBanner(
+                message: auth.errorMessage!,
+                errorCode: auth.errorCode,
+                actions: _bannerActions(auth),
+                onDismiss: _clearAuthError,
+              ),
+            ),
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: loading ? null : _handleLogin,
+            child: loading
+                ? const AuthButtonProgress(label: 'جارٍ الدخول…')
+                : const Text('تسجيل الدخول'),
           ),
-        const SizedBox(height: 18),
-        FilledButton(
-          onPressed: loading ? null : _handleLogin,
-          child: loading
-              ? const AuthButtonProgress(label: 'جارٍ الدخول…')
-              : const Text('تسجيل الدخول'),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
