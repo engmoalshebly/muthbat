@@ -216,7 +216,8 @@ class ExpenseBook {
       if (kind == 'exchange' && toMinor != null)
         'to_minor': _amount(toMinor, op['to_currency'] as String),
     };
-    if (op['minor'] != minor) _reopen(b, op);
+    // Received income stays received whatever the amount.
+    if (kind == 'expense' && op['minor'] != minor) _reopen(b, op);
     op.addAll(changed);
   }
 

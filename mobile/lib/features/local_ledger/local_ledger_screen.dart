@@ -121,10 +121,11 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   bool get canBackUp => doc != null || (backupStatus?.hasData ?? false);
 
   Future<void> backup() async {
-    final password = await _promptBackupPassword();
-    if (password == null) return; // dialog dismissed/cancelled
+    final choice = await _promptBackupPassword();
+    if (choice == null) return; // dialog dismissed/cancelled
     final copy = await store.backupAll(
-      password: password.isEmpty ? null : password,
+      password: choice.password.isEmpty ? null : choice.password,
+      includeExpenses: choice.expenses,
     );
     final status = await shareBytes(
       utf8.encode(copy.text),
@@ -174,10 +175,11 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   }
 
   Future<void> saveLocalBackup() async {
-    final password = await _promptBackupPassword();
-    if (password == null || !mounted) return;
+    final choice = await _promptBackupPassword();
+    if (choice == null || !mounted) return;
     final copy = await store.backupAll(
-      password: password.isEmpty ? null : password,
+      password: choice.password.isEmpty ? null : choice.password,
+      includeExpenses: choice.expenses,
     );
     final path = await FileSaver.instance.saveAs(
       name: 'muthbat-backup-${DateTime.now().millisecondsSinceEpoch}',
@@ -421,12 +423,22 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
 
   /// Returns the chosen password, `''` when the user opted out of
   /// protection, or `null` when the dialog was cancelled/dismissed.
-  Future<String?> _promptBackupPassword() async {
+  /// Also whether personal expenses go into the copy, asked only when there
+  /// are some beside a notebook.
+  Future<({String password, bool expenses})?> _promptBackupPassword() async {
+    var askExpenses = false;
+    try {
+      askExpenses = doc != null && (await expenses.books()).isNotEmpty;
+    } catch (_) {
+      // Unreadable expenses are not in the copy anyway.
+    }
+    if (!mounted) return null;
+    var include = true;
     final controller = TextEditingController();
     final confirmController = TextEditingController();
     var protect = true;
     String? error;
-    final result = await showDialog<String>(
+    final result = await showDialog<({String password, bool expenses})>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
@@ -465,6 +477,18 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                       ),
                     ),
                   ],
+                  if (askExpenses)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: include,
+                      onChanged: (v) =>
+                          setDialogState(() => include = v ?? true),
+                      title: const Text('تضمين «مصروفاتي»'),
+                      subtitle: const Text(
+                        'أزل العلامة إن كانت النسخة لشخص آخر.',
+                      ),
+                      controlAffinity: ListTileControlAffinity.leading,
+                    ),
                   if (error != null) ...[
                     const SizedBox(height: 8),
                     Text(error!, style: const TextStyle(color: AppColors.red)),
@@ -480,7 +504,7 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
               FilledButton(
                 onPressed: () {
                   if (!protect) {
-                    Navigator.pop(context, '');
+                    Navigator.pop(context, (password: '', expenses: include));
                     return;
                   }
                   if (controller.text.length < 6) {
@@ -494,7 +518,10 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
                     setDialogState(() => error = 'كلمتا المرور غير متطابقتين');
                     return;
                   }
-                  Navigator.pop(context, controller.text);
+                  Navigator.pop(context, (
+                    password: controller.text,
+                    expenses: include,
+                  ));
                 },
                 child: const Text('إنشاء النسخة'),
               ),
@@ -965,24 +992,41 @@ class _LocalLedgerScreenState extends State<LocalLedgerScreen> {
   @override
   void initState() {
     super.initState();
+    ExpenseStore.changes.addListener(_expensesChanged);
     reload();
+  }
+
+  @override
+  void dispose() {
+    ExpenseStore.changes.removeListener(_expensesChanged);
+    super.dispose();
+  }
+
+  /// Expenses count for the backup as much as the debts do.
+  Future<void> _expensesChanged() async {
+    final status = await _readBackupStatus();
+    if (mounted) setState(() => backupStatus = status);
+  }
+
+  Future<LocalBackupStatus?> _readBackupStatus() async {
+    try {
+      final status = await store.backupStatus();
+      unawaited(
+        PushNotificationService.instance.syncBackupReminder(
+          needed: status.hasUnbackedChanges,
+          lastBackupAt: status.lastBackupAt,
+        ),
+      );
+      return status;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> reload() async {
     try {
       final value = await store.current();
-      LocalBackupStatus? status;
-      try {
-        status = await store.backupStatus();
-        unawaited(
-          PushNotificationService.instance.syncBackupReminder(
-            needed: status.hasUnbackedChanges,
-            lastBackupAt: status.lastBackupAt,
-          ),
-        );
-      } catch (_) {
-        status = null;
-      }
+      final status = await _readBackupStatus();
       if (mounted) {
         setState(() {
           backupStatus = status;

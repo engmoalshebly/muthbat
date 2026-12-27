@@ -36,6 +36,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
   bool _failed = false;
   bool _remindersOff = false;
   String? _chosenBook, _chosenCurrency;
+  String _firstCurrency = 'YER';
 
   /// The first day of an earlier month being read; null for the current one.
   DateTime? _earlier;
@@ -45,7 +46,8 @@ class _ExpensesScreenState extends State<ExpensesScreen>
       _books!.firstOrNull;
 
   String get _currency =>
-      _chosenCurrency ?? _book?['currency'] as String? ?? 'YER';
+      _chosenCurrency ??
+      (_book == null ? _firstCurrency : mainCurrency(_book!));
 
   @override
   void initState() {
@@ -71,9 +73,11 @@ class _ExpensesScreenState extends State<ExpensesScreen>
   Future<void> _load() async {
     try {
       final books = await _store.books();
+      final first = books.isEmpty ? await _store.firstCurrency() : null;
       if (!mounted) return;
       setState(() {
         _books = books;
+        _firstCurrency = first ?? _firstCurrency;
         _failed = false;
       });
       final allowed =
@@ -559,7 +563,7 @@ class _ExpensesScreenState extends State<ExpensesScreen>
           ..sort((a, b) => ExpenseBook.compareOps(b, a));
     final used = {...currenciesUsed(book), currency};
     final hasPlans = ExpenseBook.plans(book).any((p) => p['active'] == true);
-    final dues = [...summary.dues, ...summary.expected];
+    final dues = [...summary.dues, ...summary.expected, ...summary.upcoming];
     final categories = summary.byCategory.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 

@@ -140,6 +140,25 @@ void main() {
     expect(inCard('495'), findsOneWidget);
   });
 
+  testWidgets('the card shows the currency in use', (tester) async {
+    await tester.runAsync(
+      () => ExpenseStore(ledger: ledger).edit(
+        (book, today) => ExpenseBook.addExpense(
+          book,
+          requestId: const Uuid().v4(),
+          minor: 70000,
+          currency: 'SAR',
+          category: 'food',
+          day: today,
+          today: today,
+        ),
+      ),
+    );
+    await open(tester, LocalLedgerScreen(store: ledger));
+    expect(inCard('ر.س'), findsOneWidget);
+    expect(inCard('7'), findsOneWidget);
+  });
+
   testWidgets('a moved notebook still has it, for its account only', (
     tester,
   ) async {

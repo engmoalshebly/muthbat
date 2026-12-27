@@ -62,6 +62,12 @@ class LocalLedgerStore {
     return owner == null || viewer == unknownViewer || owner == viewer;
   }
 
+  /// The signed-in account, or null for nobody and when it is not known.
+  String? get signedInId {
+    final viewer = _viewer();
+    return viewer == unknownViewer ? null : viewer;
+  }
+
   bool _visible(Map doc) => visibleTo(doc, _viewer());
 
   /// Test-only hook — see [AppDatabase.debugDatabaseFactory] for the same
@@ -1016,10 +1022,13 @@ class LocalLedgerStore {
   /// [markBackedUp] once the file is confirmed saved.
   Future<({String text, String fingerprint})> backupAll({
     String? password,
+    bool includeExpenses = true,
   }) async {
     final db = await database;
     final docs = await _allDocuments(db);
-    final books = (await readableExpenseBooks(db)).books;
+    final books = includeExpenses
+        ? (await readableExpenseBooks(db)).books
+        : <BookMap>[];
     if (docs.isEmpty && books.isEmpty) throw StateError('لا يوجد دفتر');
     docs.forEach(validate);
     JsonMap sealed(JsonMap content) {
@@ -1235,7 +1244,15 @@ class LocalLedgerStore {
       }
     }
     final docs = decodeBackupBundle(text);
-    final expenses = decodeBackupExpenses(text);
+    var expenses = <BookMap>[];
+    var expensesDamaged = false;
+    try {
+      expenses = decodeBackupExpenses(text);
+    } on FormatException {
+      // The debts come back even when the expenses beside them cannot.
+      if (docs.isEmpty) rethrow;
+      expensesDamaged = true;
+    }
     final db = await database;
     final result = await db.transaction((txn) async {
       final kept = <JsonMap>[];
@@ -1264,6 +1281,7 @@ class LocalLedgerStore {
       final notebooksLeftOut = skipped.length;
       final books = await _restoreExpenses(txn, expenses);
       skipped.addAll(books.skipped);
+      if (expensesDamaged) skipped.add('تعذرت قراءة المصروفات فيها.');
       LocalRestoreResult outcome() => LocalRestoreResult(
         restored: kept.length,
         added: added,
@@ -1341,7 +1359,7 @@ class LocalLedgerStore {
                     !fileIds.contains(b['id']),
               )
               .firstOrNull;
-      if (kept != null && !_visible(kept)) {
+      if (kept != null && !(_visible(kept) && _visible(book))) {
         skipped.add(
           'في النسخة مصروفات شخصية تخص حسابًا آخر على هذا الهاتف، ولم تتغير.',
         );

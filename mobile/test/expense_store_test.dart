@@ -77,6 +77,29 @@ void main() {
     expect((await store.books()).single['currency'], 'SAR');
   });
 
+  test('a signed-in person without a notebook owns their book', () async {
+    viewer = alice;
+    await spend();
+    expect((await store.books()).single['owner_id'], alice);
+    for (final other in [null, bob]) {
+      viewer = other;
+      expect(await store.books(), isEmpty);
+    }
+  });
+
+  test('beside a local notebook the book stays the device\'s', () async {
+    await ledger.create('دفتري', 'YER');
+    viewer = alice;
+    await spend();
+    expect((await store.books()).single['owner_id'], isNull);
+  });
+
+  test('without an account service the book has no owner', () async {
+    viewer = LocalLedgerStore.unknownViewer;
+    await spend();
+    expect((await store.books()).single['owner_id'], isNull);
+  });
+
   test('an older notebook file opens and is unchanged', () async {
     await ledger.create('دفتري', 'YER');
     await ledger.record(
@@ -105,12 +128,12 @@ void main() {
       viewer = other;
       expect(await store.books(), isEmpty);
     }
-    // Another person's own book is a separate one.
+    // Another person's own book is a separate one, private as well.
     viewer = bob;
     await spend();
-    expect((await store.books()).single['owner_id'], isNull);
+    expect((await store.books()).single['owner_id'], bob);
     viewer = alice;
-    expect((await store.books()).first['owner_id'], alice);
+    expect((await store.books()).single['owner_id'], alice);
   });
 
   test('another account cannot change or delete a private book', () async {

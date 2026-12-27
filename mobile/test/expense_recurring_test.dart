@@ -318,6 +318,22 @@ void main() {
     expect(sum().expected, isEmpty);
   });
 
+  test('correcting received income does not ask for it again', () {
+    final plan = bill('الراتب', 100, 10, kind: 'income', category: 'salary');
+    final op = pay(due(plan, '2026-12'), 90, complete: true);
+    ExpenseBook.editOp(
+      book,
+      op,
+      minor: m(95),
+      day: today,
+      today: today,
+      note: '',
+    );
+    expect(ExpenseBook.isOpen(book, due(plan, '2026-12')), isFalse);
+    ExpenseBook.deleteOp(book, op);
+    expect(ExpenseBook.isOpen(book, due(plan, '2026-12')), isTrue);
+  });
+
   test('a bill needs a name, an amount and a real day', () {
     expect(() => bill('', 5, 1), throwsFormatException);
     expect(() => bill('إيجار', 0, 1), throwsFormatException);

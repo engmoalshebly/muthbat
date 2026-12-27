@@ -138,6 +138,7 @@ void main() {
     DateTime today, {
     int day = 20,
     String kind = 'bill',
+    bool paid = false,
   }) => ExpenseBook.addPlan(
     b,
     kind: kind,
@@ -147,6 +148,7 @@ void main() {
     category: 'other',
     day: day,
     today: today,
+    paidThisMonth: paid,
   );
   ExpenseSummary sum(BookMap b) => ExpenseSummary.of(
     b,
@@ -337,6 +339,59 @@ void main() {
     await settle(tester);
     expect(find.textContaining('متوقف'), findsOneWidget);
     expect(sum(await book(tester)).reserved, m(500));
+  });
+
+  testWidgets('a bill of next month can be paid the day before', (
+    tester,
+  ) async {
+    store = ExpenseStore(ledger: ledger, clock: () => DateTime(2026, 12, 31));
+    await edit(tester, (b, t) => bill(b, t, day: 1, paid: true));
+    await open(tester);
+    expect(find.text('كهرباء'), findsOneWidget);
+    expect(find.textContaining('غدًا'), findsOneWidget);
+    // Next month's money is not set aside yet.
+    expect(find.textContaining('باقي عليك'), findsNothing);
+    await tester.tap(find.text('دفعت'));
+    await settle(tester);
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
+    expect(sum(await book(tester)).spent, m(10000));
+    expect(find.text('دفعت'), findsNothing);
+  });
+
+  testWidgets('a bill postponed to next month stays in sight', (tester) async {
+    await edit(tester, (b, t) {
+      bill(b, t);
+      ExpenseBook.postponeDue(
+        b,
+        ExpenseBook.dues(b).first['id'] as String,
+        DateTime.utc(2027, 1, 25),
+        today: t,
+      );
+    });
+    await open(tester);
+    expect(find.textContaining('بعد 44 يومًا'), findsOneWidget);
+    expect(sum(await book(tester)).reserved, 0);
+  });
+
+  testWidgets('it opens on the currency the person uses', (tester) async {
+    await edit(tester, (b, t) => spend(b, t, 7, currency: 'SAR'));
+    await open(tester);
+    expect(text(tester, 'expenses-spent'), contains('ر.س'));
+    expect(text(tester, 'expenses-spent'), contains('7'));
+    expect(find.text('ريال يمني'), findsNothing);
+  });
+
+  testWidgets('the first form starts on the notebook currency', (tester) async {
+    await run(tester, () => ledger.create('دفتري', 'SAR'));
+    await open(tester);
+    expect(text(tester, 'expenses-spent'), contains('ر.س'));
+    await tester.tap(find.text('مصروف'));
+    await settle(tester);
+    await tester.enterText(amount(), '40');
+    await tester.tap(find.text('حفظ'));
+    await settle(tester);
+    expect(ExpenseBook.ops(await book(tester)).single['currency'], 'SAR');
   });
 
   testWidgets('two quick taps save once', (tester) async {

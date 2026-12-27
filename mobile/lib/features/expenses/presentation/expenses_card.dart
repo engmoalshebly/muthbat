@@ -45,7 +45,7 @@ class _ExpensesCardState extends State<ExpensesCard> {
     try {
       final book = (await _store.books()).firstOrNull;
       if (book != null) {
-        final currency = book['currency'] as String;
+        final currency = mainCurrency(book);
         final today = _store.today;
         final summary = ExpenseSummary.of(
           book,

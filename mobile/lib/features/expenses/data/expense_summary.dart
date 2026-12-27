@@ -15,6 +15,7 @@ class ExpenseSummary {
     required this.byCategory,
     required this.dues,
     required this.expected,
+    required this.upcoming,
   });
 
   factory ExpenseSummary.of(
@@ -65,7 +66,8 @@ class ExpenseSummary {
     final nowEnd = dayText(now.end);
     final current = range.start == now.start;
     var reserved = 0;
-    final dues = <BookMap>[], expected = <BookMap>[];
+    final soon = dayText(today.add(const Duration(days: _soonDays)));
+    final dues = <BookMap>[], expected = <BookMap>[], upcoming = <BookMap>[];
     for (final due in ExpenseBook.dues(book)) {
       if (due['currency'] != currency || due['cancelled'] == true) continue;
       final on = due['due_on'] as String;
@@ -73,6 +75,18 @@ class ExpenseSummary {
       final shown =
           (on.compareTo(from) >= 0 && on.compareTo(to) < 0) ||
           (current && left > 0 && on.compareTo(from) < 0);
+      if (current && left > 0 && on.compareTo(nowEnd) >= 0) {
+        final planned = ExpenseBook.dueDay(
+          parseDay('${due['month']}-01'),
+          ExpenseBook.plans(
+                book,
+              ).firstWhere((p) => p['id'] == due['plan_id'])['day']
+              as int,
+        );
+        if (on.compareTo(soon) <= 0 || planned.isBefore(now.end)) {
+          upcoming.add(due);
+        }
+      }
       if (due['kind'] == 'income') {
         if (shown && left > 0) expected.add(due);
       } else {
@@ -80,7 +94,7 @@ class ExpenseSummary {
         if (shown) dues.add(due);
       }
     }
-    for (final list in [dues, expected]) {
+    for (final list in [dues, expected, upcoming]) {
       list.sort(
         (a, b) => (a['due_on'] as String).compareTo(b['due_on'] as String),
       );
@@ -101,8 +115,12 @@ class ExpenseSummary {
       byCategory: byCategory,
       dues: dues,
       expected: expected,
+      upcoming: upcoming,
     );
   }
+
+  /// How long before a new month its first bills can be paid from here.
+  static const _soonDays = 7;
 
   final int spent, income;
 
@@ -126,6 +144,10 @@ class ExpenseSummary {
   /// Regular income that has not been received yet.
   final List<BookMap> expected;
 
+  /// Unpaid bills and income after the current month that are near or were
+  /// postponed out of it. Not part of [reserved].
+  final List<BookMap> upcoming;
+
   static int _roundDown(int minor, String currency) {
     var unit = Money.factor;
     for (var i = CurrencyCatalog.forCode(currency).decimalScale; i > 0; i--) {
@@ -135,9 +157,16 @@ class ExpenseSummary {
   }
 }
 
-/// Every currency something was recorded in, the book's own first.
+/// The currency to open on: the book's own once it is used, otherwise the
+/// one of the latest entry.
+String mainCurrency(BookMap book) {
+  final used = currenciesUsed(book);
+  final own = book['currency'] as String;
+  return used.isEmpty || used.contains(own) ? own : used.last;
+}
+
+/// Every currency something was recorded in, the latest last.
 Set<String> currenciesUsed(BookMap book) => {
-  book['currency'] as String,
   for (final op in ExpenseBook.ops(book)) ...[
     op['currency'] as String,
     if (op['to_currency'] != null) op['to_currency'] as String,

@@ -244,30 +244,76 @@ void main() {
     expect(result.skippedReasons, hasLength(1));
   });
 
-  test('a damaged expenses part is refused whole', () async {
+  test('a damaged expenses part does not stop the debts', () async {
     final copy = await (await both()).backupAll();
-    Future<void> refused(void Function(Map<String, dynamic>) change) async {
+    Map<String, dynamic> changed(void Function(Map<String, dynamic>) change) {
       final envelope = jsonDecode(copy.text) as Map<String, dynamic>;
       change(envelope);
-      final other = phone();
-      await expectLater(
-        other.restoreDetailed(jsonEncode(envelope)),
-        throwsFormatException,
-      );
-      expect(await other.notebooks(), isEmpty);
-      expect(await prints(other), isEmpty);
+      return envelope;
     }
 
-    await refused((e) => (e['expenses'] as List).first['sha256'] = 'x');
-    await refused((e) => e['expenses'] = 'x');
-    await refused(
+    for (final change in <void Function(Map<String, dynamic>)>[
+      (e) => (e['expenses'] as List).first['sha256'] = 'x',
+      (e) => e['expenses'] = 'x',
       (e) => (e['expenses'] as List).add((e['expenses'] as List).first),
+    ]) {
+      final other = phone();
+      final result = await other.restoreDetailed(jsonEncode(changed(change)));
+      expect([result.added, result.expensesAdded], [1, 0]);
+      expect(result.skippedReasons.single, contains('المصروفات'));
+      expect(await prints(other), isEmpty);
+      // Without a notebook there is nothing to bring back.
+      await expectLater(
+        phone().restoreDetailed(
+          jsonEncode(changed(change)..['notebooks'] = <Object>[]),
+        ),
+        throwsFormatException,
+      );
+    }
+    await expectLater(
+      phone().restoreDetailed(
+        jsonEncode(
+          changed(
+            (e) => e
+              ..['notebooks'] = <Object>[]
+              ..remove('expenses'),
+          ),
+        ),
+      ),
+      throwsFormatException,
     );
-    await refused(
-      (e) => e
-        ..['notebooks'] = <Object>[]
-        ..remove('expenses'),
-    );
+  });
+
+  test('a private copy of a device book is not offered to others', () async {
+    final first = await both();
+    final second = phone();
+    await second.restoreDetailed((await first.backupAll()).text);
+    viewer = alice;
+    await second.reserveTransfer(alice);
+    await second.markTransferCheckpoint(alice, 'verified');
+    await second.completeTransfer(alice, bob);
+    await spend(second, 7);
+    final hers = (await second.backupAll()).text;
+    for (final other in [null, bob]) {
+      viewer = other;
+      final before = await prints(first);
+      final result = await first.restoreDetailed(hers);
+      expect(result.expenseConflicts, isEmpty);
+      expect(result.skippedReasons.join(), contains('حسابًا آخر'));
+      expect(await prints(first), before);
+    }
+  });
+
+  test('a copy for someone else can leave the expenses out', () async {
+    final ledger = await both();
+    final copy = await ledger.backupAll(includeExpenses: false);
+    expect(jsonDecode(copy.text), isNot(contains('expenses')));
+    // The expenses still have no copy.
+    await ledger.markBackedUp(copy.fingerprint);
+    expect((await ledger.backupStatus()).hasUnbackedChanges, isTrue);
+    final only = phone();
+    await spend(only);
+    await expectLater(only.backupAll(includeExpenses: false), throwsStateError);
   });
 
   test('a new expense needs a new backup', () async {
@@ -354,6 +400,74 @@ void main() {
       expect(sent, isNot(contains(trace)));
     }
     expect(await ledger.backup(), isNot(contains(book['id'] as String)));
+  });
+
+  testWidgets('sharing says the expenses are in the copy', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late LocalLedgerStore ledger;
+    await tester.runAsync(() async => ledger = await both());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: LocalLedgerScreen(store: ledger),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+    }
+
+    await settle();
+    final screen = tester.state(find.byType(LocalLedgerScreen)) as dynamic;
+    final asked = screen.backup() as Future<void>;
+    await settle();
+    expect(find.text('تضمين «مصروفاتي»'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await settle();
+    await asked;
+  });
+
+  testWidgets('the first expense without a notebook can be backed up', (
+    tester,
+  ) async {
+    late LocalLedgerStore ledger;
+    await tester.runAsync(() async {
+      ledger = phone();
+      await ledger.database;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: LocalLedgerScreen(store: ledger),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+    }
+
+    await settle();
+    final screen = tester.state(find.byType(LocalLedgerScreen)) as dynamic;
+    expect(screen.canBackUp, isFalse);
+    final saved = spend(ledger);
+    await settle();
+    await saved;
+    await settle();
+    expect(screen.canBackUp, isTrue);
   });
 
   testWidgets('a restored copy asks before replacing the expenses', (

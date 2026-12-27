@@ -38,6 +38,12 @@ class ExpenseStore {
     return all.books;
   }
 
+  /// The currency to start on before anything is recorded.
+  Future<String> firstCurrency() async =>
+      (await ledger.openNotebook(await ledger.database))?['currency']
+          as String? ??
+      'YER';
+
   /// Changes one book, or the first one when [bookId] is not given, and
   /// saves it only if [action] succeeds. The first change creates the book.
   Future<T> edit<T>(
@@ -56,11 +62,14 @@ class ExpenseStore {
         final open = await ledger.openNotebook(txn);
         book = ExpenseBook.create(
           currency: open?['currency'] as String? ?? 'YER',
-          // A transfer that has not finished may still be cancelled; the
-          // book follows the notebook once it completes.
-          ownerId: open?['transfer_state'] == 'complete'
-              ? open!['owner_id'] as String?
-              : null,
+          // Beside a local notebook it stays the device's, and follows the
+          // notebook once a transfer completes. Without one it is private
+          // to whoever is signed in, so the next person does not see it.
+          ownerId: switch (open?['transfer_state']) {
+            null => ledger.signedInId,
+            'complete' => open!['owner_id'] as String?,
+            _ => null,
+          },
           now: _clock(),
         );
       }
