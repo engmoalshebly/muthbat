@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { requireUser } from "../_shared/auth.ts";
 import { optionsResponse } from "../_shared/cors.ts";
+import { forgetDaraiCustomer } from "../_shared/darai.ts";
 import { errorResponse, json, rateLimitResponse, readJson, requirePost } from "../_shared/http.ts";
 import { passwordProofFailure } from "../_shared/password-proof.ts";
 import { enforceRateLimits, RateLimitExceededError } from "../_shared/rate-limit.ts";
@@ -97,6 +98,10 @@ Deno.serve(async (request: Request) => {
     const { error: closeError } = await admin.rpc("service_close_user_account", { p_user_id: user.id });
     if (closeError) throw closeError;
     await removeStoredFiles(admin, user.id, (stores ?? []).map((s: { id: string }) => s.id));
+    // Best effort too: Darai being down must not keep an account open.
+    await forgetDaraiCustomer(user.id).catch((error) => {
+      console.error("[delete-account] could not clear the assistant profile", error instanceof Error ? error.message : "");
+    });
     // Soft delete: the row keeps its id for financial records, loses its
     // phone/email/password, and every session and refresh token is revoked.
     const { error: deleteError } = await admin.auth.admin.deleteUser(user.id, true);

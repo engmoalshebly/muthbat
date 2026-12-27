@@ -22,6 +22,11 @@ Production-ready Edge Functions implemented under Deno runtime with full TypeScr
    - Saves and reads the opt-in cloud copy of a device notebook.
    - Encrypts with a key derived from `PHONE_ENCRYPTION_KEY`, bound to the account.
 
+3. **`assistant-identity`**
+   - Signs a 14-minute token holding the caller's account number, for the app's connection to Darai.
+   - With `share_profile: true` writes the caller's own profile in Darai: a merchant's name, phone and photo, or a customer's name.
+   - Needs `DARAI_CHANNEL_SECRET`; answers 503 without it. `delete-account` uses the same secret to clear that profile.
+
 3. **`signed-document-upload`**
    - Creates temporary signed upload sessions for `ledger-documents`.
    - Validates MIME type and max size (10 MiB).

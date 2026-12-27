@@ -125,6 +125,7 @@ jobs:
           supabase/functions/phone-password-signup/index_test.ts
           supabase/functions/delete-account/index_test.ts
           supabase/functions/change-password/index_test.ts
+          supabase/functions/assistant-identity/index_test.ts
           supabase/functions/generate-statement/format_test.ts
           supabase/functions/_shared/pdf_text_test.ts
           supabase/functions/notebook-backup/backup_crypto_test.ts

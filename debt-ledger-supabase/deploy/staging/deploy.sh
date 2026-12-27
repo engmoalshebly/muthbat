@@ -75,6 +75,7 @@ supabase secrets set --env-file "$env_file"
 functions=(
   phone-password-signup
   delete-account change-password bootstrap-user-contact combine-statements customer-directory customer-contacts local-notebook-import notebook-backup
+  assistant-identity
   finalize-document-upload generate-statement member-invite
   process-automation-rules process-notification-outbox send-whatsapp-otp
   signed-document-upload verify-statement verify-whatsapp-otp

@@ -29,6 +29,10 @@ project, staging secrets, test OTPs, or direct-signup bypass.
 - The assistant is hidden unless `DARAI_BASE_URL`, `DARAI_CHANNEL_ID` and
   `DARAI_APP_ID` are passed as `--dart-define`; production
   never accepts the development chat server.
+- `assistant-identity` and the `DARAI_CHANNEL_SECRET` function secret must be on
+  the project before that build is distributed: signed-in users reach the
+  assistant only through them. The privacy page must be the current one, since
+  a merchant's name, phone and photo go to Darai with their first question.
 - The OpenWA host runs with `STORE_OUTGOING_MESSAGE_BODY=false` (set by
   `docker-compose.staging.yml`) so OTP texts are not kept at rest.
 
