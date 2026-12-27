@@ -170,6 +170,54 @@ void main() {
     expect(service.client.told, ['سؤال']);
   });
 
+  test('a signed-in person connects as themselves', () async {
+    final identity = FakeIdentity();
+    final store = MemoryStore();
+    AssistantController open() => testAssistant(
+      service,
+      store: store,
+      identity: identity,
+      visitorName: () => 'سارة',
+    );
+    var assistant = open();
+    await assistant.connect();
+    expect(await service.client.getIdentityToken!(), 'signed');
+    service.client.ready();
+    expect(identity.shared, 0, reason: 'nothing was asked');
+    await assistant.send('سؤال');
+    expect(identity.shared, 1);
+    // The server names them; the app does not say who they are.
+    expect(service.client.told, ['سؤال']);
+    service.client.accept(service.client.sent.single.$1);
+    await settle();
+    assistant.dispose();
+
+    // The service kept the profile, so opening the app sends nothing.
+    assistant = open();
+    await assistant.connect();
+    expect(identity.shared, 1);
+    await assistant.send('سؤال دون إنترنت');
+    expect(identity.shared, 2);
+    await settle();
+    assistant.dispose();
+
+    // A question that waited brings the profile along.
+    assistant = open();
+    await assistant.connect();
+    expect(identity.shared, 3);
+    expect(service.client.told, ['سؤال دون إنترنت']);
+    assistant.dispose();
+
+    // Signed out of the server, the notebook goes on as a visitor.
+    identity.available = false;
+    assistant = open();
+    addTearDown(assistant.dispose);
+    await assistant.connect();
+    expect(service.client.getIdentityToken, isNull);
+    expect(service.client.told.first, 'name: سارة');
+    expect(identity.shared, 3);
+  });
+
   test('names the person as their workspace does, never a stand-in', () {
     AuthState auth(String type, {String? name, String? asCustomer}) =>
         AuthState(

@@ -3,7 +3,7 @@ Deno.test("account deletion needs a session, an explicit confirmation and the pa
   const originalFetch = globalThis.fetch;
   const originalServe = Deno.serve;
   const env = new Map<string, string | undefined>();
-  for (const [key, value] of Object.entries({ SUPABASE_URL: "https://example.test", SUPABASE_ANON_KEY: "test-anon-key", SUPABASE_SERVICE_ROLE_KEY: "test-service-key" })) {
+  for (const [key, value] of Object.entries({ SUPABASE_URL: "https://example.test", SUPABASE_ANON_KEY: "test-anon-key", SUPABASE_SERVICE_ROLE_KEY: "test-service-key", DARAI_CHANNEL_SECRET: "test-channel-secret" })) {
     env.set(key, Deno.env.get(key));
     Deno.env.set(key, value);
   }
@@ -11,6 +11,8 @@ Deno.test("account deletion needs a session, an explicit confirmation and the pa
   const calls: string[] = [];
   let passwordAccepted = false;
   let blockers = { open_balances: 0, open_disputes: 0 };
+  const darai: string[] = [];
+  let daraiStatus = 200;
   let handler: (request: Request) => Promise<Response>;
   try {
     Deno.serve = ((callback: typeof handler) => { handler = callback; return {}; }) as unknown as typeof Deno.serve;
@@ -21,6 +23,12 @@ Deno.test("account deletion needs a session, an explicit confirmation and the pa
       const authorization = new Headers(request?.headers ?? init?.headers).get("authorization") ?? "";
       const reply = (data: unknown, status = 200) =>
         Promise.resolve(new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } }));
+      if (url.host === "darai-widget.prideidea.com") {
+        darai.push([method, url.pathname.split(userId)[1], typeof init?.body === "string" && init.body].filter(Boolean).join(" "));
+        return method === "DELETE"
+          ? Promise.resolve(new Response(null, { status: 204 }))
+          : reply({ data: { has_avatar: true } }, daraiStatus);
+      }
       if (url.pathname === "/auth/v1/user") {
         return authorization === "Bearer valid-user-token"
           ? reply({ id: userId, phone: "967777123456", aud: "authenticated" })
@@ -78,6 +86,16 @@ Deno.test("account deletion needs a session, an explicit confirmation and the pa
     if (tail[0] !== "password" || tail[1] !== "blockers" || tail[2] !== "stores" || tail[3] !== "close" ||
         tail[4] !== 'delete:{"should_soft_delete":true}') {
       throw new Error(`Deletion must close data then soft-delete the auth user, got ${tail.join(" > ")}`);
+    }
+    // The assistant's service loses the name, phone and photo as well.
+    const cleared = ["GET", 'PUT {"name":"حساب محذوف","custom_fields":{"phone":""}}', "PUT /avatar", "DELETE /avatar"];
+    if (JSON.stringify(darai) !== JSON.stringify(cleared)) throw new Error(`The assistant profile must be cleared, got ${darai.join(" > ")}`);
+    // Nothing to clear for someone it never knew, and its failure keeps no account open.
+    for (const status of [404, 503]) {
+      darai.length = 0;
+      daraiStatus = status;
+      if (await send("valid-user-token", ok) !== 200) throw new Error(`Deletion must succeed when Darai answers ${status}`);
+      if (darai.length !== 1) throw new Error(`Nothing more may be sent after ${status}, got ${darai.join(" > ")}`);
     }
   } finally {
     Deno.serve = originalServe;

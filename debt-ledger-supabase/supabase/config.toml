@@ -138,5 +138,8 @@ verify_jwt = true
 [functions.delete-account]
 verify_jwt = true
 
+[functions.assistant-identity]
+verify_jwt = true
+
 [functions.change-password]
 verify_jwt = true

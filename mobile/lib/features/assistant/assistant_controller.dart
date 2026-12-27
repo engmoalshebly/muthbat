@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../core/services/network_status.dart';
 import '../auth/presentation/controllers/auth_controller.dart';
 import 'data/assistant_channel.dart';
+import 'data/assistant_identity.dart';
 import 'data/assistant_message.dart';
 import 'data/assistant_store.dart';
 
@@ -70,13 +71,20 @@ typedef AssistantClientBuilder =
       required DaraiChatConfig config,
       required FlutterSecureStorage storage,
       required void Function(Map<String, dynamic>) onEvent,
+      Future<String> Function()? getIdentityToken,
     });
 
 DaraiChatClient _daraiClient({
   required DaraiChatConfig config,
   required FlutterSecureStorage storage,
   required void Function(Map<String, dynamic>) onEvent,
-}) => DaraiChatClient(config: config, storage: storage, onEvent: onEvent);
+  Future<String> Function()? getIdentityToken,
+}) => DaraiChatClient(
+  config: config,
+  storage: storage,
+  onEvent: onEvent,
+  getIdentityToken: getIdentityToken,
+);
 
 /// Builds the connection to the service; tests put their own in its place.
 final assistantClientProvider = Provider<AssistantClientBuilder>(
@@ -92,6 +100,7 @@ class AssistantController extends StateNotifier<AssistantState>
     required this.config,
     required this.store,
     this.buildClient = _daraiClient,
+    this.identity,
     this.visitorName,
     this.networkChanges,
     this.replyLimit = const Duration(seconds: 90),
@@ -111,7 +120,10 @@ class AssistantController extends StateNotifier<AssistantState>
   final AssistantStore store;
   final AssistantClientBuilder buildClient;
 
-  /// The name the person is shown under in the service's inbox.
+  /// Connects a signed-in person as themselves.
+  final AssistantIdentity? identity;
+
+  /// The name anyone else is shown under in the service's inbox.
   final String? Function()? visitorName;
 
   /// Whether the phone has any network, each time that changes.
@@ -127,6 +139,9 @@ class AssistantController extends StateNotifier<AssistantState>
   String draft = '';
 
   DaraiChatClient? _client;
+
+  /// [_client] connects through [identity], not as a visitor.
+  bool _signed = false;
   StreamSubscription<bool>? _network;
   Future<void>? _ready;
   Timer? _replyTimer;
@@ -194,9 +209,13 @@ class AssistantController extends StateNotifier<AssistantState>
     ]);
   }
 
-  /// Only someone who asks something is named to the service, not everyone who
-  /// opens the app.
+  /// Only someone who asks something is described to the service, not everyone
+  /// who opens the app.
   void _introduce(DaraiChatClient client) {
+    if (_signed) {
+      unawaited(identity!.shareProfile());
+      return;
+    }
     final name = visitorName?.call();
     if (name != null) client.introduce(name);
   }
@@ -285,6 +304,7 @@ class AssistantController extends StateNotifier<AssistantState>
   }
 
   void _connect() {
+    _signed = identity?.available ?? false;
     late final DaraiChatClient client;
     client = buildClient(
       config: config,
@@ -292,20 +312,27 @@ class AssistantController extends StateNotifier<AssistantState>
       onEvent: (event) {
         if (mounted && identical(client, _client)) _handle(event);
       },
+      getIdentityToken: _signed ? identity!.token : null,
     );
     _client = client;
     _resume(client, state.messages);
     unawaited(client.connect());
   }
 
-  /// Names whoever has asked before, and sends the questions that were still
-  /// waiting when the app was closed.
+  /// Sends the questions that were still waiting when the app was closed. A
+  /// visitor who asked before is named again; the profile of a signed-in person
+  /// is kept by the service and goes only with a question.
   void _resume(DaraiChatClient client, List<AssistantMessage> messages) {
-    if (messages.any((message) => message.fromUser)) _introduce(client);
-    for (final message in messages) {
-      if (message.fromUser && message.delivery == AssistantDelivery.waiting) {
-        client.sendText(message.text, id: message.id);
-      }
+    final waiting = messages.where(
+      (message) =>
+          message.fromUser && message.delivery == AssistantDelivery.waiting,
+    );
+    if (waiting.isNotEmpty ||
+        (!_signed && messages.any((message) => message.fromUser))) {
+      _introduce(client);
+    }
+    for (final message in waiting) {
+      client.sendText(message.text, id: message.id);
     }
   }
 
@@ -512,6 +539,19 @@ final assistantProvider =
         config: config,
         store: AssistantStore(owner ?? ''),
         buildClient: ref.watch(assistantClientProvider),
+        identity: owner == null
+            ? null
+            : AssistantIdentity(
+                owner,
+                profile: () {
+                  final auth = ref.read(authControllerProvider);
+                  return (
+                    assistantVisitorName(auth),
+                    auth.phoneNumber,
+                    auth.avatarPath,
+                  );
+                },
+              ),
         visitorName: () =>
             assistantVisitorName(ref.read(authControllerProvider)),
         networkChanges: Connectivity().onConnectivityChanged.map(
