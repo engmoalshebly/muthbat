@@ -16,6 +16,7 @@ import '../../../shared/widgets/account_components.dart';
 import '../../auth/presentation/controllers/auth_controller.dart';
 import '../../customer/data/models/customer_summary_model.dart';
 import '../../merchant/presentation/widgets/business_logo_avatar.dart';
+import '../../ratings/rating_widgets.dart';
 import '../data/profile_sharing.dart';
 
 /// Reads and saves the choice; replaced in tests.
@@ -267,6 +268,8 @@ class _LinkRequestCardState extends ConsumerState<LinkRequestCard> {
                           color: AppColors.textSecondary,
                         ),
                       ),
+                    if (request.businessRating case final rating?)
+                      StoreAverage(rating),
                   ],
                 ),
               ),

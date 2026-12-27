@@ -6,6 +6,7 @@ import '../../../core/config/supabase_config.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/saved_pages.dart';
 import '../../../core/security/cloud_session.dart';
+import '../../ratings/ratings_repository.dart';
 
 String? _text(Object? value) {
   final text = value?.toString().trim();
@@ -40,6 +41,8 @@ class StoreProfile {
     this.since,
     this.disputesWaitingStore = 0,
     this.disputesWaitingMe = 0,
+    this.rating,
+    this.hasRatings = false,
   });
 
   factory StoreProfile.fromMap(Map<String, dynamic> map) => StoreProfile(
@@ -52,6 +55,8 @@ class StoreProfile {
     since: DateTime.tryParse(map['since']?.toString() ?? ''),
     disputesWaitingStore: (map['disputes_waiting_store'] as num?)?.toInt() ?? 0,
     disputesWaitingMe: (map['disputes_waiting_me'] as num?)?.toInt() ?? 0,
+    rating: StoreRating.fromMap(map['rating']),
+    hasRatings: map.containsKey('rating'),
   );
 
   final String name;
@@ -63,6 +68,10 @@ class StoreProfile {
   final DateTime? since;
   final int disputesWaitingStore;
   final int disputesWaitingMe;
+  final StoreRating? rating;
+
+  /// False for an answer saved before stores were rated.
+  final bool hasRatings;
 }
 
 /// Reads both profiles. The last answer is kept in the account's encrypted
