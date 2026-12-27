@@ -81,7 +81,7 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
   static const accountRoutes = {
     AppRoutes.notifications,
     AppRoutes.customerHome,
-    AppRoutes.daraiChat,
+    AppRoutes.assistant,
     AppRoutes.businessSetup,
     AppRoutes.changePassword,
     '/account-screen',

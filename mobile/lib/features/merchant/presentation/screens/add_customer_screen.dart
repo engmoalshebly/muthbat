@@ -1,5 +1,7 @@
 import 'package:muthbat/app/theme/app_decorations.dart';
 import 'package:muthbat/app/theme/app_scale.dart';
+import '../../../../core/finance/amount_input_formatter.dart';
+import '../../../../core/finance/money.dart';
 import '../../../../core/validation/customer_phone.dart';
 import '../../../../app/theme/app_icons.dart';
 import 'package:muthbat/shared/widgets/top_notice.dart';
@@ -136,8 +138,7 @@ class _AddCustomerScreenState extends ConsumerState<AddCustomerScreen> {
 
     setState(() => _isSubmitting = true);
     final phone = rawPhone.isEmpty ? null : rawPhone;
-    final limitText = _limitController.text.trim();
-    final limit = limitText.isEmpty ? null : double.tryParse(limitText);
+    final limit = Money.tryParse(_limitController.text)?.toDouble();
     final note = _noteController.text.trim().isEmpty
         ? null
         : _noteController.text.trim();
@@ -350,6 +351,7 @@ class _AddCustomerScreenState extends ConsumerState<AddCustomerScreen> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
+                    inputFormatters: const [AmountInputFormatter()],
                     textInputAction: TextInputAction.next,
                     decoration: _decoration(
                       label: 'الحد الائتماني (اختياري)',
@@ -359,8 +361,8 @@ class _AddCustomerScreenState extends ConsumerState<AddCustomerScreen> {
                     validator: (value) {
                       final raw = value?.trim() ?? '';
                       if (raw.isEmpty) return null;
-                      final amount = double.tryParse(raw);
-                      if (amount == null || amount < 0) {
+                      final amount = Money.tryParse(raw);
+                      if (amount == null || amount.minorUnits < 0) {
                         return 'أدخل مبلغًا صحيحًا غير سالب';
                       }
                       return null;

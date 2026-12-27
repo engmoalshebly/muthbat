@@ -20,6 +20,7 @@ import 'package:muthbat/features/merchant/data/correction_refusals.dart';
 import 'package:muthbat/features/merchant/data/models/ledger_entry_item_model.dart';
 import 'package:muthbat/features/merchant/data/models/ledger_entry_model.dart';
 import 'package:muthbat/core/finance/amount_input_formatter.dart';
+import 'package:muthbat/core/finance/money.dart';
 import 'package:muthbat/shared/widgets/form_sheet_components.dart';
 import 'package:muthbat/shared/widgets/offline_note.dart';
 
@@ -429,8 +430,7 @@ class _AmendEntrySheetState extends State<AmendEntrySheet> {
     super.dispose();
   }
 
-  double? _parseNum(String raw) =>
-      double.tryParse(raw.trim().replaceAll(',', '').replaceAll('٫', '.'));
+  double? _parseNum(String raw) => Money.parseNumber(raw);
 
   double? get _parsed => _parseNum(_amount.text);
 

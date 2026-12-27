@@ -3,9 +3,10 @@ import 'package:flutter/services.dart';
 /// Keeps money, quantity and price fields numeric.
 ///
 /// Arabic-Indic (٠-٩) and Persian (۰-۹) digits typed on an Arabic keyboard
-/// become ASCII digits, the Arabic decimal and thousands separators become
-/// `.` and `,`, and any other character is dropped, so the value always
-/// reaches [Money] in a form it can parse.
+/// become ASCII digits, the Arabic decimal separator becomes `.`, the Arabic
+/// thousands separator and the Arabic comma become `,`, and any other
+/// character is dropped, so the value always reaches [Money] in a form it can
+/// parse.
 class AmountInputFormatter extends TextInputFormatter {
   const AmountInputFormatter();
 
@@ -21,7 +22,7 @@ class AmountInputFormatter extends TextInputFormatter {
         out.writeCharCode(0x30 + rune - 0x06F0);
       } else if (rune == 0x066B) {
         out.write('.');
-      } else if (rune == 0x066C) {
+      } else if (rune == 0x066C || rune == 0x060C) {
         out.write(',');
       } else {
         out.writeCharCode(rune);

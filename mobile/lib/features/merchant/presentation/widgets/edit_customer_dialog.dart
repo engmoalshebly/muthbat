@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/finance/amount_input_formatter.dart';
+import '../../../../core/finance/money.dart';
 import '../../../../core/finance/currency_info.dart';
 import '../../../auth/presentation/validators/auth_validators.dart';
 import '../../data/models/business_customer_model.dart';
@@ -45,8 +46,7 @@ class _EditCustomerDialogState extends State<EditCustomerDialog> {
       ? value.toStringAsFixed(0)
       : '$value';
 
-  static double? _amount(String value) =>
-      double.tryParse(value.replaceAll(',', '').trim());
+  static double? _amount(String value) => Money.tryParse(value)?.toDouble();
 
   @override
   void dispose() {
@@ -119,7 +119,7 @@ class _EditCustomerDialogState extends State<EditCustomerDialog> {
                 final raw = value?.trim() ?? '';
                 if (raw.isEmpty) return null;
                 final amount = _amount(raw);
-                return amount == null || !amount.isFinite || amount < 0
+                return amount == null || amount < 0
                     ? 'أدخل مبلغًا صحيحًا غير سالب'
                     : null;
               },

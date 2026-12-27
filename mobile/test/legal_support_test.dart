@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muthbat/app/theme/app_theme.dart';
 import 'package:muthbat/core/config/legal_support_config.dart';
-import 'package:muthbat/features/support/data/darai_chat_client.dart';
+import 'package:muthbat/features/assistant/data/assistant_channel.dart';
 import 'package:muthbat/shared/widgets/legal_support_sheets.dart';
 
 Widget _wrapRtl(Widget child) {
@@ -111,16 +111,11 @@ void main() {
       expect(find.text('فتح النسخة الكاملة على الويب'), findsOneWidget);
     });
 
-    testWidgets('openSupportSheet works even when Darai prod channel is absent', (
+    testWidgets('openSupportSheet works when the build has no assistant channel', (
       tester,
     ) async {
       expect(
-        DaraiChatConfig.resolve(
-          appEnv: 'prod',
-          baseUrl: '',
-          cId: '',
-          appId: '',
-        ),
+        assistantChannel,
         isNull,
       );
 

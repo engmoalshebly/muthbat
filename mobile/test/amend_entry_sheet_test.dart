@@ -135,10 +135,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<void> submit(WidgetTester tester) async {
+    Future<void> submit(WidgetTester tester, {String amount = '70'}) async {
       await tester.enterText(
         find.widgetWithText(TextFormField, 'المبلغ الصحيح'),
-        '70',
+        amount,
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'سبب التعديل'),
@@ -156,6 +156,15 @@ void main() {
       expect(closedWith, AmendmentOutcome.saved);
       expect(repository.sent.single['amount'], 70);
       expect(repository.sent.single['items'], isNull);
+    });
+
+    testWidgets('a comma in the corrected amount keeps its fraction', (
+      tester,
+    ) async {
+      final repository = _Repository();
+      await open(tester, repository);
+      await submit(tester, amount: '12,5');
+      expect(repository.sent.single['amount'], 12.5);
     });
 
     testWidgets('a refusal stays on screen and can be sent again as new', (

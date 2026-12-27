@@ -1,20 +1,20 @@
-import 'package:muthbat/app/theme/app_decorations.dart';
-import 'package:muthbat/shared/widgets/top_notice.dart';
-import 'package:muthbat/app/theme/app_scale.dart';
 import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_typography.dart';
-import '../data/darai_chat_client.dart';
+import 'darai_chat_client.dart';
+import 'darai_chat_theme.dart';
 
 class DaraiChatScreen extends StatefulWidget {
   const DaraiChatScreen({
     super.key,
     required this.config,
+    this.getIdentityToken,
+    this.theme,
+    this.textDirection = TextDirection.rtl,
+    this.clientBuilder,
     this.title = 'دردشة الدعم',
     this.welcomeTitle = 'أهلًا بك في داري',
     this.welcomeMessage = 'اكتب رسالتك وسنساعدك بكل سرور.',
@@ -22,6 +22,16 @@ class DaraiChatScreen extends StatefulWidget {
   });
 
   final DaraiChatConfig config;
+  final Future<String> Function()? getIdentityToken;
+  final ThemeData? theme;
+  final TextDirection textDirection;
+
+  /// Optional factory for testing or application-specific client adapters.
+  final DaraiChatClient Function(
+    void Function(Map<String, dynamic>),
+    DaraiChatConfig,
+  )?
+  clientBuilder;
   final String title;
   final String welcomeTitle;
   final String welcomeMessage;
@@ -31,7 +41,9 @@ class DaraiChatScreen extends StatefulWidget {
   State<DaraiChatScreen> createState() => _DaraiChatScreenState();
 }
 
-class _DaraiChatScreenState extends State<DaraiChatScreen> {
+class _DaraiChatScreenState extends State<DaraiChatScreen>
+    with WidgetsBindingObserver {
+  bool _foreground = true;
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
   final _imagePicker = ImagePicker();
@@ -46,8 +58,24 @@ class _DaraiChatScreenState extends State<DaraiChatScreen> {
   @override
   void initState() {
     super.initState();
-    _client = DaraiChatClient(onEvent: _handleEvent, config: widget.config);
+    WidgetsBinding.instance.addObserver(this);
+    _foreground =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _client =
+        widget.clientBuilder?.call(_handleEvent, widget.config) ??
+        DaraiChatClient(
+          onEvent: _handleEvent,
+          config: widget.config,
+          getIdentityToken: widget.getIdentityToken,
+        );
     unawaited(_client.connect());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) unawaited(_client.reconnect());
   }
 
   void _handleEvent(Map<String, dynamic> event) {
@@ -60,13 +88,16 @@ class _DaraiChatScreenState extends State<DaraiChatScreen> {
           _connected = true;
           _connectionState = 'متصل';
           _connectionError = null;
+        case 'connection.disconnected':
+          _connected = false;
+          _connectionState = 'جارٍ إعادة الاتصال';
         case 'connection.error':
           _connected = false;
           _connectionState = 'الاتصال غير متاح';
           _connectionError = event['message']?.toString();
         case 'message.ack':
           final id = event['id'];
-          if (id is String) _updateMessage(id, 'تم الإرسال');
+          if (id is String) _updateMessage(id, 'مقبولة');
         case 'system.error':
           final id = event['id'];
           final retryable = event['retryable'] == true;
@@ -129,7 +160,9 @@ class _DaraiChatScreenState extends State<DaraiChatScreen> {
       });
       _scrollToBottom();
     } on Object catch (error) {
-      TopNotice.of(context).showSnackBar(SnackBar(content: Text('تعذر إرسال الرسالة: $error')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('تعذر إرسال الرسالة: $error')));
     }
   }
 
@@ -167,7 +200,9 @@ class _DaraiChatScreenState extends State<DaraiChatScreen> {
       _scrollToBottom();
     } on Object catch (error) {
       if (!mounted) return;
-      TopNotice.of(context).showSnackBar(SnackBar(content: Text('تعذر رفع الصورة: $error')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('تعذر رفع الصورة: $error')));
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -194,7 +229,12 @@ class _DaraiChatScreenState extends State<DaraiChatScreen> {
 
   void _scrollToBottom({String? markReadId}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
+      if (!mounted ||
+          !_foreground ||
+          !_scrollController.hasClients ||
+          !(ModalRoute.of(context)?.isCurrent ?? true)) {
+        return;
+      }
       _scrollController
           .animateTo(
             _scrollController.position.maxScrollExtent,
@@ -202,13 +242,19 @@ class _DaraiChatScreenState extends State<DaraiChatScreen> {
             curve: Curves.easeOut,
           )
           .then((_) {
-            if (mounted && markReadId != null) _client.markRead(markReadId);
+            if (mounted &&
+                _foreground &&
+                markReadId != null &&
+                (ModalRoute.of(context)?.isCurrent ?? true)) {
+              _client.markRead(markReadId);
+            }
           });
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_client.dispose());
     _inputController.dispose();
     _scrollController.dispose();
@@ -217,38 +263,54 @@ class _DaraiChatScreenState extends State<DaraiChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Theme(
+      data: widget.theme ?? DaraiChatTheme.light(),
+      child: Directionality(
+        textDirection: widget.textDirection,
+        child: Builder(builder: (context) => _buildScreen(context)),
+      ),
+    );
+  }
+
+  Widget _buildScreen(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.white,
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        foregroundColor: Colors.white,
         titleSpacing: 0,
         title: Row(
           children: [
-            const CircleAvatar(
+            CircleAvatar(
               radius: 19,
-              backgroundColor: AppColors.primaryLight,
+              backgroundColor: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: .8),
               child: Icon(
                 Icons.support_agent_rounded,
-                color: AppColors.white,
+                color: Colors.white,
                 size: 23,
               ),
             ),
             const SizedBox(width: 11),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.title,
-                  style: AppTypography.titleMedium(color: AppColors.white),
-                ),
-                Text(
-                  'فريق داري',
-                  style: AppTypography.bodySmall(
-                    color: AppColors.textWhiteSecondary,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.titleMedium(color: Colors.white),
                   ),
-                ),
-              ],
+                  Text(
+                    'فريق داري',
+                    style: AppTypography.bodySmall(
+                      color: AppColors.textWhiteSecondary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -341,7 +403,9 @@ class _MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final incoming = message.incoming;
-    final color = incoming ? AppColors.white : AppColors.primaryContainer;
+    final color = incoming
+        ? Colors.white
+        : Theme.of(context).colorScheme.primaryContainer;
     return Align(
       alignment: incoming ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
@@ -360,11 +424,13 @@ class _MessageBubble extends StatelessWidget {
               bottomRight: Radius.circular(incoming ? 20 : 5),
             ),
             border: Border.all(
-              color: incoming ? AppColors.borderSubtle : AppColors.transparent,
+              color: incoming ? AppColors.borderSubtle : Colors.transparent,
             ),
             boxShadow: [
               BoxShadow(
-                color: AppColors.primary.withValues(alpha: .04),
+                color: Theme.of(
+                  context,
+                ).colorScheme.primary.withValues(alpha: .04),
                 blurRadius: 10,
                 offset: const Offset(0, 3),
               ),
@@ -375,7 +441,7 @@ class _MessageBubble extends StatelessWidget {
             children: [
               Text(
                 message.text,
-                textDirection: TextDirection.rtl,
+                textDirection: Directionality.of(context),
                 style: AppTypography.bodyLarge(),
               ),
               const SizedBox(height: 5),
@@ -386,9 +452,7 @@ class _MessageBubble extends StatelessWidget {
                     if (message.canRetry)
                       InkWell(
                         onTap: onRetry,
-                        borderRadius: BorderRadius.circular(
-                          AppDecorations.radiusSmall,
-                        ),
+                        borderRadius: BorderRadius.circular(8),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
@@ -404,11 +468,11 @@ class _MessageBubble extends StatelessWidget {
                       )
                     else
                       Icon(
-                        message.status == 'تم الإرسال'
+                        message.status == 'مقبولة'
                             ? Icons.done_all_rounded
                             : Icons.schedule_rounded,
                         size: 14,
-                        color: message.status == 'تم الإرسال'
+                        color: message.status == 'مقبولة'
                             ? AppColors.secondary
                             : AppColors.textMuted,
                       ),
@@ -505,21 +569,23 @@ class _WelcomePanel extends StatelessWidget {
             Container(
               width: 82,
               height: 82,
-              decoration: const BoxDecoration(
-                color: AppColors.primaryContainer,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.forum_rounded,
                 size: 38,
-                color: AppColors.primary,
+                color: Theme.of(context).colorScheme.primary,
               ),
             ),
             const SizedBox(height: 20),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: AppTypography.titleLarge(color: AppColors.primary),
+              style: AppTypography.titleLarge(
+                color: Theme.of(context).colorScheme.primary,
+              ),
             ),
             const SizedBox(height: 8),
             Text(
@@ -540,8 +606,8 @@ class _WelcomePanel extends StatelessWidget {
                 Text(
                   'اتصال آمن ومشفّر',
                   style: TextStyle(
-                    fontFamily: AppTypography.fontFamily,
-                    fontSize: AppTypeSize.caption,
+                    fontFamily: 'Tajawal',
+                    fontSize: 11,
                     color: AppColors.textMuted,
                   ),
                 ),
@@ -573,7 +639,7 @@ class _ChatComposer extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: const BoxDecoration(
-        color: AppColors.white,
+        color: Colors.white,
         border: Border(top: BorderSide(color: AppColors.borderSubtle)),
       ),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
@@ -613,9 +679,7 @@ class _ChatComposer extends StatelessWidget {
                 filled: true,
                 fillColor: AppColors.backgroundLight,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(
-                    AppDecorations.radiusLarge,
-                  ),
+                  borderRadius: BorderRadius.circular(22),
                   borderSide: BorderSide.none,
                 ),
                 contentPadding: const EdgeInsets.symmetric(
@@ -634,9 +698,11 @@ class _ChatComposer extends StatelessWidget {
                 onPressed: value.text.trim().isEmpty ? null : onSend,
                 tooltip: 'إرسال',
                 style: IconButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  disabledBackgroundColor: AppColors.primaryContainer,
-                  foregroundColor: AppColors.white,
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  disabledBackgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.primaryContainer,
+                  foregroundColor: Colors.white,
                   disabledForegroundColor: AppColors.textMuted,
                 ),
                 icon: const Icon(Icons.send_rounded),

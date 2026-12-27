@@ -329,7 +329,7 @@ jobs:
           RELEASE_SUPABASE_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           RELEASE_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           DARAI_BASE_URL: ${{ secrets.DARAI_BASE_URL }}
-          DARAI_CID: ${{ secrets.DARAI_CID }}
+          DARAI_CHANNEL_ID: ${{ secrets.DARAI_CHANNEL_ID }}
           DARAI_APP_ID: ${{ secrets.DARAI_APP_ID }}
           LEGAL_BASE_URL: ${{ vars.LEGAL_BASE_URL }}
           SUPPORT_EMAIL: ${{ vars.SUPPORT_EMAIL }}
@@ -349,7 +349,7 @@ jobs:
           [ -n "${SUPPORT_EMAIL:-}" ] && extra_defines+=(--dart-define="SUPPORT_EMAIL=$SUPPORT_EMAIL")
           [ -n "${SUPPORT_WHATSAPP:-}" ] && extra_defines+=(--dart-define="SUPPORT_WHATSAPP=$SUPPORT_WHATSAPP")
           [ -n "${DARAI_BASE_URL:-}" ] && extra_defines+=(--dart-define="DARAI_BASE_URL=$DARAI_BASE_URL")
-          [ -n "${DARAI_CID:-}" ] && extra_defines+=(--dart-define="DARAI_CID=$DARAI_CID")
+          [ -n "${DARAI_CHANNEL_ID:-}" ] && extra_defines+=(--dart-define="DARAI_CHANNEL_ID=$DARAI_CHANNEL_ID")
           [ -n "${DARAI_APP_ID:-}" ] && extra_defines+=(--dart-define="DARAI_APP_ID=$DARAI_APP_ID")
           dart tool/prepare_release_plugin_registrant.dart
           flutter build appbundle --release --no-pub \

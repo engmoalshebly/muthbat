@@ -25,6 +25,10 @@ import '../../../../app/theme/app_icons.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../auth/presentation/widgets/workspace_switcher.dart';
 import '../../../../shared/widgets/muthbat_bottom_nav.dart';
+import '../../../assistant/assistant_controller.dart';
+import '../../../assistant/data/assistant_channel.dart';
+import '../../../assistant/presentation/assistant_mark.dart';
+import '../../../assistant/presentation/assistant_view.dart';
 import '../../../../core/finance/currency_info.dart';
 import '../../../../core/sync/sync_engine.dart';
 import '../../../../core/config/env.dart';
@@ -187,6 +191,45 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
 
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
+      extendBody: true,
+      bottomNavigationBar: MuthbatBottomNav(
+        currentIndex: _selectedTab,
+        onTap: (tab) => setState(() => _selectedTab = tab),
+        items: const [
+          MuthbatNavItem(
+            icon: Icons.home_outlined,
+            selectedIcon: AppIcons.home,
+            label: 'الرئيسية',
+          ),
+          MuthbatNavItem(
+            icon: AppIcons.store,
+            selectedIcon: Icons.storefront_rounded,
+            label: 'بقالاتي',
+          ),
+          MuthbatNavItem(
+            icon: AppIcons.receipt,
+            selectedIcon: Icons.receipt_long_rounded,
+            label: 'القيود',
+          ),
+          MuthbatNavItem(
+            icon: AppIcons.settings,
+            selectedIcon: Icons.settings_rounded,
+            label: 'الإعدادات',
+          ),
+        ],
+        action: ref.watch(assistantChannelProvider) == null
+            ? null
+            : MuthbatNavAction(
+                label: 'المساعد',
+                emblem: const AssistantMark(),
+                badge: ref.watch(assistantProvider.select((s) => s.unread)),
+                onTap: () => Navigator.pushNamed(
+                  context,
+                  AppRoutes.assistant,
+                  arguments: AssistantAudience.customer,
+                ),
+              ),
+      ),
       appBar: AppBar(
         automaticallyImplyLeading: false,
         toolbarHeight: 20 + MediaQuery.textScalerOf(context).scale(38),
@@ -283,16 +326,6 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
               child: _buildBody(state, authState),
             ),
           ),
-        ],
-      ),
-      bottomNavigationBar: MuthbatBottomNav(
-        currentIndex: _selectedTab,
-        onTap: (index) => setState(() => _selectedTab = index),
-        items: const [
-          MuthbatNavItem(icon: Icons.home_rounded, label: 'الرئيسية'),
-          MuthbatNavItem(icon: Icons.storefront_outlined, label: 'بقالاتي'),
-          MuthbatNavItem(icon: Icons.receipt_long_outlined, label: 'القيود'),
-          MuthbatNavItem(icon: Icons.settings_outlined, label: 'الإعدادات'),
         ],
       ),
     );
@@ -550,7 +583,10 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     if (neverRead && state.isOffline) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 80),
+        padding: EdgeInsets.only(
+          top: 80,
+          bottom: MuthbatBottomNav.clearanceOf(context),
+        ),
         children: [
           OfflinePlaceholder(
             title: 'تظهر حساباتك هنا بعد أول اتصال',
@@ -563,7 +599,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     if (neverRead && state.errorMessage != null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(AppSpace.section),
+        padding: const EdgeInsets.all(
+          AppSpace.section,
+        ).copyWith(bottom: MuthbatBottomNav.clearanceOf(context)),
         children: [
           const SizedBox(height: 20),
           const SizedBox(height: 60),
@@ -604,7 +642,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     if (!state.hasCustomerAccount) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(AppSpace.section),
+        padding: const EdgeInsets.all(
+          AppSpace.section,
+        ).copyWith(bottom: MuthbatBottomNav.clearanceOf(context)),
         children: [
           if (_showsSavedData(state)) _savedDataNote(state),
           const SizedBox(height: 80),
@@ -688,7 +728,9 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     // 4. المحتوى الحقيقي
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: EdgeInsets.only(
+        bottom: MuthbatBottomNav.clearanceOf(context) + 8,
+      ),
       children: [
         if (_selectedTab == 0)
           CustomerBalanceOverview(summaries: state.summaries),
@@ -1256,7 +1298,10 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
                 icon: Icons.support_agent_rounded,
                 title: 'التواصل مع الدعم',
                 subtitle: 'المساعدة الفنية والاستفسارات',
-                onTap: () => openSupportSheet(context),
+                onTap: () => openSupportSheet(
+                  context,
+                  audience: AssistantAudience.customer,
+                ),
               ),
               _accountAction(
                 icon: Icons.confirmation_number_outlined,

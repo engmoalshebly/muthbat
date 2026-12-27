@@ -29,8 +29,8 @@ import '../../features/merchant/presentation/screens/advanced_accounting_screen.
 import '../../features/splash/presentation/screens/splash_screen.dart';
 import '../../features/store_cash/presentation/store_cash_screen.dart';
 import '../../features/sync/presentation/rejected_operations_screen.dart';
-import '../../features/support/data/darai_chat_client.dart';
-import '../../features/support/presentation/darai_chat_screen.dart';
+import '../../features/assistant/data/assistant_channel.dart';
+import '../../features/assistant/presentation/assistant_view.dart';
 
 /// مسارات التنقل المعتمدة في تطبيق «مُثبَت | MUTHBAT»
 class AppRoutes {
@@ -58,7 +58,7 @@ class AppRoutes {
   static const String changePassword = '/change-password';
   static const String appLockSettings = '/app-lock-settings';
   static const String rejectedOperations = '/rejected-operations';
-  static const String daraiChat = '/darai-chat';
+  static const String assistant = '/assistant';
   static const String notifications = '/notifications';
   static const String automationSettings = '/automation-settings';
   static const String advancedAccounting = '/advanced-accounting';
@@ -108,16 +108,16 @@ class AppRoutes {
           builder: (_) => const WelcomeScreen(),
           settings: settings,
         );
-      case daraiChat:
+      case assistant:
         return _guardedRoute(
-          // Unreachable from the UI when no channel is configured; falls
-          // back to the entry screen instead of a development server.
-          builder: (_) {
-            final config = DaraiChatConfig.current;
-            return config == null
-                ? const WelcomeScreen()
-                : DaraiChatScreen(config: config);
-          },
+          // Unreachable from the UI when no channel is configured.
+          builder: (_) => assistantChannel == null
+              ? const WelcomeScreen()
+              : AssistantScreen(
+                  audience: settings.arguments == AssistantAudience.customer
+                      ? AssistantAudience.customer
+                      : AssistantAudience.merchant,
+                ),
           settings: settings,
         );
       case rejectedOperations:

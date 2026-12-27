@@ -17,6 +17,7 @@ import {
   deliverOtpWithFailover,
   resolveOtpProviders,
 } from "../_shared/otp-provider.ts";
+import { otpTotalLimits } from "../_shared/otp-total-limit.ts";
 
 interface SendOtpRequest {
   phone: string;
@@ -113,6 +114,26 @@ Deno.serve(async (request: Request) => {
         return rateLimitResponse(request, error.retryAfterSeconds);
       }
       throw error;
+    }
+
+    // Counted after the limits above, so a caller they refuse uses none of
+    // the total. This caller did nothing wrong, so the answer is that sending
+    // is unavailable, not that they tried too often.
+    try {
+      await enforceRateLimits(otpTotalLimits());
+    } catch (error) {
+      if (!(error instanceof RateLimitExceededError)) throw error;
+      console.error(
+        "WhatsApp OTP total limit reached; no codes are sent for",
+        error.retryAfterSeconds,
+        "seconds",
+      );
+      return errorResponse(
+        request,
+        503,
+        "otp_delivery_unavailable",
+        "OTP delivery is currently unavailable.",
+      );
     }
 
     const admin = serviceClient();

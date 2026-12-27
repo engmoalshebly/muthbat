@@ -8,7 +8,7 @@ class Money {
   const Money.fromMinorUnits(this.minorUnits);
 
   factory Money.fromText(String value) {
-    final normalized = _asciiDigits(value.trim()).replaceAll(',', '');
+    final normalized = _plainNumber(value);
     if (!RegExp(r'^-?\d+(\.\d{1,4})?$').hasMatch(normalized)) {
       throw const FormatException('Invalid monetary amount');
     }
@@ -22,8 +22,28 @@ class Money {
     return Money.fromMinorUnits(negative ? -minor : minor);
   }
 
+  /// The number in a typed [value], or null when it holds none. For
+  /// quantities and prices, which may be finer than [scale] allows.
+  static double? parseNumber(String value) =>
+      double.tryParse(_plainNumber(value));
+
+  static final RegExp _thousands = RegExp(r'^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$');
+  static final RegExp _decimalComma = RegExp(r'^-?(\d+,\d{1,2}|0+,\d+)$');
+
+  /// Many keyboards offer a comma where others offer a point. Between
+  /// thousands ("1,250") it is dropped, and where it can only be a decimal
+  /// point ("12,5", "0,250") it is read as one. Dropping it everywhere saved
+  /// "12,5" as 125. Any other comma ("1250,500") could mean two amounts, so it
+  /// stays, and the text is refused as not an amount.
+  static String _plainNumber(String value) {
+    final text = _asciiDigits(value.trim());
+    if (!text.contains(',')) return text;
+    if (_thousands.hasMatch(text)) return text.replaceAll(',', '');
+    return _decimalComma.hasMatch(text) ? text.replaceFirst(',', '.') : text;
+  }
+
   /// Arabic keyboards type Arabic-Indic (٠-٩) or Persian (۰-۹) digits and
-  /// the Arabic decimal separator; read them as the ASCII equivalents.
+  /// the Arabic separators; read them as the ASCII equivalents.
   static String _asciiDigits(String value) {
     final out = StringBuffer();
     for (final rune in value.runes) {
@@ -33,7 +53,7 @@ class Money {
         out.writeCharCode(0x30 + rune - 0x06F0);
       } else if (rune == 0x066B) {
         out.write('.');
-      } else if (rune == 0x066C) {
+      } else if (rune == 0x066C || rune == 0x060C) {
         out.write(',');
       } else {
         out.writeCharCode(rune);

@@ -203,7 +203,7 @@ POST /rest/v1/rpc/create_business
 قيم `p_scope`:
 
 - `business_customer`: يحتاج `p_business_customer_id`.
-- `customer_consolidated`: يخص العميل المسجل؛ لا تقبل قيمة `p_business_customer_id` ولا تعدد عملات.
+- `customer_consolidated`: يخص العميل المسجل؛ لا تقبل قيمة `p_business_customer_id` ولا تعدد عملات. يجمع قيود المتاجر التي قبل العميل ارتباطها فقط (`link_status = linked`).
 
 ### 4.5 المحاسبة
 
