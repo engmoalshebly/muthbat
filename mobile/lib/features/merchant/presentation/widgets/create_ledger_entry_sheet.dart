@@ -451,12 +451,6 @@ class _CreateLedgerEntrySheetState
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _buildAmountInput(),
-                      if (isDebt) ...[
-                        const SizedBox(height: 12),
-                        // In sight: without a date the customer gets no
-                        // reminder.
-                        _buildDueDatePicker(),
-                      ],
                       const SizedBox(height: 14),
                       _fieldLabel(isDebt ? 'نوع الدين' : 'طريقة السداد'),
                       const SizedBox(height: 6),
@@ -517,37 +511,52 @@ class _CreateLedgerEntrySheetState
                     border: Border.all(color: AppColors.borderLight),
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: ExpansionTile(
-                    shape: const Border(),
-                    collapsedShape: const Border(),
-                    dense: true,
-                    visualDensity: VisualDensity.compact,
-                    tilePadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 2,
-                    ),
-                    leading: const Icon(Icons.tune_rounded, size: 19),
-                    title: const Text(
-                      'تفاصيل إضافية',
-                      style: TextStyle(
-                        fontSize: AppTypeSize.body,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    subtitle: const Text(
-                      'المرفقات · اختياري',
-                      style: TextStyle(
-                        fontSize: AppTypeSize.caption,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    maintainState: true,
+                  child: Column(
                     children: [
-                      AttachmentPickerWidget(
-                        onFileSelected: (file) =>
-                            setState(() => _attachedFile = file),
-                        label: 'إرفاق فاتورة أو سند قبض',
+                      // Quiet but in sight: without a date the customer gets
+                      // no reminder.
+                      if (isDebt) ...[
+                        _buildDueDatePicker(),
+                        const Divider(height: 1, color: AppColors.borderLight),
+                      ],
+                      ExpansionTile(
+                        shape: const Border(),
+                        collapsedShape: const Border(),
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        tilePadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 2,
+                        ),
+                        leading: const Icon(Icons.tune_rounded, size: 19),
+                        title: const Text(
+                          'تفاصيل إضافية',
+                          style: TextStyle(
+                            fontSize: AppTypeSize.body,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        subtitle: const Text(
+                          'المرفقات · اختياري',
+                          style: TextStyle(
+                            fontSize: AppTypeSize.caption,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          16,
+                          0,
+                          16,
+                          16,
+                        ),
+                        maintainState: true,
+                        children: [
+                          AttachmentPickerWidget(
+                            onFileSelected: (file) =>
+                                setState(() => _attachedFile = file),
+                            label: 'إرفاق فاتورة أو سند قبض',
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -1056,71 +1065,39 @@ class _CreateLedgerEntrySheetState
   /// منتقي تاريخ الاستحقاق
   Widget _buildDueDatePicker() {
     final dueDate = _dueDate;
-    final radius = BorderRadius.circular(AppDecorations.radiusMedium);
     return Material(
-      color: AppColors.backgroundLight,
-      shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: const BorderSide(color: AppColors.borderLight),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: InkWell(
-              borderRadius: radius,
-              onTap: _isSubmitting ? null : _pickDueDate,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.calendar_month_rounded,
-                        size: 20,
-                        color: dueDate != null
-                            ? AppColors.primary
-                            : AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          dueDate == null
-                              ? 'تاريخ الاستحقاق (اختياري)'
-                              : 'يستحق في ${DateFormat('yyyy/MM/dd', 'ar').format(dueDate)}',
-                          style: TextStyle(
-                            fontSize: AppTypeSize.label,
-                            fontWeight: dueDate != null
-                                ? FontWeight.w500
-                                : FontWeight.w400,
-                            color: dueDate != null
-                                ? AppColors.textPrimary
-                                : AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+      color: Colors.transparent,
+      child: ListTile(
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        minTileHeight: 48,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+        enabled: !_isSubmitting,
+        onTap: _pickDueDate,
+        leading: const Icon(Icons.event_outlined, size: 19),
+        title: Text(
+          dueDate == null
+              ? 'تاريخ الاستحقاق (اختياري)'
+              : 'يستحق في ${DateFormat('yyyy/MM/dd', 'ar').format(dueDate)}',
+          style: TextStyle(
+            fontSize: AppTypeSize.body,
+            fontWeight: FontWeight.w500,
+            color: dueDate == null ? AppColors.textSecondary : null,
+          ),
+        ),
+        trailing: dueDate == null
+            ? null
+            : IconButton(
+                tooltip: 'إزالة تاريخ الاستحقاق',
+                onPressed: _isSubmitting
+                    ? null
+                    : () => setState(() => _dueDate = null),
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: AppColors.textMuted,
                 ),
               ),
-            ),
-          ),
-          if (dueDate != null)
-            IconButton(
-              tooltip: 'إزالة تاريخ الاستحقاق',
-              onPressed: _isSubmitting
-                  ? null
-                  : () => setState(() => _dueDate = null),
-              icon: const Icon(
-                Icons.close_rounded,
-                size: 18,
-                color: AppColors.textMuted,
-              ),
-            ),
-        ],
       ),
     );
   }

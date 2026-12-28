@@ -81,6 +81,12 @@ Future<_RecordingRepository> _open(WidgetTester tester) async {
   return repository;
 }
 
+Future<void> _tapInView(WidgetTester tester, Finder target) async {
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+}
+
 Future<void> _save(WidgetTester tester, String button) async {
   await tester.tap(find.text(button));
   await tester.pumpAndSettle();
@@ -93,19 +99,18 @@ void main() {
     tester,
   ) async {
     final repository = await _open(tester);
-    // Under the amount, without opening the extra details.
+    // Below the main fields, without opening the extra details.
     expect(find.text(_empty).hitTestable(), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.text(_empty)).dy,
-      greaterThan(tester.getTopLeft(find.byType(TextFormField).first).dy),
-    );
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top(_empty), greaterThan(top('الأصناف')));
+    expect(top(_empty), lessThan(top('تفاصيل إضافية')));
 
     await tester.enterText(find.byType(TextFormField).at(0), '100');
     await tester.enterText(find.byType(TextFormField).at(1), 'Goods');
     await _save(tester, 'حفظ الدين');
     expect(repository.sent.last, ('debt', null));
 
-    await tester.tap(find.text(_empty));
+    await _tapInView(tester, find.text(_empty));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
@@ -117,7 +122,7 @@ void main() {
       DateTime(day.year, day.month, day.day).toIso8601String().split('T')[0],
     ));
 
-    await tester.tap(find.byTooltip('إزالة تاريخ الاستحقاق'));
+    await _tapInView(tester, find.byTooltip('إزالة تاريخ الاستحقاق'));
     await tester.pumpAndSettle();
     expect(find.text(_empty), findsOneWidget);
     await _save(tester, 'حفظ الدين');
@@ -129,11 +134,11 @@ void main() {
     tester,
   ) async {
     final repository = await _open(tester);
-    await tester.tap(find.text(_empty));
+    await _tapInView(tester, find.text(_empty));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('سداد').first);
+    await _tapInView(tester, find.textContaining('سداد').first);
     await tester.pumpAndSettle();
     expect(find.textContaining('يستحق في'), findsNothing);
 
