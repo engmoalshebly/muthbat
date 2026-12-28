@@ -22,6 +22,7 @@ import 'dart:convert';
 import '../../../../app/router/app_routes.dart';
 import '../../../../core/config/supabase_config.dart';
 import '../../../../core/sync/sync_engine.dart';
+import '../../../../core/sync/sync_policy.dart';
 
 class DisputeDetailScreen extends ConsumerStatefulWidget {
   final DisputeModel dispute;
@@ -120,7 +121,13 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
 
   /// A decision waiting to be sent closes the conversation; one the server
   /// refused does not, so the member can still answer the customer.
-  bool get _canReply => !_resolutionPending || _failedDecision;
+  bool get _canReply =>
+      _roleMayReply && (!_resolutionPending || _failedDecision);
+
+  /// The server takes a reply only from these roles; a reply from any other
+  /// member would be saved here and then refused. Unknown (not loaded yet) is
+  /// left to the server.
+  bool get _roleMayReply => _role == null || disputeReplyRoles.contains(_role);
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -540,6 +547,17 @@ class _DisputeDetailScreenState extends ConsumerState<DisputeDetailScreen> {
                     ),
                   ),
               ],
+            )
+          else if (_dispute.isOpen && !_roleMayReply)
+            const SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'الرد على الاعتراضات متاح لمالك المتجر والمدير والمحاسب والمحصّل.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
             ),
         ],
       ),

@@ -20,6 +20,8 @@ class SyncStatusIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     return StreamBuilder<SyncProgress>(
       stream: SyncEngine.instance.progressStream,
+      // The stream does not repeat its last event to a new screen.
+      initialData: SyncEngine.instance.latestProgress,
       builder: (context, snapshot) {
         final progress =
             snapshot.data ??
@@ -198,7 +200,9 @@ class SyncStatusIndicator extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDecorations.radiusSheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppDecorations.radiusSheet),
+        ),
       ),
       builder: (ctx) => _SyncDetailsSheet(progress: progress),
     );

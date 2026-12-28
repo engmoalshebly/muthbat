@@ -8,7 +8,9 @@ import '../database/pending_settings.dart';
 import '../config/supabase_config.dart';
 import '../security/cloud_session.dart';
 import '../services/push_notification_service.dart';
+import 'realtime_wake.dart';
 import 'settings_sync.dart';
+import 'sync_engine.dart';
 import 'saved_pages_refresh.dart';
 import '../../features/auth/presentation/controllers/auth_controller.dart';
 import '../../features/customer/data/customer_repository.dart';
@@ -38,6 +40,14 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
   DateTime? _last;
   String? _lastOwner;
 
+  /// The routine timer downloads only the customer ledgers that changed; any
+  /// other reason, and the timer itself this often, downloads them all.
+  static const _fullLedgerRefresh = Duration(minutes: 10);
+  bool _fullWanted = true;
+  DateTime? _lastFull;
+  String? _lastFullOwner;
+  late final RealtimeWake _wake = RealtimeWake(onWake: _woken);
+
   @override
   void initState() {
     super.initState();
@@ -47,12 +57,46 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
     _connectivity = Connectivity().onConnectivityChanged.listen((results) {
       if (results.any((r) => r != ConnectivityResult.none)) _request();
     });
-    _timer = Timer.periodic(const Duration(minutes: 2), (_) => _request());
+    _timer = Timer.periodic(
+      const Duration(minutes: 2),
+      (_) => _request(full: false),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _request());
   }
 
-  void _request() {
+  /// The server reported a change. A ledger change is downloaded by the
+  /// merchant engine; the inbox drives the rest, as a notification does.
+  void _woken(Set<WakeSource> sources) {
+    if (!mounted) return;
+    if (sources.contains(WakeSource.ledger)) {
+      unawaited(SyncEngine.instance.triggerSync());
+    }
+    final customerOnly =
+        ref.read(authControllerProvider).activeBusinessId == null;
+    if (sources.contains(WakeSource.inbox)) {
+      PushNotificationService.instance.changes.value++;
+    } else if (customerOnly) {
+      _request();
+    }
+  }
+
+  /// The account whose session is on this device, for the live connection.
+  String? get _liveOwner {
+    final auth = ref.read(authControllerProvider);
+    final owner = auth.userId;
+    if (!auth.hasLocalAccess ||
+        owner == null ||
+        AppDatabase.instance.accountId != owner) {
+      return null;
+    }
+    final session = Supabase.instance.client.auth.currentSession;
+    return session != null && session.user.id == owner ? owner : null;
+  }
+
+  void _request({bool full = true}) {
     if (!mounted || !SupabaseConfig.cloudReady) return;
+    if (full) _fullWanted = true;
+    _wake.follow(_liveOwner);
     _requested = true;
     if (!_busy) unawaited(_sync());
   }
@@ -114,7 +158,23 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
             if (!current()) return;
             final home = await repo.fetchHomeSnapshot();
             if (!current()) return;
-            await repo.syncLocalLedgers(home);
+            final full =
+                _fullWanted ||
+                _lastFullOwner != owner ||
+                _lastFull == null ||
+                DateTime.now().difference(_lastFull!) >= _fullLedgerRefresh;
+            _fullWanted = false;
+            try {
+              await repo.syncLocalLedgers(home, changedOnly: !full);
+            } catch (_) {
+              // What was not downloaded is asked for again next time.
+              if (full) _fullWanted = true;
+              rethrow;
+            }
+            if (full && current()) {
+              _lastFull = DateTime.now();
+              _lastFullOwner = owner;
+            }
             if (!current() || home.customerId == null) return;
             await ShopLocalStore().sync(owner, ShopRequestRepository());
           } catch (e) {
@@ -158,7 +218,7 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
       debugPrint('[AccountSync] deferred: $e');
     } finally {
       _busy = false;
-      if (_requested && mounted) scheduleMicrotask(_request);
+      if (_requested && mounted) scheduleMicrotask(() => _request(full: false));
     }
   }
 
@@ -182,6 +242,7 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
   void dispose() {
     _timer?.cancel();
     _connectivity?.cancel();
+    if (SupabaseConfig.cloudReady) _wake.dispose();
     WidgetsBinding.instance.removeObserver(this);
     PushNotificationService.instance.changes.removeListener(_request);
     super.dispose();

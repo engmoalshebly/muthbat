@@ -73,7 +73,7 @@ const int kMaxUnknownErrorAttempts = 3;
 
 /// تصنيف أخطاء المزامنة إلى دائم/مؤقت/غامض (خطة 05 — سادساً).
 ///
-/// دائم: PGRST202 (دالة غير موجودة)، HTTP 4xx، errcodes 42501/22023/55000/23505،
+/// دائم: PGRST202 (دالة غير موجودة)، HTTP 4xx عدا 401 (جلسة)، errcodes 42501/22023/55000/23505،
 /// ورسائل الحراسة المالية — dead_letter فوراً بلا إعادة آلية.
 /// مؤقت: أخطاء الشبكة/المهلة/429/5xx/23503 (اعتمادية لم تُزامن) — backoff أسّي
 /// بلا حد للمحاولات، عدا 23503 (انظر [syncAttemptLimit]).
@@ -91,8 +91,17 @@ SyncErrorClassification classifySyncError(Object error) {
       '23505', // unique_violation
       '23514', // check_violation (e.g. disabling a currency that has entries)
       'PLN01', // plan_limit_reached — waiting will not raise the limit
-      '400', '401', '403', '404', '409', '422',
+      '400', '403', '404', '409', '422',
     };
+    // The session was not accepted (expired, or ended on the server). That
+    // says nothing about the command: it waits for a renewed session.
+    if (_isSessionCode(code)) {
+      return SyncErrorClassification(
+        SyncErrorClass.transient,
+        message,
+        code: code,
+      );
+    }
     if (permanentCodes.contains(code) ||
         // Sent with the code of a serialization failure (40001), which is
         // retried without a limit, but this refusal never changes.
@@ -125,7 +134,8 @@ SyncErrorClassification classifySyncError(Object error) {
     final status = error.status;
     final message = error.toString();
     {
-      if (status == 408 || status == 429 || status >= 500) {
+      // 401: the session was not accepted, not the command.
+      if (status == 401 || status == 408 || status == 429 || status >= 500) {
         return SyncErrorClassification(
           SyncErrorClass.transient,
           message,
@@ -211,13 +221,15 @@ bool _wasOutage(String? code, String? message) => code == null || code.isEmpty
 /// review after a few attempts.
 ///
 /// - HTTP statuses: a gateway or proxy answered without a PostgREST error
-///   body (timeouts, rate limits and every 5xx).
+///   body (timeouts, rate limits and every 5xx), or the session was not
+///   accepted (401 and PostgREST's JWT errors).
 /// - PGRST000-003: PostgREST could not reach the database or timed out.
 /// - Postgres classes 08 (connection) and 53 (insufficient resources),
 ///   serialization failure, deadlock, statement timeout and shutdown.
 bool _isTemporaryServerCode(String code) {
   const exact = {
-    '408', '429', //
+    '401', '408', '429', //
+    ..._sessionCodes,
     'PGRST000', 'PGRST001', 'PGRST002', 'PGRST003',
     '40001', '40P01', '57014', '57P01', '57P02', '57P03',
   };
@@ -225,6 +237,13 @@ bool _isTemporaryServerCode(String code) {
       (code.length == 3 && code.startsWith('5')) ||
       (code.length == 5 && (code.startsWith('08') || code.startsWith('53')));
 }
+
+/// What the server answers when it does not accept the session itself: HTTP
+/// 401 from a gateway or a function, and PostgREST's JWT errors.
+const _sessionCodes = {'PGRST301', 'PGRST302', 'PGRST303'};
+
+bool _isSessionCode(String code) =>
+    code == '401' || _sessionCodes.contains(code);
 
 /// رسائل الحراسة المالية/التخويلية في الباكند = فشل دائم لا تفيد معه إعادة الإرسال.
 bool _isPermanentGuardMessage(String message) {
@@ -256,7 +275,8 @@ class SyncEngine with WidgetsBindingObserver {
     : _injectedClient = null,
       _isOnline = null,
       _now = DateTime.now,
-      _commandTimeoutOverride = null;
+      _commandTimeoutOverride = null,
+      _snapshotPageTimeoutOverride = null;
 
   @visibleForTesting
   SyncEngine.forTesting({
@@ -264,10 +284,12 @@ class SyncEngine with WidgetsBindingObserver {
     required Future<bool> Function() isOnline,
     DateTime Function()? now,
     Duration? commandTimeout,
+    Duration? snapshotPageTimeout,
   }) : _injectedClient = client,
        _isOnline = isOnline,
        _now = now ?? DateTime.now,
-       _commandTimeoutOverride = commandTimeout;
+       _commandTimeoutOverride = commandTimeout,
+       _snapshotPageTimeoutOverride = snapshotPageTimeout;
 
   /// How long one queued command may take before it counts as a temporary
   /// failure. Without a limit, a request stuck on a weak network holds up
@@ -279,6 +301,18 @@ class SyncEngine with WidgetsBindingObserver {
   static const Duration kLongCommandTimeout = Duration(minutes: 3);
 
   final Duration? _commandTimeoutOverride;
+
+  /// Page sizes for downloading a snapshot, tried in this order. A page that
+  /// does not arrive in time on a slow connection is asked for again smaller,
+  /// from the same place, instead of the whole download starting over; the
+  /// size that worked is kept for the pages after it.
+  static const List<int> kSnapshotPageSizes = [500, 150, 50];
+
+  /// How long the first attempt at a page may take. Each smaller attempt gets
+  /// this much longer.
+  static const Duration kSnapshotPageTimeout = Duration(seconds: 20);
+
+  final Duration? _snapshotPageTimeoutOverride;
 
   Duration _timeoutFor(String commandType) =>
       _commandTimeoutOverride ??
@@ -484,6 +518,7 @@ class SyncEngine with WidgetsBindingObserver {
       return false;
     }
     final syncAccountId = AppDatabase.instance.accountId!;
+    var sent = 0;
     _syncRequested = false;
     _retryNowRequested = false;
     _isProcessing = true;
@@ -537,10 +572,7 @@ class SyncEngine with WidgetsBindingObserver {
       }
 
       // 1. معالجة العمليات غير المرسلة في الطابور (Push Queue)
-      final sent = await _processPendingMutations(
-        syncAccountId,
-        retryNow: retryNow,
-      );
+      sent = await _processPendingMutations(syncAccountId, retryNow: retryNow);
       if (_paused) return false;
 
       // 2. سحب البيانات المحدثة من السحابة (Pull Updates)
@@ -579,10 +611,22 @@ class SyncEngine with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('[SyncEngine] Sync error: $e');
       if (isNetworkError(e)) {
-        // Connected to a network that leads nowhere is still offline.
+        // Connected to a network that leads nowhere is still offline. When
+        // commands did get through, the connection is slow, not absent.
         await _notify(
           SyncState.offline,
-          'لا يوجد اتصال بالإنترنت (العمل محلياً)',
+          sent > 0
+              ? 'الاتصال ضعيف: أُرسلت عملياتك، وتُنزَّل التحديثات تلقائيًا عند تحسّنه'
+              : 'لا يوجد اتصال بالإنترنت (العمل محلياً)',
+        );
+        return false;
+      }
+      if (e is CloudSessionRequired) {
+        // The token ran out during the run and renews by itself; nothing was
+        // refused and nothing needs the merchant's attention.
+        await _notify(
+          SyncState.idle,
+          'تُجدَّد جلسة الدخول وتُستكمل المزامنة تلقائيًا',
         );
         return false;
       }
@@ -764,7 +808,13 @@ class SyncEngine with WidgetsBindingObserver {
         await _reconcileSuccess(mutation, serverEntityId);
         sent++;
       } catch (error) {
-        if (error is SyncAccountChanged || error is AuthException) rethrow;
+        // A session that ran out while the command was on its way says
+        // nothing about the command: the run ends and it is sent again.
+        if (error is SyncAccountChanged ||
+            error is AuthException ||
+            error is CloudSessionRequired) {
+          rethrow;
+        }
         final classification = classifySyncError(error);
         final limit = syncAttemptLimit(classification);
         // Sent before its turn: failing again so soon proves nothing new, so
@@ -814,7 +864,16 @@ class SyncEngine with WidgetsBindingObserver {
             errorCode: classification.code,
             nextRetryAt: waiting && !restart
                 ? scheduledRetry
-                : computeNextRetryAt(newAttemptCount),
+                : computeNextRetryAt(
+                    newAttemptCount,
+                    // Nothing reached the server: only the connection can
+                    // have changed, so it is worth trying again soon.
+                    maxMinutes:
+                        (classification.code ?? '').isEmpty &&
+                            _isNetworkErrorText(classification.message)
+                        ? kOutageRetryMinutes
+                        : 30,
+                  ),
           );
         }
       }
@@ -822,12 +881,22 @@ class SyncEngine with WidgetsBindingObserver {
     return sent;
   }
 
+  /// The longest wait after a command that never reached the server (a
+  /// timeout or a dropped connection). A weak signal can improve without the
+  /// phone reporting any change, and a recorded debt must not then sit for
+  /// half an hour. A server that answered with an error keeps the long wait.
+  static const int kOutageRetryMinutes = 2;
+
   /// Backoff أسّي: 2^(attempt-1) دقيقة بحد أقصى 30 دقيقة مع jitter ±20%
   /// (1د، 2د، 4د، 8د، 16د، 30د...) — نفس نمط الباكند للإشعارات.
   @visibleForTesting
-  static DateTime computeNextRetryAt(int attemptCount, {DateTime? now}) {
+  static DateTime computeNextRetryAt(
+    int attemptCount, {
+    DateTime? now,
+    int maxMinutes = 30,
+  }) {
     final exponent = (attemptCount - 1).clamp(0, 10);
-    final baseMinutes = min(30, 1 << exponent);
+    final baseMinutes = min(maxMinutes, 1 << exponent);
     final jitterFactor = 0.8 + _random.nextDouble() * 0.4;
     final delayMs = (baseMinutes * 60 * 1000 * jitterFactor).round();
     return (now ?? DateTime.now()).add(Duration(milliseconds: delayMs));
@@ -1231,54 +1300,76 @@ class SyncEngine with WidgetsBindingObserver {
             .timeout(const Duration(seconds: 15)),
       );
 
+      Object? storeError;
+      StackTrace? storeStack;
       for (final row in memberBusinesses) {
         if (_paused) return;
-        requireCloudSession(_client, syncAccountId);
-        assertSyncAccount(
-          expected: syncAccountId,
-          current: AppDatabase.instance.accountId,
-        );
-        final b = row['businesses'] as Map<String, dynamic>?;
-        if (b == null) throw StateError('تعذر جلب بيانات نشاط مرتبط بالحساب.');
+        try {
+          requireCloudSession(_client, syncAccountId);
+          assertSyncAccount(
+            expected: syncAccountId,
+            current: AppDatabase.instance.accountId,
+          );
+          final b = row['businesses'] as Map<String, dynamic>?;
+          if (b == null) {
+            throw StateError('تعذر جلب بيانات نشاط مرتبط بالحساب.');
+          }
 
-        final businessId = b['id'] as String;
-        await AppDatabase.instance.saveBusiness({
-          'id': businessId,
-          'owner_user_id': b['owner_user_id'],
-          'name': b['name'],
-          'business_type': b['business_type'],
-          'currency_code': b['currency_code'] ?? 'YER',
-          'additional_currencies': jsonEncode(
-            (b['additional_currencies'] as List?)
-                    ?.map((e) => e.toString().toUpperCase())
-                    .toList() ??
-                const [],
-          ),
-          'country_code': b['country_code'] ?? 'YE',
-          'city': b['city'],
-          // Written whole (replace): a column left out here is wiped locally
-          // and the next profile save would push that blank to the server.
-          'address': b['address'],
-          'timezone': b['timezone'] ?? 'Asia/Aden',
-          'contact_phone': b['contact_phone_display'],
-          'logo_path': b['logo_path'],
-          'is_active': 1,
-          'created_at': b['created_at'],
-        });
+          final businessId = b['id'] as String;
+          await AppDatabase.instance.saveBusiness({
+            'id': businessId,
+            'owner_user_id': b['owner_user_id'],
+            'name': b['name'],
+            'business_type': b['business_type'],
+            'currency_code': b['currency_code'] ?? 'YER',
+            'additional_currencies': jsonEncode(
+              (b['additional_currencies'] as List?)
+                      ?.map((e) => e.toString().toUpperCase())
+                      .toList() ??
+                  const [],
+            ),
+            'country_code': b['country_code'] ?? 'YE',
+            'city': b['city'],
+            // Written whole (replace): a column left out here is wiped locally
+            // and the next profile save would push that blank to the server.
+            'address': b['address'],
+            'timezone': b['timezone'] ?? 'Asia/Aden',
+            'contact_phone': b['contact_phone_display'],
+            'logo_path': b['logo_path'],
+            'is_active': 1,
+            'created_at': b['created_at'],
+          });
 
-        await _pullOverpaymentPolicy(client, businessId);
+          await _pullOverpaymentPolicy(client, businessId);
 
-        // Apply one financial snapshot atomically, then hydrate private contacts and disputes.
-        await _pullMerchantSnapshot(client, businessId, syncAccountId);
-        if (_paused) return;
-        await _pullDisputes(client, businessId);
-        if (_paused) return;
-        await _pullCustomerContacts(client, businessId, syncAccountId);
+          // Apply one financial snapshot atomically, then hydrate private contacts and disputes.
+          await _pullMerchantSnapshot(client, businessId, syncAccountId);
+          if (_paused) return;
+          await _pullDisputes(client, businessId);
+          if (_paused) return;
+          await _pullCustomerContacts(client, businessId, syncAccountId);
+        } catch (error, stack) {
+          // A lost connection or session fails every store alike. Anything
+          // else is this store's own: the others are still downloaded, and
+          // the run is reported as failed once they are.
+          if (error is SyncAccountChanged ||
+              error is CloudSessionRequired ||
+              error is AuthException ||
+              isNetworkError(error)) {
+            rethrow;
+          }
+          debugPrint('[SyncEngine] Store pull failed: $error');
+          storeError ??= error;
+          storeStack ??= stack;
+        }
       }
       try {
         await AppDatabase.instance.pruneOrphanAttachments();
       } catch (e) {
         debugPrint('[SyncEngine] Attachment cleanup skipped: $e');
+      }
+      if (storeError != null) {
+        Error.throwWithStackTrace(storeError, storeStack!);
       }
     } catch (e) {
       debugPrint('[SyncEngine] Pull update error: $e');
@@ -1372,7 +1463,7 @@ class SyncEngine with WidgetsBindingObserver {
         _isRecent(await db.getSyncStateValue(fullKey));
     Future<dynamic> begin(Map<String, dynamic> params) => client
         .rpc('begin_merchant_sync_snapshot', params: params)
-        .timeout(const Duration(seconds: 15));
+        .timeout(const Duration(seconds: 30));
     dynamic result;
     try {
       result = await begin({
@@ -1396,18 +1487,31 @@ class SyncEngine with WidgetsBindingObserver {
     final count = (result['item_count'] as num).toInt();
     final items = <Map<String, dynamic>>[];
     var after = 0;
+    var size = 0;
+    final pageTimeout = _snapshotPageTimeoutOverride ?? kSnapshotPageTimeout;
     while (items.length < count) {
       if (_paused) return;
-      final page = await client
-          .rpc(
-            'read_merchant_sync_snapshot',
-            params: {
-              'p_snapshot_id': result['snapshot_id'],
-              'p_after': after,
-              'p_limit': 500,
-            },
-          )
-          .timeout(const Duration(seconds: 15));
+      dynamic page;
+      while (true) {
+        try {
+          page = await client
+              .rpc(
+                'read_merchant_sync_snapshot',
+                params: {
+                  'p_snapshot_id': result['snapshot_id'],
+                  'p_after': after,
+                  'p_limit': kSnapshotPageSizes[size],
+                },
+              )
+              .timeout(pageTimeout * (size + 1));
+          break;
+        } on TimeoutException {
+          // The server keeps the snapshot, so the same place can be read
+          // again in a smaller piece.
+          if (_paused || size == kSnapshotPageSizes.length - 1) rethrow;
+          size++;
+        }
+      }
       if (page is! List || page.isEmpty) {
         throw StateError('Incomplete snapshot');
       }
@@ -1587,28 +1691,32 @@ class SyncEngine with WidgetsBindingObserver {
     final rows = await db.getContactsNeedingRefresh(businessId);
     if (rows.isEmpty) return;
     final deviceId = await _getOrCreateDeviceId(db);
-    await client.rpc(
-      'register_customer_contact_device',
-      params: {
-        'p_device_id': deviceId,
-        'p_platform': kIsWeb
-            ? 'web'
-            : defaultTargetPlatform == TargetPlatform.iOS
-            ? 'ios'
-            : 'android',
-      },
-    );
+    await client
+        .rpc(
+          'register_customer_contact_device',
+          params: {
+            'p_device_id': deviceId,
+            'p_platform': kIsWeb
+                ? 'web'
+                : defaultTargetPlatform == TargetPlatform.iOS
+                ? 'ios'
+                : 'android',
+          },
+        )
+        .timeout(const Duration(seconds: 15));
     for (var offset = 0; offset < rows.length; offset += 100) {
       if (_paused) return;
       final batch = rows.sublist(offset, min(offset + 100, rows.length));
-      final response = await client.functions.invoke(
-        'customer-contacts',
-        body: {
-          'deviceId': deviceId,
-          'businessId': businessId,
-          'customerIds': batch.map((r) => r['id']).toList(),
-        },
-      );
+      final response = await client.functions
+          .invoke(
+            'customer-contacts',
+            body: {
+              'deviceId': deviceId,
+              'businessId': businessId,
+              'customerIds': batch.map((r) => r['id']).toList(),
+            },
+          )
+          .timeout(const Duration(seconds: 30));
       requireCloudSession(client, accountId);
       assertSyncAccount(expected: accountId, current: db.accountId);
       final data = response.data;

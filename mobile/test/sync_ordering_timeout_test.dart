@@ -302,6 +302,24 @@ void main() {
       );
     });
 
+    test('a session the server did not accept is not a refusal', () {
+      for (final code in ['401', 'PGRST301', 'PGRST303']) {
+        expect(kindOf(code), SyncErrorClass.transient, reason: code);
+        // No attempt limit: the command waits for a renewed session.
+        expect(
+          syncAttemptLimit(
+            classifySyncError(PostgrestException(message: 'JWT', code: code)),
+          ),
+          isNull,
+          reason: code,
+        );
+      }
+      expect(
+        classifySyncError(FunctionException(status: 401)).kind,
+        SyncErrorClass.transient,
+      );
+    });
+
     test('a refusal stays permanent', () {
       for (final code in ['42501', '22023', '23505', '400', '403', '404']) {
         expect(kindOf(code), SyncErrorClass.permanent, reason: code);

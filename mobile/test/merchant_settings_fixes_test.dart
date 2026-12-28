@@ -213,6 +213,71 @@ void main() {
     },
   );
 
+  test('leaving a store drops what was still queued for it', () async {
+    const other = 'b1940000-0000-0000-0000-000000000003';
+    await db.saveBusiness({
+      'id': other,
+      'owner_user_id': 'someone-else',
+      'name': 'متجر آخر',
+      'business_type': 'grocery',
+      'currency_code': 'YER',
+      'is_active': 1,
+    });
+    await db.upsertLocalDispute({
+      'id': 'dispute-other',
+      'entry_id': 'entry-other',
+      'business_id': other,
+      'customer_id': 'customer-1',
+      'reason': 'wrong_amount',
+      'description': '',
+      'status': 'awaiting_merchant',
+      'created_at': '2026-12-27T10:00:00Z',
+    });
+    final reply = await db.enqueueMutation(
+      commandType: 'add_dispute_message',
+      payload: {'p_dispute_id': 'dispute-other', 'p_message': 'رد'},
+      localRefId: 'message-1',
+    );
+    await db.markMutationDeadLetter(
+      reply,
+      attemptCount: 1,
+      error: 'Not authorized as merchant',
+      errorCode: '42501',
+    );
+    final mine = await db.enqueueMutation(
+      commandType: 'update_business_profile',
+      payload: {'p_business_id': store},
+      localRefId: store,
+    );
+    await db.purgeRevokedBusiness(other);
+    final left = await (await db.database).query('offline_mutations_queue');
+    expect(left.map((row) => row['client_request_id']), [mine]);
+  });
+
+  test('a refused dispute reply can be removed from the device', () async {
+    final reply = await db.enqueueMutation(
+      commandType: 'add_dispute_message',
+      payload: {'p_dispute_id': 'dispute-1', 'p_message': 'رد'},
+      localRefId: 'message-1',
+    );
+    await db.markMutationDeadLetter(
+      reply,
+      attemptCount: 1,
+      error: 'Not authorized as merchant',
+      errorCode: '42501',
+    );
+    await db.discardDeadLetterMutation(reply);
+    expect(await db.getDeadLetterCount(), 0);
+    expect(
+      rejectionReason(
+        'Not authorized as merchant',
+        code: '42501',
+        command: 'add_dispute_message',
+      ),
+      contains('احذف الرد'),
+    );
+  });
+
   test('known server refusals are explained in Arabic', () {
     expect(
       rejectionReason('Accounting period is closed for 2026-11-30'),
