@@ -117,11 +117,6 @@ class _MyPaymentNoticesState extends State<MyPaymentNotices> {
       )
       .take(5);
 
-  Future<void> _retry(PaymentNotice notice) async {
-    await widget.actions.retryAction(notice.outboxId!);
-    await widget.actions.flushOutbox();
-  }
-
   @override
   Widget build(BuildContext context) {
     final shown = _shown.toList();
@@ -140,7 +135,7 @@ class _MyPaymentNoticesState extends State<MyPaymentNotices> {
                   notice: notice,
                   title: 'سداد إلى المتجر',
                   last: notice == shown.last,
-                  footer: _footer(notice),
+                  footer: myNoticeFooter(notice, widget.actions),
                 ),
             ],
           ),
@@ -148,43 +143,45 @@ class _MyPaymentNoticesState extends State<MyPaymentNotices> {
       ],
     );
   }
+}
 
-  Widget? _footer(PaymentNotice notice) {
-    final failed = notice.sendError != null;
-    final about = failed
-        ? notice.sendError!
-        : notice.status == 'rejected'
-        ? 'السبب: ${notice.rejectReason}'
-        : null;
-    if (about == null) return null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 6),
-        Text(
-          about,
-          style: AppTypography.caption(color: AppColors.textSecondary),
+/// Under a notice of the customer's own: why it was refused or not sent, and
+/// what can be done about one that was not sent.
+Widget? myNoticeFooter(PaymentNotice notice, CustomerRepository actions) {
+  final failed = notice.sendError != null;
+  final about = failed
+      ? notice.sendError!
+      : notice.status == 'rejected'
+      ? 'السبب: ${notice.rejectReason}'
+      : null;
+  if (about == null) return null;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 6),
+      Text(about, style: AppTypography.caption(color: AppColors.textSecondary)),
+      if (failed) ...[
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            CompactAction(
+              label: 'إعادة الإرسال',
+              icon: Icons.refresh_rounded,
+              onTap: () async {
+                await actions.retryAction(notice.outboxId!);
+                await actions.flushOutbox();
+              },
+            ),
+            const SizedBox(width: 8),
+            CompactAction(
+              label: 'إخفاء',
+              foreground: AppColors.textSecondary,
+              background: AppColors.transparent,
+              onTap: () => actions.discardAction(notice.outboxId!),
+            ),
+          ],
         ),
-        if (failed) ...[
-          const SizedBox(height: 2),
-          Row(
-            children: [
-              CompactAction(
-                label: 'إعادة الإرسال',
-                icon: Icons.refresh_rounded,
-                onTap: () => _retry(notice),
-              ),
-              const SizedBox(width: 8),
-              CompactAction(
-                label: 'إخفاء',
-                foreground: AppColors.textSecondary,
-                background: AppColors.transparent,
-                onTap: () => widget.actions.discardAction(notice.outboxId!),
-              ),
-            ],
-          ),
-        ],
       ],
-    );
-  }
+    ],
+  );
 }
