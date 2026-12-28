@@ -229,8 +229,9 @@ begin
     end if;
     return v_existing.id;
   end if;
+  -- Not 40001: that code asks the caller to try again, and this never changes.
   if v_entry.voided_at is not null then
-    raise exception 'Entry is already cancelled' using errcode = '40001';
+    raise exception 'Entry is already cancelled';
   end if;
 
   perform private.reverse_store_cash_entry(v_entry, p_reason);
@@ -244,7 +245,8 @@ end;
 $$;
 
 -- A receipt that will never arrive is no longer waited for. One that did
--- arrive stays: only an amendment replaces or drops it.
+-- arrive stays: only an amendment replaces or drops it. A cancelled entry is
+-- left as it was.
 create function public.clear_store_cash_receipt(p_business_id uuid, p_client_request_id uuid)
 returns void
 language plpgsql security definer set search_path = ''
@@ -264,7 +266,7 @@ begin
   end if;
   update public.store_cash_entries set has_receipt = false
    where business_id = p_business_id and client_request_id = p_client_request_id
-     and has_receipt and receipt_file_id is null;
+     and has_receipt and receipt_file_id is null and voided_at is null;
 end;
 $$;
 

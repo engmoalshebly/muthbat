@@ -2,7 +2,7 @@
 -- Payee, recorder's name, receipt and amendment of a store's cash entries. An
 -- amendment is a reversing journal and a replacement, together or not at all.
 begin;
-select plan(66);
+select plan(70);
 
 insert into auth.users(instance_id,id,aud,role,email,phone,phone_confirmed_at,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 select '00000000-0000-0000-0000-000000000000', ('76' || n || '11111-1111-4111-8111-111111111111')::uuid, 'authenticated', 'authenticated',
@@ -97,7 +97,7 @@ select throws_ok($$select pg_temp.amend(2, 10, 60)$$, '22023', null, 'CB-23: and
 select throws_ok($$select pg_temp.amend(2, 2, 60)$$, '22023', null, 'CB-24: or an entry replacing itself');
 
 -- Refusals
-select throws_ok($$select pg_temp.amend(1, 11, 60)$$, '40001', 'Entry is already cancelled', 'CB-25: an amended entry is not amended again');
+select throws_ok($$select pg_temp.amend(1, 11, 60)$$, 'P0001', 'Entry is already cancelled', 'CB-25: an amended entry is not amended again');
 select throws_ok($$select pg_temp.amend(99, 11, 60)$$, 'P0002', null, 'CB-26: nor one that does not exist');
 select pg_temp.act_as(3);
 select throws_ok($$select pg_temp.amend(10, 11, 60)$$, '42501', 'Not authorized', 'CB-27: the cashier cannot amend, not even their own');
@@ -114,8 +114,18 @@ select is(pg_temp.balance('5200') || ' ' || pg_temp.balance('5000'), '12 60', 'C
 select throws_ok($$select pg_temp.amend(12, 13, 60, 'sales')$$, '23514', null, 'CB-33: an expense stays an expense');
 select is((select voided_at is null from pg_temp.entry(12)), true, 'CB-34: and a refused amendment cancels nothing');
 select lives_ok($$select public.void_store_cash_entry(pg_temp.b(), pg_temp.req(12), 'mistake')$$, 'CB-35: a replacement can be cancelled');
-select throws_ok($$select pg_temp.amend(12, 13, 60)$$, '40001', 'Entry is already cancelled', 'CB-36: and then not amended');
+select throws_ok($$select pg_temp.amend(12, 13, 60)$$, 'P0001', 'Entry is already cancelled', 'CB-36: and then not amended');
 select is(pg_temp.balance('5000'), 0, 'CB-37: leaving nothing in the books');
+
+-- Cash income, corrected to a bank transfer
+select public.record_store_cash_entry(pg_temp.b(),'income','sales',500,'YER','cash',null,pg_temp.today(),pg_temp.req(50));
+select lives_ok($$select public.amend_store_cash_entry(pg_temp.b(),pg_temp.req(50),pg_temp.req(51),'service',450,'YER','bank_transfer',null,null,pg_temp.today(),'none')$$,
+  'CB-67: income is amended too, without a reason');
+select is((pg_temp.entry(51)).kind, 'income', 'CB-68: and stays income');
+select is((select string_agg(case l.account_id when s.bank_account_id then 'bank' when s.sales_revenue_account_id then 'sales' else 'other' end
+      || ':' || (l.debit_amount - l.credit_amount)::int, ',' order by l.line_number)
+    from public.journal_entry_lines l join public.business_accounting_settings s on s.business_id = pg_temp.b()
+   where l.journal_entry_id = (pg_temp.entry(51)).journal_entry_id), 'bank:450,sales:-450', 'CB-69: received by the bank, not the cash box');
 
 -- Closed books
 select pg_temp.old_record(20, 'rent', 40, pg_temp.today() - 10);
@@ -186,6 +196,8 @@ select lives_ok($$select public.clear_store_cash_receipt(pg_temp.b(), pg_temp.re
 select is((pg_temp.entry(34)).has_receipt, false, 'CB-60: and nothing is awaited any more');
 select lives_ok($$select public.clear_store_cash_receipt(pg_temp.b(), pg_temp.req(30))$$, 'CB-61: with a file already there');
 select is((select has_receipt and receipt_file_id is not null from pg_temp.entry(30)), true, 'CB-62: nothing changes');
+select public.clear_store_cash_receipt(pg_temp.b(), pg_temp.req(33));
+select is((select voided_at is not null and has_receipt and receipt_file_id is null from pg_temp.entry(33)), true, 'CB-70: nor on an amended original');
 select pg_temp.act_as(1);
 select throws_ok($$select public.clear_store_cash_receipt(pg_temp.b(), pg_temp.req(99))$$, 'P0002', null, 'CB-63: an unknown entry is reported');
 select pg_temp.act_as(5);
