@@ -43,14 +43,6 @@ class AppColors {
   static const Color roleLocalSurface = Color(0xFFFFEED7);
   static const Color roleCustomerInk = Color(0xFF087661);
   static const Color roleLocalInk = Color(0xFFA65F0B);
-
-  /// One strong colour per account, so the merchant, customer and notebook
-  /// are told apart at a glance. White text is readable on each.
-  static Color workspace(String kind) => switch (kind) {
-    'merchant' => primary,
-    'customer' => balanceCreditSurface,
-    _ => roleLocalInk,
-  };
   static const Color entryCardBorder = borderLight;
   static const Color fieldLabel = textSecondary;
   static const Color fieldBorder = Color(0xFF7B8F8B);
