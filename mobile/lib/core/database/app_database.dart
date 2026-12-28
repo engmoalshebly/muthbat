@@ -3786,10 +3786,17 @@ class AppDatabase {
     final hasOutbox = (await db.rawQuery(
       "SELECT 1 FROM sqlite_master WHERE type='table' AND name='customer_outbox'",
     )).isNotEmpty;
-    // Neither may the store's cash table, or its column for the photo.
-    final hasCashReceipts = (await db.rawQuery(
-      'PRAGMA table_info(${StoreCashRepository.table})',
-    )).any((column) => column['name'] == 'receipt_server_path');
+    // Neither may the store's cash table, or its columns for photos.
+    final cashColumns = [
+      for (final column in await db.rawQuery(
+        'PRAGMA table_info(${StoreCashRepository.table})',
+      ))
+        if (const {
+          'receipt_path',
+          'receipt_server_path',
+        }.contains(column['name']))
+          column['name'],
+    ];
     var removed = 0;
     await for (final item in directory.list()) {
       if (item is! File || _attachmentsBeingSaved.contains(item.path)) continue;
@@ -3816,12 +3823,12 @@ class AppDatabase {
           )).isNotEmpty) {
         continue;
       }
-      if (hasCashReceipts &&
+      if (cashColumns.isNotEmpty &&
           (await db.rawQuery(
-            'SELECT 1 FROM ${StoreCashRepository.table} '
-            'WHERE instr(receipt_path, ?) > 0 '
-            'OR instr(receipt_server_path, ?) > 0 LIMIT 1',
-            [name, name],
+            'SELECT 1 FROM ${StoreCashRepository.table} WHERE '
+            '${cashColumns.map((c) => 'instr($c, ?) > 0').join(' OR ')} '
+            'LIMIT 1',
+            [for (final _ in cashColumns) name],
           )).isNotEmpty) {
         continue;
       }

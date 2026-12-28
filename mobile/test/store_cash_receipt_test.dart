@@ -59,6 +59,9 @@ void main() {
   /// The server's id of the entry whose upload began last.
   var uploading = '';
 
+  /// Runs after an entry was looked up, before the answer is sent.
+  Future<void> Function()? onLookup;
+
   /// Runs while the file is on its way.
   Future<void> Function()? onPut;
 
@@ -113,6 +116,9 @@ void main() {
       if (name == 'files') {
         final id = request.url.queryParameters['id']!.substring(3);
         if (filesStatus == 0) throw const SocketException('cut off');
+        if (filesStatus >= 500) {
+          return http.Response('down', filesStatus, request: request);
+        }
         if (filesStatus != 200) {
           return reply({'code': '42501', 'message': 'denied'}, filesStatus);
         }
@@ -126,10 +132,12 @@ void main() {
         return reply({'code': '42703', 'message': 'no column'}, 400);
       }
       final id = request.url.queryParameters['id'];
-      return reply([
+      final found = reply([
         for (final row in server.values)
           if (id == null || id == 'eq.${row['id']}') row,
       ]);
+      if (id != null) await onLookup?.call();
+      return found;
     }
     final body = jsonDecode(request.body) as Map<String, dynamic>;
     bool takesPhoto(String id) =>
@@ -254,7 +262,7 @@ void main() {
     sessionStatus = 201;
     putStatus = filesStatus = 200;
     refusal = null;
-    onPut = null;
+    onPut = onLookup = null;
     NetworkStatus.debugOnline = () async => !offline;
     final db = await store.database;
     await db.execute('DROP TABLE IF EXISTS ${StoreCashRepository.table}');
@@ -943,6 +951,19 @@ void main() {
     final another = await photo();
     await store.pruneOrphanAttachments();
     expect(exists(another), isFalse);
+    // Or has the photo's column, and not yet the one for the server's copy.
+    await db.execute(
+      'ALTER TABLE ${StoreCashRepository.table} ADD COLUMN receipt_path TEXT',
+    );
+    final shown = await photo();
+    await db.insert(StoreCashRepository.table, {
+      'request_id': 'shown',
+      'receipt_path': shown,
+    });
+    final unused = await photo();
+    await store.pruneOrphanAttachments();
+    expect(exists(shown), isTrue);
+    expect(exists(unused), isFalse);
   });
 
   test('a waiting receipt counts as unsent', () async {
@@ -1102,6 +1123,70 @@ void main() {
     expect((await entry(id)).receiptFileId, 'theirs.jpg');
   });
 
+  test('a photo is not compared while the server is down', () async {
+    final (id, _) = await waitingPhoto();
+    server[id]!['receipt_file_id'] = 'theirs.jpg';
+    files['theirs.jpg'] = [9, 9];
+    filesStatus = 500;
+    await flush();
+    expect((await entry(id)).receiptState, ReceiptState.pending);
+    expect((await entry(id)).receiptFileId, 'theirs.jpg');
+    filesStatus = 200;
+    await flush();
+    expect((await entry(id)).receiptState, ReceiptState.refused);
+  });
+
+  test('a file read while an upload is refused is still compared', () async {
+    final (id, path) = await waitingPhoto();
+    // The read overtakes the lookup, which found nothing.
+    files['same.jpg'] = File(path).readAsBytesSync();
+    sessionStatus = 403;
+    onLookup = () async {
+      server[id]!['receipt_file_id'] = 'same.jpg';
+      onLookup = null;
+      await pull();
+    };
+    await flush();
+    expect((await entry(id)).receiptState, ReceiptState.pending);
+    expect((await entry(id)).receiptError, isNull);
+    await flush();
+    expect((await entry(id)).receiptState, ReceiptState.uploaded);
+    expect(uploads(), 0);
+  });
+
+  test('a photo refused beside another one is not passed on', () async {
+    for (final compared in [true, false]) {
+      final (id, path) = await otherPhoto();
+      if (!compared) {
+        await setRow(id, {'receipt_state': 'pending', 'receipt_error': null});
+      }
+      calls.clear();
+      // The corrector's own photo is still on its way.
+      correct(id, 'theirs-$compared', 'replace');
+      await pull();
+      await flush();
+      final replacement = await entry('theirs-$compared');
+      expect(uploads(), 0);
+      expect(server['theirs-$compared']!['receipt_file_id'], isNull);
+      expect(replacement.receiptState, ReceiptState.none);
+      expect(replacement.receiptPath, isNull);
+      expect(replacement.hasReceipt, isTrue);
+      expect((await entry(id)).receiptFileId, 'file-srv-$id.jpg');
+      expect((await entry(id)).receiptPath, isNull);
+      expect(exists(path), isFalse);
+      expect(await repository.unsentCount(_user), 0);
+    }
+  });
+
+  test('a refused photo stays beside the one a correction kept', () async {
+    final (id, path) = await otherPhoto();
+    correct(id, 'theirs', 'keep');
+    await pull();
+    expect((await entry('theirs')).receiptState, ReceiptState.refused);
+    expect((await entry('theirs')).receiptPath, path);
+    expect(exists(path), isTrue);
+  });
+
   test('a waiting photo loses to the one of a correction elsewhere', () async {
     final (id, _) = await waitingPhoto();
     correct(id, 'theirs', 'replace');
@@ -1212,6 +1297,34 @@ void main() {
       expect(await repository.unsentCount(_user), 0);
     },
   );
+
+  test('the same when the retried correction is learned from a read', () async {
+    final (id, path) = await waitingPhoto();
+    final newId = await amend(id);
+    refusal = ('55000', 'Accounting period is closed');
+    sessionStatus = 500;
+    await flush();
+    await repository.dropReceipt(_user, id);
+    await repository.retry(_user, newId);
+    refusal = null;
+    sessionStatus = 201;
+    calls.clear();
+    loseAmend = true;
+    await flush();
+    await pull();
+    loseAmend = false;
+    expect((await entry(newId)).status, CashEntryStatus.synced);
+    expect((await entry(newId)).receiptState, ReceiptState.none);
+    expect((await entry(newId)).receiptPath, isNull);
+    expect((await entry(newId)).receiptClearPending, isTrue);
+    expect(exists(path), isFalse);
+    await flush();
+    expect(count('clear_store_cash_receipt'), 1);
+    expect(uploads(), 0);
+    expect(server[newId]!['has_receipt'], isFalse);
+    expect((await entry(newId)).hasReceipt, isFalse);
+    expect(await repository.unsentCount(_user), 0);
+  });
 
   test('a photo once too slow takes its turn again', () async {
     final slow = await add(receipt: await photo());

@@ -300,19 +300,45 @@ Future<void> _passReceiptOn(
   );
   final path = original['receipt_path'] as String?;
   final fileId = original['receipt_file_id'];
-  final waits = original['receipt_clear_pending'] != 1 && path != null;
+  final givenUp = original['receipt_clear_pending'] == 1;
+  final waits = !givenUp && path != null;
   if (found.isNotEmpty) {
     final replacement = found.single;
+    // What was found out about the photo holds for the same file only.
+    final sameFile = replacement['receipt_file_id'] == fileId;
     final wanted = switch (replacement['receipt_change']) {
       'keep' => true,
-      // Corrected elsewhere. "None" was chosen only if there was a receipt to
-      // leave out: the server may not have heard of this photo at all.
+      // Corrected elsewhere. A photo the server had was kept with its file, or
+      // else replaced or left out, and then nothing here takes its place.
+      null when fileId != null => sameFile,
+      // "None" was chosen only if there was a receipt to leave out: the server
+      // may not have heard of this photo at all.
       null => replacement['has_receipt'] == 1 || !expected.contains(id),
       _ => false,
     };
-    // What was found out about the photo holds for the same file only.
-    final sameFile = replacement['receipt_file_id'] == fileId;
-    if (wanted &&
+    if (givenUp &&
+        replacement['receipt_change'] == 'keep' &&
+        (replacement['receipt_state'] == 'pending' ||
+            replacement['receipt_state'] == 'refused')) {
+      // It still has its copy of the photo, from when it was written.
+      final arrived = replacement['receipt_file_id'] != null;
+      if (replacement['receipt_path'] case final String copy) {
+        dropped.add(copy);
+      }
+      await db.update(
+        _table,
+        {
+          'has_receipt': arrived ? 1 : 0,
+          'receipt_path': null,
+          'receipt_state':
+              (arrived ? ReceiptState.uploaded : ReceiptState.none).name,
+          'receipt_error': null,
+          'receipt_clear_pending': arrived ? 0 : 1,
+        },
+        where: 'request_id=?',
+        whereArgs: [replacement['request_id']],
+      );
+    } else if (wanted &&
         (waits || replacement['receipt_file_id'] == null) &&
         replacement['receipt_state'] == 'none' &&
         replacement['receipt_clear_pending'] != 1) {
@@ -468,7 +494,10 @@ Future<void> _uploadReceipt(
         _table,
         {'receipt_state': ReceiptState.refused.name, 'receipt_error': refusal},
         // Unless it was dropped or moved meanwhile.
-        where: "request_id=? AND receipt_state='pending' AND receipt_path IS ?",
+        // A file a read has brought is compared with it first.
+        where:
+            "request_id=? AND receipt_state='pending' AND receipt_path IS ? "
+            'AND receipt_file_id IS NULL',
         whereArgs: [id, row['receipt_path']],
       );
       StoreCashRepository.changes.value++;
