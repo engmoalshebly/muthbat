@@ -349,7 +349,7 @@ class AppDatabase {
   static final AppDatabase instance = AppDatabase._();
 
   static const String _dbName = 'muthbat_offline_ledger.db';
-  static const int _dbVersion = 15;
+  static const int _dbVersion = 16;
 
   static const _uuid = Uuid();
   final DbEncryptionKeyStore _keyStore = DbEncryptionKeyStore();
@@ -740,6 +740,22 @@ class AppDatabase {
     if (oldVersion < 13) await _migrateToV13(db, existingQueue: true);
     if (oldVersion < 14) await _migrateToV14(db);
     if (oldVersion < 15) await _migrateToV15(db);
+    if (oldVersion < 16) await _migrateToV16(db);
+  }
+
+  /// v16: entries are found by customer and by store, newest first, without
+  /// reading the whole table or sorting it.
+  Future<void> _migrateToV16(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_local_entries_customer_time '
+      'ON local_ledger_entries'
+      '(business_customer_id, occurred_at DESC, created_at DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_local_entries_business_time '
+      'ON local_ledger_entries'
+      '(business_id, occurred_at DESC, created_at DESC)',
+    );
   }
 
   /// v15: amendments of entries, both those waiting to be sent and a copy of
@@ -1382,6 +1398,7 @@ class AppDatabase {
     await _migrateToV10(db);
     await _migrateToV14(db);
     await _migrateToV15(db);
+    await _migrateToV16(db);
   }
 
   Future<void> saveLedgerEntryItems(
