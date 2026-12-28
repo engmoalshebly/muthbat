@@ -78,6 +78,9 @@ void main() {
   final bodies = <Map<String, dynamic>>[];
   final reads = <Map<String, String>>[];
 
+  /// Photos on this device.
+  late String photoA, photoB;
+
   /// A server the migration has not reached: it knows neither the new
   /// arguments nor the new columns.
   var oldServer = false;
@@ -95,6 +98,8 @@ void main() {
     AppDatabase.debugDatabaseFactory = databaseFactoryFfi;
     final folder = await Directory.systemTemp.createTemp('store-cash-');
     await databaseFactoryFfi.setDatabasesPath(folder.path);
+    photoA = (File('${folder.path}/a.jpg')..writeAsBytesSync([1])).path;
+    photoB = (File('${folder.path}/b.jpg')..writeAsBytesSync([2])).path;
   });
 
   setUp(() async {
@@ -126,6 +131,9 @@ void main() {
               headers: {'content-type': 'application/json'},
               request: request,
             );
+        // The tests of the photo itself are in store_cash_receipt_test.dart:
+        // here it never gets through, and waits.
+        if (name == 'signed-document-upload') return reply({}, 500);
         if (request.method == 'GET') {
           reads.add(request.url.queryParameters);
           if (oldServer &&
@@ -596,11 +604,11 @@ void main() {
   test(
     'payee and receipt flag are sent with the entry, and the server id is kept',
     () async {
-      final id = await pay('  مؤسسة الكهرباء ', receiptPath: '/tmp/a.jpg');
+      final id = await pay('  مؤسسة الكهرباء ', receiptPath: photoA);
       final saved = await entry(id);
       expect(saved.payee, 'مؤسسة الكهرباء');
       expect(saved.hasReceipt, isTrue);
-      expect(saved.receiptPath, '/tmp/a.jpg');
+      expect(saved.receiptPath, photoA);
       expect(saved.receiptState, ReceiptState.pending);
       expect(saved.serverId, isNull);
 
@@ -609,7 +617,7 @@ void main() {
       expect(bodies.single['p_has_receipt'], isTrue);
       final sent = await entry(id);
       expect(sent.serverId, 'srv-$id');
-      // Nothing uploads it yet, so it still waits.
+      // The upload failed, so it still waits.
       expect(sent.receiptState, ReceiptState.pending);
       expect(sent.unsent, isTrue);
       expect(sent.counts, isTrue);
@@ -624,7 +632,7 @@ void main() {
   test(
     'reading from the server keeps a waiting receipt path and its state',
     () async {
-      final id = await pay('سالم', receiptPath: '/tmp/a.jpg');
+      final id = await pay('سالم', receiptPath: photoA);
       final later = await pay('علي');
       await repository.flush(_user);
       final db = await AppDatabase.instance.database;
@@ -634,7 +642,7 @@ void main() {
         StoreCashRepository.table,
         {
           'has_receipt': 1,
-          'receipt_path': '/tmp/b.jpg',
+          'receipt_path': photoB,
           'receipt_state': 'refused',
           'receipt_error': 'كبيرة',
           'receipt_clear_pending': 1,
@@ -646,12 +654,12 @@ void main() {
       await repository.pull(_user, _biz, 'owner');
 
       final first = await entry(id);
-      expect(first.receiptPath, '/tmp/a.jpg');
+      expect(first.receiptPath, photoA);
       expect(first.receiptState, ReceiptState.pending);
       expect(first.hasReceipt, isTrue);
 
       final second = await entry(later);
-      expect(second.receiptPath, '/tmp/b.jpg');
+      expect(second.receiptPath, photoB);
       expect(second.receiptState, ReceiptState.refused);
       expect(second.receiptError, 'كبيرة');
       expect(second.hasReceipt, isTrue);
@@ -713,7 +721,7 @@ void main() {
     final sent = await pay('المؤجر');
     await repository.flush(_user);
     oldServer = true;
-    final waiting = await pay('سالم', receiptPath: '/tmp/a.jpg');
+    final waiting = await pay('سالم', receiptPath: photoA);
     server[sent]!['note'] = 'من الخادم';
     for (final key in const [
       'payee',
@@ -1294,7 +1302,7 @@ void main() {
   });
 
   test('a read that overtakes the answer keeps the photo waiting', () async {
-    final id = await pay('', receiptPath: '/tmp/a.jpg');
+    final id = await pay('', receiptPath: photoA);
     await repository.flush(_user);
     final newId = await amend(id, '15');
     onAmended = () => repository.pull(_user, _biz, 'owner');
@@ -1302,7 +1310,7 @@ void main() {
     final replacement = await entry(newId);
     expect(replacement.status, CashEntryStatus.synced);
     expect(replacement.hasReceipt, isTrue);
-    expect(replacement.receiptPath, '/tmp/a.jpg');
+    expect(replacement.receiptPath, photoA);
     expect(replacement.receiptState, ReceiptState.pending);
     expect((await entry(id)).unsent, isFalse);
     expect(await counted(), [15]);
@@ -1404,7 +1412,7 @@ void main() {
     await setRow(id, {
       'has_receipt': 1,
       'receipt_file_id': 'file-1',
-      'receipt_path': '/tmp/a.jpg',
+      'receipt_path': photoA,
       'receipt_state': 'uploaded',
     });
     server[id]!
@@ -1413,7 +1421,7 @@ void main() {
     final kept = await amend(id, '11');
     expect((await entry(kept)).hasReceipt, isTrue);
     expect((await entry(kept)).receiptFileId, 'file-1');
-    expect((await entry(kept)).receiptPath, '/tmp/a.jpg');
+    expect((await entry(kept)).receiptPath, photoA);
     expect((await entry(kept)).receiptState, ReceiptState.uploaded);
     await repository.flush(_user);
     expect(bodies.last['p_receipt'], 'keep');
@@ -1423,14 +1431,14 @@ void main() {
       kept,
       '12',
       receipt: ReceiptChange.replace,
-      receiptPath: '/tmp/b.jpg',
+      receiptPath: photoB,
     );
     // Changed again before it is sent: the new photo is still a new photo.
     expect(await amend(replaced, '13'), replaced);
-    expect((await entry(replaced)).receiptPath, '/tmp/b.jpg');
+    expect((await entry(replaced)).receiptPath, photoB);
     expect((await entry(replaced)).receiptFileId, isNull);
     expect((await entry(replaced)).receiptState, ReceiptState.pending);
-    expect((await entry(kept)).receiptPath, '/tmp/a.jpg');
+    expect((await entry(kept)).receiptPath, photoA);
     await repository.flush(_user);
     expect(bodies.last['p_receipt'], 'replace');
     expect((await entry(replaced)).receiptState, ReceiptState.pending);
@@ -1450,7 +1458,7 @@ void main() {
   });
 
   test('a kept photo is taken as it stands when the server agrees', () async {
-    final id = await pay('', receiptPath: '/tmp/a.jpg');
+    final id = await pay('', receiptPath: photoA);
     await repository.flush(_user);
     offline = true;
     final newId = await amend(id, '15');
@@ -1464,21 +1472,16 @@ void main() {
     await repository.flush(_user);
     expect((await entry(newId)).receiptState, ReceiptState.uploaded);
     expect((await entry(newId)).receiptFileId, 'file-1');
-    expect((await entry(newId)).receiptPath, '/tmp/a.jpg');
+    expect((await entry(newId)).receiptPath, photoA);
   });
 
   test('an unsent entry changes its receipt in place', () async {
     offline = true;
-    final id = await pay('', receiptPath: '/tmp/a.jpg');
+    final id = await pay('', receiptPath: photoA);
     await amend(id, '15');
-    expect((await entry(id)).receiptPath, '/tmp/a.jpg');
-    await amend(
-      id,
-      '15',
-      receipt: ReceiptChange.replace,
-      receiptPath: '/tmp/b.jpg',
-    );
-    expect((await entry(id)).receiptPath, '/tmp/b.jpg');
+    expect((await entry(id)).receiptPath, photoA);
+    await amend(id, '15', receipt: ReceiptChange.replace, receiptPath: photoB);
+    expect((await entry(id)).receiptPath, photoB);
     expect((await entry(id)).receiptState, ReceiptState.pending);
     await amend(id, '15', receipt: ReceiptChange.none);
     expect((await entry(id)).hasReceipt, isFalse);

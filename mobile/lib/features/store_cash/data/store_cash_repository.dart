@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
@@ -12,10 +13,12 @@ import '../../../core/finance/money.dart';
 import '../../../core/security/cloud_session.dart';
 import '../../../core/services/cloud_error_text.dart';
 import '../../../core/services/network_status.dart';
+import '../../../core/sync/document_upload.dart';
 import '../../../core/sync/sync_engine.dart';
 import 'store_cash_entry.dart';
 
 part 'store_cash_amendments.dart';
+part 'store_cash_receipts.dart';
 
 /// Expenses and cash income: written to the account's database first, then
 /// sent. The server's copy is read into the same table.
@@ -146,11 +149,13 @@ class StoreCashRepository {
       Sqflite.firstIntValue(
         await (await _db(owner)).rawQuery(
           "SELECT COUNT(*) FROM $table WHERE status<>'synced' "
-          'OR void_pending=1 OR amend_pending=1',
+          'OR void_pending=1 OR amend_pending=1 OR $_receiptWaits '
+          'OR receipt_clear_pending=1',
         ),
       ) ??
       0;
 
+  /// [receiptPath] is a copy made with [AppDatabase.persistAttachment].
   Future<String> add(
     String owner, {
     required String businessId,
@@ -224,6 +229,7 @@ class StoreCashRepository {
   /// Dropping a correction puts its original back in force.
   Future<bool> remove(String owner, String requestId) async {
     final db = await _db(owner);
+    final photo = (await find(owner, requestId))?.receiptPath;
     final removed = await db.transaction((txn) async {
       final original = await _originalId(txn, requestId);
       final count = await txn.delete(
@@ -236,8 +242,10 @@ class StoreCashRepository {
       if (count > 0 && original != null) await _releaseOriginal(txn, original);
       return count > 0;
     });
-    if (removed) changes.value++;
-    return removed;
+    if (!removed) return false;
+    await _deleteUnused(db, [?photo]);
+    changes.value++;
+    return true;
   }
 
   /// Sends a refused entry again. A refused correction stays refused when its
@@ -331,6 +339,8 @@ class StoreCashRepository {
         if ((row['business_id'] as String).startsWith('biz-')) continue;
         if (!await _send(db, client, owner, row, current)) return;
       }
+      if (!current()) return;
+      await _sendReceipts(db, client, owner, current);
     } catch (e) {
       debugPrint('[StoreCash] deferred: ${e.runtimeType}');
     }
@@ -417,6 +427,8 @@ class StoreCashRepository {
           .timeout(_timeout);
       if (AppDatabase.instance.accountId != owner) return false;
       await update({'voided': 1, 'void_pending': 0, 'void_error': null});
+      // A photo still waiting is for the next read: this succeeds too when
+      // the entry was corrected elsewhere, and then the photo moves.
       return true;
     } catch (e) {
       debugPrint('[StoreCash] ${voiding ? 'void' : 'send'}: $e');
@@ -557,9 +569,24 @@ class StoreCashRepository {
     Database db,
     String serverId,
     List<Map<String, dynamic>> rows,
-  ) => db.transaction((txn) async {
+  ) async {
+    final (changed, dropped) = await db.transaction(
+      (txn) => _storeRows(txn, serverId, rows),
+    );
+    await _deleteUnused(db, dropped);
+    return changed;
+  }
+
+  static Future<(bool, List<String>)> _storeRows(
+    Transaction txn,
+    String serverId,
+    List<Map<String, dynamic>> rows,
+  ) async {
     // By request id: the server's id of the entry each one corrects.
     final corrections = <String, String>{};
+    // Those the server knew to have a receipt.
+    final expected = <String>{};
+    final cancelled = <String>{};
     for (final row in rows) {
       final id = row['client_request_id'] as String;
       final found = await txn.query(
@@ -574,6 +601,8 @@ class StoreCashRepository {
       // A column an older server does not send stays as it is here.
       Object? read(String column) =>
           row.containsKey(column) ? row[column] : local?[column];
+      // Never taken off an entry: without it this answer is an older one.
+      final fileId = row['receipt_file_id'] ?? local?['receipt_file_id'];
       // The server has not heard of this photo, or of its removal.
       final receiptWaits =
           local?['receipt_state'] == ReceiptState.pending.name ||
@@ -582,6 +611,8 @@ class StoreCashRepository {
       final hasReceipt = receiptWaits
           ? local!['has_receipt']
           : read('has_receipt');
+      if (row['has_receipt'] == true) expected.add(id);
+      if (row['voided_at'] != null) cancelled.add(id);
       if (row['replaces_entry_id'] case final String replaced) {
         corrections[id] = replaced;
       }
@@ -607,8 +638,10 @@ class StoreCashRepository {
         'payee': read('payee'),
         'created_by_name': read('created_by_name'),
         'amend_reason': read('amend_reason'),
-        'receipt_file_id': read('receipt_file_id'),
-        'has_receipt': hasReceipt == true || hasReceipt == 1 ? 1 : 0,
+        'receipt_file_id': fileId,
+        'has_receipt': fileId != null || hasReceipt == true || hasReceipt == 1
+            ? 1
+            : 0,
         'replaces_request_id': local?['replaces_request_id'],
         'amended': local?['amended'] ?? 0,
         'amend_pending': !voided && local?['amend_pending'] == 1 ? 1 : 0,
@@ -620,8 +653,14 @@ class StoreCashRepository {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
     await _linkCorrections(txn, corrections);
-    return await _refuseOutdated(txn, serverId) > 0 || rows.isNotEmpty;
-  });
+    final refused = await _refuseOutdated(txn, serverId);
+    final dropped = await _settleReceipts(
+      txn,
+      expected: expected,
+      cancelled: cancelled,
+    );
+    return (refused > 0 || rows.isNotEmpty, dropped);
+  }
 
   /// Done once everything is read: a correction and its original share a
   /// time, so either may arrive first.
@@ -644,7 +683,7 @@ class StoreCashRepository {
         where: 'request_id=?',
         whereArgs: [id],
       );
-      await _markAmended(txn, originalId as String, id);
+      await _markAmended(txn, originalId as String);
     }
   }
 

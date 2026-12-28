@@ -53,6 +53,7 @@ extension StoreCashAmendments on StoreCashRepository {
       ReceiptChange.none => _receipt(null),
     };
     final db = await _db(owner);
+    String? oldPhoto;
     final id = await db.transaction((txn) async {
       final rows = await txn.query(
         _table,
@@ -86,6 +87,7 @@ extension StoreCashAmendments on StoreCashRepository {
         final newId = refused && original != null
             ? StoreCashRepository._uuid.v4()
             : requestId;
+        oldPhoto = entry.receiptPath;
         await txn.update(
           _table,
           {
@@ -130,6 +132,7 @@ extension StoreCashAmendments on StoreCashRepository {
       });
       return newId;
     });
+    await _deleteUnused(db, [?oldPhoto]);
     StoreCashRepository.changes.value++;
     return id;
   }
@@ -172,6 +175,7 @@ Map<String, Object?> _receipt(String? path) => {
   'receipt_state':
       (path == null ? ReceiptState.none : ReceiptState.pending).name,
   'receipt_error': null,
+  'receipt_clear_pending': 0,
 };
 
 Future<String?> _originalId(DatabaseExecutor db, String requestId) async {
@@ -208,20 +212,19 @@ Future<void> _releaseOriginal(DatabaseExecutor db, String original) =>
       whereArgs: [original, original],
     );
 
-/// The server has the correction. When it was made on this device it also
-/// decided what becomes of the photo, so the original's no longer waits.
-Future<void> _markAmended(
-  DatabaseExecutor db,
-  String original,
-  String replacement,
-) => db.rawUpdate(
-  'UPDATE $_table SET amended=1, voided=1, amend_pending=0, void_pending=0, '
-  'void_error=NULL, receipt_state=CASE '
-  "WHEN receipt_state IN ('pending','refused') AND EXISTS "
-  '(SELECT 1 FROM $_table AS other WHERE other.request_id=? '
-  "AND other.receipt_change IS NOT NULL) THEN 'none' "
-  'ELSE receipt_state END WHERE request_id=?',
-  [replacement, original],
+/// The server has the correction. What becomes of a photo still waiting here
+/// is for [_settleReceipts], in the same transaction.
+Future<void> _markAmended(DatabaseExecutor db, String original) => db.update(
+  _table,
+  {
+    'amended': 1,
+    'voided': 1,
+    'amend_pending': 0,
+    'void_pending': 0,
+    'void_error': null,
+  },
+  where: 'request_id=?',
+  whereArgs: [original],
 );
 
 /// Refuses the waiting corrections of entries cancelled or corrected
@@ -265,39 +268,48 @@ Future<Object?> _sendAmendment(
     .timeout(StoreCashRepository._timeout);
 
 /// The server took a waiting entry or correction.
-Future<void> _accept(Database db, Map<String, Object?> row, Object? serverId) =>
-    db.transaction((txn) async {
-      final id = row['request_id'] as String;
-      final original = row['replaces_request_id'] as String?;
-      // The server kept the photo as it stands on the original now, which may
-      // have been uploaded since the correction was written. A read that
-      // overtook this answer has settled both rows already: then the
-      // correction keeps its own.
-      final kept =
-          original != null && row['receipt_change'] == ReceiptChange.keep.name
-          ? await txn.query(
-              _table,
-              columns: _receiptColumns,
-              where:
-                  'request_id=? AND EXISTS (SELECT 1 FROM $_table AS other '
-                  "WHERE other.request_id=? AND other.status='pending')",
-              whereArgs: [original, id],
-            )
-          : const <Map<String, Object?>>[];
-      await txn.update(
-        _table,
-        {
-          'status': 'synced',
-          'error': null,
-          'attempts': 0,
-          if (serverId is String) 'server_id': serverId,
-          if (kept.isNotEmpty) ...kept.single,
-        },
-        where: 'request_id=?',
-        whereArgs: [id],
-      );
-      if (original != null) await _markAmended(txn, original, id);
-    });
+Future<void> _accept(
+  Database db,
+  Map<String, Object?> row,
+  Object? serverId,
+) async {
+  final dropped = await db.transaction((txn) async {
+    final id = row['request_id'] as String;
+    final original = row['replaces_request_id'] as String?;
+    // The server kept the photo as it stands on the original now, which may
+    // have been uploaded since the correction was written. A read that
+    // overtook this answer has settled both rows already: then the
+    // correction keeps its own.
+    // Its choice is read here: the photo may have been dropped, or one
+    // added, while it was sent.
+    final kept = original != null
+        ? await txn.query(
+            _table,
+            columns: _receiptColumns,
+            where:
+                'request_id=? AND EXISTS (SELECT 1 FROM $_table AS other '
+                "WHERE other.request_id=? AND other.status='pending' "
+                "AND other.receipt_change='keep')",
+            whereArgs: [original, id],
+          )
+        : const <Map<String, Object?>>[];
+    await txn.update(
+      _table,
+      {
+        'status': 'synced',
+        'error': null,
+        'attempts': 0,
+        if (serverId is String) 'server_id': serverId,
+        if (kept.isNotEmpty) ...kept.single,
+      },
+      where: 'request_id=?',
+      whereArgs: [id],
+    );
+    if (original != null) await _markAmended(txn, original);
+    return _settleReceipts(txn);
+  });
+  await _deleteUnused(db, dropped);
+}
 
 /// The server refused a waiting entry or correction for good. Left alone when
 /// a read has meanwhile shown that the server has it.

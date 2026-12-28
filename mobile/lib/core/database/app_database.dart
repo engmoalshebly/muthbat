@@ -2444,6 +2444,23 @@ class AppDatabase {
     required String entryId,
     required Uint8List bytes,
     required String fileExtension,
+  }) => saveDownloadedFile(
+    bytes: bytes,
+    fileExtension: fileExtension,
+    link: (db, path) => db.update(
+      'local_ledger_entries',
+      {'attachment_path': path},
+      where: 'id = ?',
+      whereArgs: [entryId],
+    ),
+  );
+
+  /// Stores a downloaded file with the attachments. [link] writes the path to
+  /// the row that shows it; until then the sweep leaves the file alone.
+  Future<String> saveDownloadedFile({
+    required Uint8List bytes,
+    required String fileExtension,
+    required Future<void> Function(Database db, String path) link,
   }) async {
     final userId = _accountId;
     if (userId == null) throw StateError('لا يوجد حساب مفتوح.');
@@ -2453,13 +2470,7 @@ class AppDatabase {
     _attachmentsBeingSaved.add(target);
     try {
       await File(target).writeAsBytes(bytes, flush: true);
-      final db = await database;
-      await db.update(
-        'local_ledger_entries',
-        {'attachment_path': target},
-        where: 'id = ?',
-        whereArgs: [entryId],
-      );
+      await link(await database, target);
       return target;
     } catch (_) {
       final file = File(target);
@@ -3775,6 +3786,10 @@ class AppDatabase {
     final hasOutbox = (await db.rawQuery(
       "SELECT 1 FROM sqlite_master WHERE type='table' AND name='customer_outbox'",
     )).isNotEmpty;
+    // Neither may the store's cash table, or its column for the photo.
+    final hasCashReceipts = (await db.rawQuery(
+      'PRAGMA table_info(${StoreCashRepository.table})',
+    )).any((column) => column['name'] == 'receipt_path');
     var removed = 0;
     await for (final item in directory.list()) {
       if (item is! File || _attachmentsBeingSaved.contains(item.path)) continue;
@@ -3797,6 +3812,14 @@ class AppDatabase {
       if (hasOutbox &&
           (await db.rawQuery(
             'SELECT 1 FROM customer_outbox WHERE instr(payload, ?) > 0 LIMIT 1',
+            [name],
+          )).isNotEmpty) {
+        continue;
+      }
+      if (hasCashReceipts &&
+          (await db.rawQuery(
+            'SELECT 1 FROM ${StoreCashRepository.table} '
+            'WHERE instr(receipt_path, ?) > 0 LIMIT 1',
             [name],
           )).isNotEmpty) {
         continue;
