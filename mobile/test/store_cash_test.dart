@@ -59,6 +59,9 @@ void main() {
   /// Runs while a write is on its way, before the server looks at it.
   Future<void> Function(String name)? onWrite;
 
+  /// Runs once a correction is stored, before its answer is sent.
+  Future<void> Function()? onAmended;
+
   /// The server does what it is asked, and the answer never arrives.
   var cutOff = false;
 
@@ -100,6 +103,7 @@ void main() {
     reads.clear();
     oldServer = false;
     onWrite = null;
+    onAmended = null;
     cutOff = false;
     noAmendments = false;
     NetworkStatus.debugOnline = () async => !offline;
@@ -182,6 +186,7 @@ void main() {
               'void_reason': null,
             };
           }
+          await onAmended?.call();
           if (cutOff) throw const SocketException('cut off');
           return reply(server[newId]!['id']);
         }
@@ -1091,6 +1096,54 @@ void main() {
     );
     await repository.retry(_user, ours);
     expect((await entry(ours)).status, CashEntryStatus.refused);
+  });
+
+  test('no moment of a read counts two corrections of one entry', () async {
+    final id = await sentEntry();
+    await amend(id, '15');
+    server[id]!['voided_at'] = '2026-12-28T00:00:00Z';
+    server['theirs'] = {
+      ...server[id]!,
+      'id': 'srv-theirs',
+      'client_request_id': 'theirs',
+      'amount': 12,
+      'voided_at': null,
+      'replaces_entry_id': 'srv-$id',
+    };
+    final db = await AppDatabase.instance.database;
+    final seen = <Future<List<double>>>[];
+    void look() => seen.add(
+      db
+          .query(StoreCashRepository.table)
+          .then(
+            (rows) => [
+              for (final e in rows.map(StoreCashEntry.fromRow))
+                if (e.counts) e.amount,
+            ],
+          ),
+    );
+    StoreCashRepository.changes.addListener(look);
+    addTearDown(() => StoreCashRepository.changes.removeListener(look));
+    await repository.pull(_user, _biz, 'owner');
+    expect(seen, isNotEmpty);
+    for (final amounts in await Future.wait(seen)) {
+      expect(amounts, [12]);
+    }
+  });
+
+  test('a read that overtakes the answer keeps the photo waiting', () async {
+    final id = await pay('', receiptPath: '/tmp/a.jpg');
+    await repository.flush(_user);
+    final newId = await amend(id, '15');
+    onAmended = () => repository.pull(_user, _biz, 'owner');
+    await repository.flush(_user);
+    final replacement = await entry(newId);
+    expect(replacement.status, CashEntryStatus.synced);
+    expect(replacement.hasReceipt, isTrue);
+    expect(replacement.receiptPath, '/tmp/a.jpg');
+    expect(replacement.receiptState, ReceiptState.pending);
+    expect((await entry(id)).unsent, isFalse);
+    expect(await counted(), [15]);
   });
 
   test('a cancelled original refuses the correction at once', () async {

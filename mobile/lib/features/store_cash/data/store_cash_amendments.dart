@@ -270,14 +270,18 @@ Future<void> _accept(Database db, Map<String, Object?> row, Object? serverId) =>
       final id = row['request_id'] as String;
       final original = row['replaces_request_id'] as String?;
       // The server kept the photo as it stands on the original now, which may
-      // have been uploaded since the correction was written.
+      // have been uploaded since the correction was written. A read that
+      // overtook this answer has settled both rows already: then the
+      // correction keeps its own.
       final kept =
           original != null && row['receipt_change'] == ReceiptChange.keep.name
           ? await txn.query(
               _table,
               columns: _receiptColumns,
-              where: 'request_id=?',
-              whereArgs: [original],
+              where:
+                  'request_id=? AND EXISTS (SELECT 1 FROM $_table AS other '
+                  "WHERE other.request_id=? AND other.status='pending')",
+              whereArgs: [original, id],
             )
           : const <Map<String, Object?>>[];
       await txn.update(
