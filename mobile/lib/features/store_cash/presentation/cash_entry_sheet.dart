@@ -71,6 +71,9 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
   File? _photo;
   bool _photoRemoved = false;
 
+  /// The entry's own photo, when this device can show it.
+  File? _ownPhoto;
+
   @override
   void initState() {
     super.initState();
@@ -82,6 +85,14 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
       // A correction not sent yet is changed in place, its reason with it.
       if (e.status != CashEntryStatus.synced && e.replacesRequestId != null) {
         _reason.text = e.amendReason ?? '';
+      }
+      // Refused beside a file of the server: that file is the receipt, and
+      // the photo here is not it.
+      final path = e.receiptPath;
+      final refused =
+          e.receiptState == ReceiptState.refused && e.receiptFileId != null;
+      if (path != null && !refused && File(path).existsSync()) {
+        _ownPhoto = File(path);
       }
     }
     _suggest();
@@ -155,6 +166,19 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
     });
   }
 
+  /// Hands [id] to whoever opened the form and takes it away, and nothing
+  /// else: it may be on its way out already, or have something over it.
+  void _close(String id) {
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      Navigator.pop(context, id);
+    } else {
+      Navigator.of(context).removeRoute(route, id);
+    }
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     final info = CurrencyCatalog.forCode(_currency);
@@ -181,6 +205,8 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
     // Read now: the sheet may be closed while the photo is copied.
     final chosen = _photo?.path;
     final change = _receiptChange;
+    final kind = _kind, category = _category, currency = _currency;
+    final method = _method, date = _date;
     final payee = _payee.text, note = _note.text, reason = _reason.text;
     final store = AppDatabase.instance;
     String? kept;
@@ -198,12 +224,12 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
           ? await widget.repository.add(
               widget.owner,
               businessId: widget.businessId,
-              kind: _kind,
-              category: _category,
+              kind: kind,
+              category: category,
               amount: amount,
-              currency: _currency,
-              paymentMethod: _method,
-              date: _date,
+              currency: currency,
+              paymentMethod: method,
+              date: date,
               note: note,
               payee: payee,
               receiptPath: kept,
@@ -212,11 +238,11 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
               widget.owner,
               editing.requestId,
               role: widget.role,
-              category: _category,
+              category: category,
               amount: amount,
-              currency: _currency,
-              paymentMethod: _method,
-              date: _date,
+              currency: currency,
+              paymentMethod: method,
+              date: date,
               note: note,
               payee: payee,
               receipt: change,
@@ -224,7 +250,7 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
               reason: reason,
             );
       saved = true;
-      if (mounted) Navigator.pop(context, id);
+      _close(id);
     } on StateError catch (e) {
       _fail(switch (e.message) {
         'not_allowed' => 'دورك في المتجر لا يسمح بتعديل هذه العملية.',
@@ -244,13 +270,13 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
   static const _notSaved = 'تعذر الحفظ على الجهاز. أعد المحاولة.';
 
   /// The photo the entry has, until it is taken off.
-  Widget _oldPhoto(String? path) => Row(
+  Widget _oldPhoto(File? photo) => Row(
     children: [
-      if (path != null && File(path).existsSync()) ...[
+      if (photo != null) ...[
         ClipRRect(
           borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
           child: Image.file(
-            File(path),
+            photo,
             key: const Key('cash-entry-old-photo'),
             width: 54,
             height: 54,
@@ -286,7 +312,7 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
     // A currency turned off later can still be that of the entry edited.
     final currencies = {...widget.currencies, ?editing?.currency}.toList();
     final typed = _payee.text.trim();
-    return FormSheet(
+    final sheet = FormSheet(
       title: editing != null
           ? (expense ? 'تعديل مصروف' : 'تعديل دخل نقدي')
           : (expense ? 'تسجيل مصروف' : 'تسجيل دخل نقدي'),
@@ -442,7 +468,7 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
         ),
         const SizedBox(height: 10),
         if (editing != null && editing.hasReceipt && !_photoRemoved)
-          _oldPhoto(editing.receiptPath)
+          _oldPhoto(_ownPhoto)
         else
           // Keyed: it holds the chosen photo while widgets above come and go.
           AttachmentPickerWidget(
@@ -464,6 +490,16 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
           ),
         ],
       ],
+    );
+    // While it saves the form neither closes nor takes another tap.
+    // Dragging closes a bottom sheet without asking PopScope, so the drag is
+    // taken here before the sheet's own handler gets it.
+    return PopScope(
+      canPop: !_saving,
+      child: GestureDetector(
+        onVerticalDragStart: _saving ? (_) {} : null,
+        child: AbsorbPointer(absorbing: _saving, child: sheet),
+      ),
     );
   }
 }

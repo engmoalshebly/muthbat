@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,6 +13,7 @@ import 'package:muthbat/features/merchant/presentation/widgets/attachment_picker
 import 'package:muthbat/features/store_cash/data/store_cash_entry.dart';
 import 'package:muthbat/features/store_cash/data/store_cash_repository.dart';
 import 'package:muthbat/features/store_cash/presentation/cash_entry_sheet.dart';
+import 'package:muthbat/shared/widgets/form_sheet_components.dart';
 import 'package:muthbat/shared/widgets/home_components.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -27,6 +29,45 @@ final _dot = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhg'
   'GAWjR9awAAAABJRU5ErkJggg==',
 );
+
+/// A repository whose saves wait for [gate], and fail with [failure].
+class _Slow extends StoreCashRepository {
+  _Slow({super.client});
+
+  final gate = Completer<void>();
+  Object? failure;
+
+  @override
+  Future<String> add(
+    String owner, {
+    required String businessId,
+    required CashEntryKind kind,
+    required String category,
+    required Money amount,
+    required String currency,
+    required String paymentMethod,
+    required DateTime date,
+    String note = '',
+    String payee = '',
+    String? receiptPath,
+  }) async {
+    await gate.future;
+    if (failure case final Object e) throw e;
+    return super.add(
+      owner,
+      businessId: businessId,
+      kind: kind,
+      category: category,
+      amount: amount,
+      currency: currency,
+      paymentMethod: paymentMethod,
+      date: date,
+      note: note,
+      payee: payee,
+      receiptPath: receiptPath,
+    );
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -158,29 +199,33 @@ void main() {
         theme: AppTheme.lightTheme,
         builder: (_, child) =>
             Directionality(textDirection: TextDirection.rtl, child: child!),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () async {
-                result = await showModalBottomSheet<String>(
-                  context: context,
-                  isScrollControlled: true,
-                  builder: (_) => CashEntrySheet(
-                    repository: repository,
-                    owner: _user,
-                    businessId: _biz,
-                    role: role,
-                    currencies: const ['YER'],
-                    initialKind: kind,
-                    editing: editing,
-                  ),
-                );
-                closed = true;
-              },
-              child: const Text('افتح'),
+        initialRoute: '/page',
+        routes: {
+          '/': (_) => const Scaffold(),
+          '/page': (_) => Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await showModalBottomSheet<String>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => CashEntrySheet(
+                      repository: repository,
+                      owner: _user,
+                      businessId: _biz,
+                      role: role,
+                      currencies: const ['YER'],
+                      initialKind: kind,
+                      editing: editing,
+                    ),
+                  );
+                  closed = true;
+                },
+                child: const Text('افتح'),
+              ),
             ),
           ),
-        ),
+        },
       ),
     );
     await tester.tap(find.text('افتح'));
@@ -433,5 +478,194 @@ void main() {
     });
     await open(tester, editing: entry);
     expect(typed(tester, 'reason'), 'السبب الأول');
+  });
+
+  /// A form filled in and saved, the save still waiting.
+  Future<_Slow> saving(WidgetTester tester) async {
+    final slow = _Slow(
+      client: SupabaseClient(
+        'http://localhost:54321',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    );
+    repository = slow;
+    await open(tester);
+    await tester.enterText(field('amount'), '20');
+    await tester.tap(find.text('حفظ'));
+    await tester.pump();
+    expect(find.text('جارٍ الحفظ…'), findsOneWidget);
+    return slow;
+  }
+
+  Future<void> finish(WidgetTester tester, _Slow slow) async {
+    slow.gate.complete();
+    await settleUntil(tester, () => closed);
+    await settle(tester);
+  }
+
+  testWidgets('back, the barrier and dragging leave a saving form open', (
+    tester,
+  ) async {
+    final slow = await saving(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tapAt(const Offset(380, 20));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.fling(find.text('تسجيل مصروف'), const Offset(0, 500), 2000);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(CashEntrySheet), findsOneWidget);
+    expect(closed, isFalse);
+
+    await finish(tester, slow);
+    expect(find.byType(CashEntrySheet), findsNothing);
+    expect(find.text('افتح'), findsOneWidget);
+    expect((await real(tester, rows)).single['request_id'], result);
+  });
+
+  testWidgets('a form closed while saving does not close the page', (
+    tester,
+  ) async {
+    final slow = await saving(tester);
+    Navigator.of(tester.element(find.byType(CashEntrySheet))).pop();
+    await tester.pump(const Duration(milliseconds: 20));
+    slow.gate.complete();
+    await settle(tester);
+    expect(find.text('افتح'), findsOneWidget);
+    expect((await real(tester, rows)).length, 1);
+  });
+
+  testWidgets('a form covered while saving still hands back its result', (
+    tester,
+  ) async {
+    final slow = await saving(tester);
+    unawaited(
+      showDialog<void>(
+        context: tester.element(find.byType(CashEntrySheet)),
+        builder: (_) => const AlertDialog(title: Text('فوق النموذج')),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await finish(tester, slow);
+    expect(find.byType(CashEntrySheet), findsNothing);
+    expect(find.text('فوق النموذج'), findsOneWidget);
+    expect((await real(tester, rows)).single['request_id'], result);
+  });
+
+  testWidgets('what is stored is what the form held when saved', (
+    tester,
+  ) async {
+    await open(tester);
+    await choosePhoto(tester, photo);
+    await tester.enterText(field('amount'), '20');
+    await tester.tap(find.text('حفظ'));
+    // The photo is still being copied.
+    tester
+        .widgetList<ChoicePills<String>>(find.byType(ChoicePills<String>))
+        .first
+        .onSelected('salaries');
+    await settleUntil(tester, () => closed);
+    final saved = (await real(tester, () => repository.find(_user, result!)))!;
+    expect(saved.category, 'goods');
+  });
+
+  testWidgets(
+    "a refused photo beside the server's is not shown as the receipt",
+    (tester) async {
+      final entry = await real(
+        tester,
+        () => sent(
+          extra: {
+            'has_receipt': 1,
+            'receipt_file_id': 'file-1',
+            // The one the server did not take.
+            'receipt_path': photo,
+            'receipt_state': 'refused',
+          },
+        ),
+      );
+      await open(tester, editing: entry);
+      expect(find.byKey(const Key('cash-entry-old-photo')), findsNothing);
+      expect(find.text('توجد صورة مرفقة'), findsOneWidget);
+      expect(find.byTooltip('حذف المرفق'), findsOneWidget);
+      await tester.enterText(field('amount'), '20');
+      await save(tester);
+      final all = await real(tester, rows);
+      final next = all.singleWhere((r) => r['request_id'] == result);
+      expect(next['receipt_change'], ReceiptChange.keep.name);
+    },
+  );
+
+  testWidgets('cancelling after a photo was chosen keeps no file', (
+    tester,
+  ) async {
+    await open(tester);
+    await choosePhoto(tester, photo);
+    await tester.tap(find.text('إلغاء'));
+    await settle(tester);
+    expect(closed, isTrue);
+    expect(result, isNull);
+    expect(storedPhotos(), isEmpty);
+    expect(await real(tester, rows), isEmpty);
+  });
+
+  testWidgets('a save that fails says so and keeps no photo', (tester) async {
+    final slow = _Slow(
+      client: SupabaseClient(
+        'http://localhost:54321',
+        'test-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      ),
+    )..failure = const FileSystemException('full');
+    slow.gate.complete();
+    repository = slow;
+    await open(tester);
+    await choosePhoto(tester, photo);
+    await tester.enterText(field('amount'), '20');
+    const message = 'تعذر الحفظ على الجهاز. أعد المحاولة.';
+    await save(tester, () => find.text(message).evaluate().isNotEmpty);
+    expect(find.text(message), findsOneWidget);
+    await settleUntil(tester, () => storedPhotos().isEmpty);
+    expect(storedPhotos(), isEmpty);
+    expect(closed, isFalse);
+  });
+
+  testWidgets('a cashier is suggested only the payees of their own entries', (
+    tester,
+  ) async {
+    await real(tester, () async {
+      await add(payee: 'سالم');
+      await setRow(await add(payee: 'سعيد'), {'created_by': 'someone-else'});
+    });
+    await open(tester, role: 'cashier');
+    expect(find.widgetWithText(ActionChip, 'سالم'), findsOneWidget);
+    expect(find.widgetWithText(ActionChip, 'سعيد'), findsNothing);
+  });
+
+  testWidgets('changing only the payee corrects the entry', (tester) async {
+    final entry = await real(tester, () => sent(payee: 'المؤجر'));
+    await open(tester, editing: entry);
+    await tester.ensureVisible(field('payee'));
+    await tester.enterText(field('payee'), 'المالك');
+    await save(tester);
+    final next = (await real(tester, () => repository.find(_user, result!)))!;
+    expect(next.replacesRequestId, entry.requestId);
+    expect(next.payee, 'المالك');
+  });
+
+  testWidgets('changing only the date corrects the entry', (tester) async {
+    final entry = await real(tester, sent);
+    await open(tester, editing: entry);
+    await tester.ensureVisible(find.text('2026/12/20'));
+    await tester.pump();
+    await tester.tap(find.text('2026/12/20'));
+    await settle(tester);
+    await tester.tap(find.text('19'));
+    await tester.tap(find.text('OK'));
+    await settle(tester);
+    await save(tester);
+    final next = (await real(tester, () => repository.find(_user, result!)))!;
+    expect(next.replacesRequestId, entry.requestId);
+    expect(cashDate(next.date), '2026-12-19');
   });
 }
