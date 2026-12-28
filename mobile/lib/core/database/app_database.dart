@@ -4165,7 +4165,7 @@ class AppDatabase {
 
   Future<List<Map<String, dynamic>>> getDeadLetterMutations() async {
     final db = await database;
-    return db.rawQuery(
+    final rows = await db.rawQuery(
       '''SELECT q.*,
       (SELECT local_display_name FROM local_business_customers
         WHERE id=COALESCE(${_commandCustomerSql('q')},q.local_ref_id)) AS customer_name,
@@ -4174,6 +4174,42 @@ class AppDatabase {
         WHERE e.business_customer_id=q.local_ref_id AND e.sync_status != 'synced') AS customer_entry_count
       FROM offline_mutations_queue q WHERE q.status='dead_letter' ORDER BY q.id ASC''',
     );
+    return [
+      for (final row in rows) {...row, 'store_name': await _storeName(db, row)},
+    ];
+  }
+
+  /// The store a queued command was meant for. The list covers every store of
+  /// the account, not only the open one. Null once the store's data has left
+  /// this device, as happens after leaving it.
+  Future<String?> _storeName(Database db, Map<String, dynamic> command) async {
+    Object? payload;
+    try {
+      payload = jsonDecode(command['payload_json'] as String);
+    } on FormatException {
+      payload = null;
+    }
+    final named = payload is Map ? payload : const {};
+    final ref = command['local_ref_id'];
+    final rows = await db.rawQuery(
+      '''SELECT name FROM local_businesses WHERE id=COALESCE(
+        (SELECT id FROM local_businesses WHERE id IN (?,?)),
+        (SELECT business_id FROM local_disputes WHERE id IN (?,?)),
+        (SELECT business_id FROM local_ledger_entries
+          WHERE id=? OR client_request_id=?),
+        (SELECT business_id FROM local_business_customers WHERE id IN (?,?)))''',
+      [
+        named['p_business_id'] ?? '',
+        ref ?? '',
+        named['p_dispute_id'] ?? '',
+        ref ?? '',
+        ref ?? '',
+        command['client_request_id'],
+        named['p_business_customer_id'] ?? '',
+        ref ?? '',
+      ],
+    );
+    return rows.isEmpty ? null : rows.first['name'] as String?;
   }
 
   Future<Map<String, dynamic>?> getMutationByClientRequestId(

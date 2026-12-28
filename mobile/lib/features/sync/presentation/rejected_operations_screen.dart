@@ -161,6 +161,7 @@ class _RejectedOperationCard extends StatelessWidget {
     final isPlanLimit = isPlanLimitRejection(rawError, code: code);
     final error = rejectionReason(rawError, code: code, command: command);
     final name = operation['customer_name'] as String?;
+    final storeName = (operation['store_name'] as String?)?.trim() ?? '';
     final dependents = operation['dependent_count'] as num? ?? 0;
     // The code only helps when the reason is not put in words.
     final explained =
@@ -192,6 +193,16 @@ class _RejectedOperationCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
+            // The list holds the work of every store, not only the open one.
+            if (storeName.isNotEmpty || neverAccepted) ...[
+              Text(
+                storeName.isNotEmpty
+                    ? 'المتجر: $storeName'
+                    : 'المتجر: متجر غادرته أو لم تعد بياناته على هذا الهاتف',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 6),
+            ],
             if (name != null)
               Text(name, style: const TextStyle(fontWeight: FontWeight.w500)),
             if (reply.isNotEmpty) ...[

@@ -129,4 +129,25 @@ void main() {
     expect(find.text('إعادة المحاولة'), findsOneWidget);
     expect(find.text('رمز الخطأ: P0001'), findsOneWidget);
   });
+
+  testWidgets('a refused operation names the store it was for', (tester) async {
+    await open(tester, {
+      ...reply('Not authorized as merchant', '42501'),
+      'store_name': 'بصمة',
+    });
+    expect(find.text('المتجر: بصمة'), findsOneWidget);
+  });
+
+  testWidgets('a reply for a store that was left says so', (tester) async {
+    await open(tester, reply('Not authorized as merchant', '42501'));
+    expect(
+      find.text('المتجر: متجر غادرته أو لم تعد بياناته على هذا الهاتف'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an unknown store is not called a left one', (tester) async {
+    await open(tester, reply('something new', 'P0001'));
+    expect(find.textContaining('المتجر:'), findsNothing);
+  });
 }

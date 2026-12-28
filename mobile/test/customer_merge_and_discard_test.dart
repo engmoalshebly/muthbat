@@ -218,4 +218,57 @@ void main() {
       'راجع بيانات العميل أو تعارض رقم الهاتف.',
     );
   });
+
+  test('refused work names its own store, not the open one', () async {
+    final db = await store.database;
+    await db.insert('local_businesses', {
+      'id': 'other-store',
+      'name': 'Other shop',
+      'owner_user_id': 'someone-else',
+      'currency_code': 'YER',
+    });
+    await db.insert('local_disputes', {
+      'id': 'dispute-1',
+      'entry_id': 'entry-x',
+      'business_id': 'other-store',
+      'customer_id': 'customer-x',
+      'reason': 'other',
+      'description': 'x',
+    });
+    Future<void> refuse(
+      String command,
+      Map<String, dynamic> payload,
+      String ref,
+    ) async {
+      final id = await store.enqueueMutation(
+        commandType: command,
+        payload: payload,
+        localRefId: ref,
+      );
+      await db.update(
+        'offline_mutations_queue',
+        {'status': 'dead_letter'},
+        where: 'client_request_id=?',
+        whereArgs: [id],
+      );
+    }
+
+    await refuse('add_dispute_message', {
+      'p_dispute_id': 'dispute-1',
+      'p_message': 'x',
+    }, 'message-1');
+    await refuse('add_dispute_message', {
+      'p_dispute_id': 'dispute-gone',
+      'p_message': 'x',
+    }, 'message-2');
+    await refuse('update_business', {'p_business_id': _business}, 'ref-3');
+    await addSecondCopy();
+    await record('named', 5);
+    await db.update('offline_mutations_queue', {'status': 'dead_letter'});
+
+    expect(
+      (await store.getDeadLetterMutations()).map((row) => row['store_name']),
+      ['Other shop', null, 'Shop', 'Shop', 'Shop'],
+    );
+  });
 }
