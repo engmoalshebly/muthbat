@@ -279,20 +279,32 @@ class PaymentNoticeRepository {
   Future<List<PaymentNotice>> mine(
     String businessCustomerId, {
     bool refresh = true,
-  }) async {
+  }) => _mine(businessCustomerId, refresh);
+
+  /// The same for every store this account is linked to.
+  Future<List<PaymentNotice>> mineAll({bool refresh = true}) =>
+      _mine(null, refresh);
+
+  Future<List<PaymentNotice>> _mine(
+    String? businessCustomerId,
+    bool refresh,
+  ) async {
     final owner = AppDatabase.instance.accountId;
     if (owner == null) return const [];
-    final key = 'payment_notices:mine:$businessCustomerId';
+    final key = 'payment_notices:mine:${businessCustomerId ?? 'all'}';
     var rows = SavedPages.rows((await SavedPages.read(key))?['rows']);
     if (refresh) {
       try {
-        rows = await (await _open())
+        var query = (await _open())
             .from('payment_notices')
             .select()
-            .eq('business_customer_id', businessCustomerId)
-            .eq('customer_user_id', owner)
+            .eq('customer_user_id', owner);
+        if (businessCustomerId != null) {
+          query = query.eq('business_customer_id', businessCustomerId);
+        }
+        rows = await query
             .order('created_at', ascending: false)
-            .limit(20)
+            .limit(businessCustomerId == null ? 50 : 20)
             .timeout(_timeout);
         await SavedPages.write(owner, key, {'rows': rows});
       } catch (_) {
@@ -303,7 +315,8 @@ class PaymentNoticeRepository {
     for (final action in await CustomerOutbox().list(owner)) {
       final payload = jsonDecode(action['payload'] as String) as Map;
       if (payload['kind'] != kind ||
-          payload['business_customer_id'] != businessCustomerId) {
+          (businessCustomerId != null &&
+              payload['business_customer_id'] != businessCustomerId)) {
         continue;
       }
       local[payload['target_id'] as String] = PaymentNotice.fromOutbox(action);

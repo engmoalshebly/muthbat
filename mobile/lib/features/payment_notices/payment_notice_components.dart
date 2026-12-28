@@ -134,26 +134,40 @@ class NoticeRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.bodyMedium(
-                          color: AppColors.textPrimary,
-                        ).copyWith(fontWeight: FontWeight.w500),
+                LayoutBuilder(
+                  builder: (context, box) => Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.bodyMedium(
+                            color: AppColors.textPrimary,
+                          ).copyWith(fontWeight: FontWeight.w500),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      formatMoneyAmount(notice.amount, notice.currencyCode),
-                      style: AppTypography.bodyMedium(
-                        color: AppColors.paymentGreen,
-                      ).copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      // A very large amount shrinks before it pushes the name out.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: box.maxWidth * .6,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            formatMoneyAmount(
+                              notice.amount,
+                              notice.currencyCode,
+                            ),
+                            style: AppTypography.bodyMedium(
+                              color: AppColors.paymentGreen,
+                            ).copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Wrap(
@@ -165,10 +179,14 @@ class NoticeRow extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          '${notice.methodLabel} • ${formatDayHeading(notice.createdAt)}',
-                          style: AppTypography.caption(
-                            color: AppColors.textMuted,
+                        Flexible(
+                          child: Text(
+                            '${notice.methodLabel} • ${formatDayHeading(notice.createdAt)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.caption(
+                              color: AppColors.textMuted,
+                            ),
                           ),
                         ),
                         if (notice.hasReceipt) ...[
