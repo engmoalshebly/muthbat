@@ -55,6 +55,15 @@ void main() {
   /// What the server holds, by request id, and the answers it refuses with.
   final server = <String, Map<String, dynamic>>{};
   final calls = <String>[];
+
+  /// Runs while a write is on its way, before the server looks at it.
+  Future<void> Function(String name)? onWrite;
+
+  /// The server does what it is asked, and the answer never arrives.
+  var cutOff = false;
+
+  /// The migration's correction function is missing.
+  var noAmendments = false;
   (String, String)? refusal;
   var offline = false;
   var clock = 0;
@@ -90,6 +99,9 @@ void main() {
     bodies.clear();
     reads.clear();
     oldServer = false;
+    onWrite = null;
+    cutOff = false;
+    noAmendments = false;
     NetworkStatus.debugOnline = () async => !offline;
     client = SupabaseClient(
       'http://localhost:54321',
@@ -117,6 +129,10 @@ void main() {
           }
           return reply(server.values.toList());
         }
+        await onWrite?.call(name);
+        if (noAmendments && name == 'amend_store_cash_entry') {
+          return reply({'code': 'PGRST202', 'message': 'no function'}, 404);
+        }
         if (refusal case (final code, final message)) {
           return reply({'code': code, 'message': message}, 400);
         }
@@ -127,6 +143,48 @@ void main() {
         }
         final id = body['p_client_request_id'] as String;
         final at = DateTime.utc(2026, 1, 1, 0, 0, clock++).toIso8601String();
+        if (name == 'amend_store_cash_entry') {
+          final original = server[id]!;
+          final newId = body['p_new_client_request_id'] as String;
+          if (!server.containsKey(newId)) {
+            if (original['voided_at'] != null) {
+              return reply({
+                'code': 'P0001',
+                'message': 'Entry is already cancelled',
+              }, 400);
+            }
+            original
+              ..['voided_at'] = at
+              ..['updated_at'] = at
+              ..['void_reason'] = body['p_reason'];
+            server[newId] = {
+              ...original,
+              'id': 'srv-$newId',
+              'client_request_id': newId,
+              'payee': body['p_payee'],
+              'category': body['p_category'],
+              'amount': num.parse(body['p_amount'].toString()),
+              'currency_code': body['p_currency_code'],
+              'payment_method': body['p_payment_method'],
+              'note': body['p_note'],
+              'entry_date': body['p_entry_date'],
+              'has_receipt': switch (body['p_receipt']) {
+                'keep' => original['has_receipt'],
+                final choice => choice == 'replace',
+              },
+              'receipt_file_id': body['p_receipt'] == 'keep'
+                  ? original['receipt_file_id']
+                  : null,
+              'replaces_entry_id': original['id'],
+              'amend_reason': body['p_reason'],
+              'created_at': at,
+              'voided_at': null,
+              'void_reason': null,
+            };
+          }
+          if (cutOff) throw const SocketException('cut off');
+          return reply(server[newId]!['id']);
+        }
         if (name == 'void_store_cash_entry') {
           server[id]!
             ..['voided_at'] = at
@@ -681,6 +739,554 @@ void main() {
       expect((await suggested()).first, 'مورد 8');
     },
   );
+
+  Future<String> amend(
+    String id,
+    String amount, {
+    String role = 'owner',
+    String payee = '',
+    String reason = '',
+    ReceiptChange receipt = ReceiptChange.keep,
+    String? receiptPath,
+  }) => repository.amend(
+    _user,
+    id,
+    role: role,
+    category: 'goods',
+    amount: Money.fromText(amount),
+    currency: 'YER',
+    paymentMethod: 'bank_transfer',
+    date: DateTime(2026, 12, 20),
+    note: 'مصحّحة',
+    payee: payee,
+    receipt: receipt,
+    receiptPath: receiptPath,
+    reason: reason,
+  );
+
+  Matcher refusedAs(String message) =>
+      throwsA(isA<StateError>().having((e) => e.message, 'message', message));
+
+  /// The amounts in the totals, smallest first.
+  Future<List<double>> counted() async => [
+    for (final e in await repository.list(_user, _biz, 'owner'))
+      if (e.counts) e.amount,
+  ]..sort();
+
+  Future<void> setRow(String id, Map<String, Object?> values) async =>
+      (await AppDatabase.instance.database).update(
+        StoreCashRepository.table,
+        values,
+        where: 'request_id=?',
+        whereArgs: [id],
+      );
+
+  Future<String> sentEntry([String amount = '10']) async {
+    final id = await spend(amount);
+    await repository.flush(_user);
+    calls.clear();
+    bodies.clear();
+    return id;
+  }
+
+  const closed = ('55000', 'Accounting period is closed for 2026-12-20');
+
+  test('an unsent entry is corrected in place', () async {
+    offline = true;
+    final id = await spend('10');
+    expect(await amend(id, '15', role: 'cashier', payee: ' سالم '), id);
+    final all = await repository.list(_user, _biz, 'owner');
+    expect(all.single.amount, 15);
+    expect(all.single.category, 'goods');
+    expect(all.single.payee, 'سالم');
+    expect(all.single.note, 'مصحّحة');
+    expect(all.single.paymentMethod, 'bank_transfer');
+    expect(cashDate(all.single.date), '2026-12-20');
+    expect(all.single.replacesRequestId, isNull);
+
+    offline = false;
+    await repository.flush(_user);
+    expect(calls, ['record_store_cash_entry']);
+    expect(server[id]!['amount'], 15);
+  });
+
+  test(
+    'a refused entry is corrected in place and waits to be sent again',
+    () async {
+      refusal = closed;
+      final id = await spend('10');
+      await repository.flush(_user);
+      expect((await entry(id)).status, CashEntryStatus.refused);
+      expect(await counted(), isEmpty);
+
+      expect(await amend(id, '15', role: 'cashier'), id);
+      expect((await entry(id)).status, CashEntryStatus.pending);
+      expect((await entry(id)).error, isNull);
+      expect((await entry(id)).removable, isTrue);
+      expect(await counted(), [15]);
+
+      refusal = null;
+      await repository.flush(_user);
+      expect((await entry(id)).status, CashEntryStatus.synced);
+      expect(server[id]!['amount'], 15);
+    },
+  );
+
+  test(
+    'correcting a sent entry counts the replacement at once and not the original',
+    () async {
+      final id = await sentEntry();
+      await setRow(id, {'created_by': _biz, 'created_by_name': 'كريم'});
+      offline = true;
+      final newId = await amend(id, '15', reason: ' خطأ ');
+      expect(newId, isNot(id));
+      expect(await counted(), [15]);
+      expect((await entry(id)).amendPending, isTrue);
+      final replacement = await entry(newId);
+      expect(replacement.status, CashEntryStatus.pending);
+      expect(replacement.replacesRequestId, id);
+      expect(replacement.amendReason, 'خطأ');
+      // It still belongs to whoever recorded the original.
+      expect(replacement.createdBy, _biz);
+      expect(replacement.createdByName, 'كريم');
+      expect(await repository.unsentCount(_user), 2);
+      expect((await repository.replacementOf(_user, id))!.requestId, newId);
+      expect((await repository.originalOf(_user, newId))!.requestId, id);
+      expect(await repository.replacementOf(_user, newId), isNull);
+      expect(await repository.originalOf(_user, id), isNull);
+    },
+  );
+
+  test(
+    'the correction is sent once, and the original becomes amended',
+    () async {
+      final id = await sentEntry();
+      final newId = await amend(id, '15', payee: 'سالم', reason: 'خطأ');
+      await repository.flush(_user);
+      await repository.flush(_user);
+      expect(calls, ['amend_store_cash_entry']);
+      expect(bodies.single, {
+        'p_business_id': _biz,
+        'p_client_request_id': id,
+        'p_new_client_request_id': newId,
+        'p_category': 'goods',
+        'p_amount': Money.fromText('15').toDecimalString(),
+        'p_currency_code': 'YER',
+        'p_payment_method': 'bank_transfer',
+        'p_note': 'مصحّحة',
+        'p_payee': 'سالم',
+        'p_entry_date': '2026-12-20',
+        'p_receipt': 'keep',
+        'p_reason': 'خطأ',
+      });
+      for (var read = 0; read < 2; read++) {
+        final original = await entry(id);
+        expect(original.voided && original.amended, isTrue);
+        expect(original.amendPending, isFalse);
+        expect(original.unsent, isFalse);
+        final replacement = await entry(newId);
+        expect(replacement.status, CashEntryStatus.synced);
+        expect(replacement.serverId, 'srv-$newId');
+        expect(replacement.replacesRequestId, id);
+        expect(await counted(), [15]);
+        expect(await repository.unsentCount(_user), 0);
+        await repository.pull(_user, _biz, 'owner');
+      }
+      // The replacement is an entry like any other.
+      final third = await amend(newId, '16');
+      await repository.flush(_user);
+      expect((await entry(third)).replacesRequestId, newId);
+      expect(await counted(), [16]);
+    },
+  );
+
+  test('an answer read before the correction does not undo it', () async {
+    final id = await sentEntry();
+    final before = {...server[id]!};
+    final newId = await amend(id, '15');
+    await repository.flush(_user);
+    server
+      ..clear()
+      ..[id] = before;
+    await repository.pull(_user, _biz, 'owner');
+    expect((await entry(id)).amended, isTrue);
+    expect((await entry(newId)).status, CashEntryStatus.synced);
+    expect(await counted(), [15]);
+  });
+
+  test(
+    'a refused correction brings the original back and keeps the replacement with its reason',
+    () async {
+      final id = await sentEntry();
+      final newId = await amend(id, '15');
+      refusal = closed;
+      await repository.flush(_user);
+      expect(await counted(), [10]);
+      expect((await entry(id)).amendPending, isFalse);
+      expect((await entry(newId)).status, CashEntryStatus.refused);
+      expect((await entry(newId)).error, contains('أُقفلت الفترة'));
+
+      // Sent again as it is: again only one of the two counts.
+      offline = true;
+      await repository.retry(_user, newId);
+      expect(await counted(), [15]);
+      expect((await entry(id)).amendPending, isTrue);
+      offline = false;
+      refusal = null;
+      await repository.flush(_user);
+      expect(await counted(), [15]);
+      expect((await entry(id)).amended, isTrue);
+    },
+  );
+
+  test(
+    'a refused replacement is corrected in place under a fresh id',
+    () async {
+      final id = await sentEntry();
+      final refused = await amend(id, '15');
+      refusal = closed;
+      await repository.flush(_user);
+      offline = true;
+      final fresh = await amend(refused, '20', reason: 'ثانية');
+      expect(fresh, isNot(refused));
+      expect(await repository.find(_user, refused), isNull);
+      expect((await entry(fresh)).replacesRequestId, id);
+      expect((await entry(fresh)).amendReason, 'ثانية');
+      expect((await entry(id)).amendPending, isTrue);
+      expect(await counted(), [20]);
+
+      // Never sent under this id, so it may still change in place.
+      expect(await amend(fresh, '21'), fresh);
+      offline = false;
+      refusal = null;
+      await repository.flush(_user);
+      expect(bodies.last['p_client_request_id'], id);
+      expect(bodies.last['p_new_client_request_id'], fresh);
+      expect(await counted(), [21]);
+    },
+  );
+
+  test(
+    'reading from the server before the correction is sent keeps both rows as they are',
+    () async {
+      final id = await sentEntry();
+      final newId = await amend(id, '15');
+      await repository.pull(_user, _biz, 'owner');
+      expect((await entry(id)).amendPending, isTrue);
+      expect((await entry(id)).voided, isFalse);
+      expect((await entry(newId)).status, CashEntryStatus.pending);
+      expect((await entry(newId)).replacesRequestId, id);
+      expect(await counted(), [15]);
+    },
+  );
+
+  test(
+    'a correction that was cut off is sent again with the same ids',
+    () async {
+      final id = await sentEntry();
+      final newId = await amend(id, '15');
+      cutOff = true;
+      await repository.flush(_user);
+      expect((await entry(newId)).status, CashEntryStatus.pending);
+      expect(await counted(), [15]);
+      // The server may have it: neither row changes until it answers.
+      await expectLater(amend(newId, '20'), refusedAs('not_amendable'));
+      await expectLater(amend(id, '20'), refusedAs('not_amendable'));
+      expect(await repository.remove(_user, newId), isFalse);
+
+      cutOff = false;
+      await repository.flush(_user);
+      expect(calls, ['amend_store_cash_entry', 'amend_store_cash_entry']);
+      expect(bodies.last, bodies.first);
+      expect(server.length, 2);
+      expect((await entry(newId)).serverId, 'srv-$newId');
+      expect((await entry(id)).amended, isTrue);
+      expect(await counted(), [15]);
+    },
+  );
+
+  test('a correction that was cut off is settled by reading too', () async {
+    final id = await sentEntry();
+    final newId = await amend(id, '15');
+    cutOff = true;
+    await repository.syncQuietly(_user, _biz, 'owner');
+    expect((await entry(newId)).status, CashEntryStatus.synced);
+    expect((await entry(id)).amended, isTrue);
+    expect((await entry(id)).amendPending, isFalse);
+    expect(await counted(), [15]);
+    expect(await repository.unsentCount(_user), 0);
+  });
+
+  test('an entry with a waiting cancellation cannot be corrected', () async {
+    final id = await sentEntry();
+    offline = true;
+    await repository.cancel(_user, id, 'خطأ');
+    await expectLater(amend(id, '15'), refusedAs('not_amendable'));
+    offline = false;
+    await repository.flush(_user);
+    await expectLater(amend(id, '15'), refusedAs('not_amendable'));
+    await expectLater(amend('missing', '15'), refusedAs('not_amendable'));
+    expect((await repository.list(_user, _biz, 'owner')).length, 1);
+  });
+
+  test('removing a refused replacement leaves the original in force', () async {
+    final id = await sentEntry();
+    final newId = await amend(id, '15');
+    refusal = closed;
+    await repository.flush(_user);
+    expect(await repository.remove(_user, newId), isTrue);
+    expect(await counted(), [10]);
+    expect((await entry(id)).unsent, isFalse);
+
+    // One that was never sent goes the same way.
+    final unsent = await amend(id, '15');
+    expect(await repository.remove(_user, unsent), isTrue);
+    expect(await counted(), [10]);
+    expect((await entry(id)).amendPending, isFalse);
+  });
+
+  test('only one correction of an entry waits at a time', () async {
+    final id = await sentEntry();
+    final first = await amend(id, '15');
+    refusal = closed;
+    await repository.flush(_user);
+    offline = true;
+    final second = await amend(id, '20');
+    expect((await repository.replacementOf(_user, id))!.requestId, second);
+    await repository.retry(_user, first);
+    expect((await entry(first)).status, CashEntryStatus.refused);
+    expect((await entry(first)).error, isNotNull);
+    await expectLater(amend(first, '30'), refusedAs('not_amendable'));
+    expect(await counted(), [20]);
+    // The original waits for the second one, whatever happens to the first.
+    expect(await repository.remove(_user, first), isTrue);
+    expect((await entry(id)).amendPending, isTrue);
+    expect(await counted(), [20]);
+  });
+
+  test('an entry corrected or cancelled elsewhere refuses ours', () async {
+    final corrected = await sentEntry();
+    final cancelled = await sentEntry('100');
+    final ours = await amend(corrected, '15');
+    final other = await amend(cancelled, '150');
+    server[corrected]!['voided_at'] = '2026-12-28T00:00:00Z';
+    server['theirs'] = {
+      ...server[corrected]!,
+      'id': 'srv-theirs',
+      'client_request_id': 'theirs',
+      'amount': 12,
+      'voided_at': null,
+      'replaces_entry_id': 'srv-$corrected',
+    };
+    server[cancelled]!['voided_at'] = '2026-12-28T00:00:00Z';
+    // Read before ours is sent: theirs counts, ours does not.
+    await repository.pull(_user, _biz, 'owner');
+    expect(await counted(), [12]);
+    expect((await entry(ours)).status, CashEntryStatus.refused);
+    expect((await entry(ours)).error, contains('من جهاز آخر'));
+    expect((await entry(other)).status, CashEntryStatus.refused);
+    expect(
+      (await repository.replacementOf(_user, corrected))!.requestId,
+      'theirs',
+    );
+    await repository.retry(_user, ours);
+    expect((await entry(ours)).status, CashEntryStatus.refused);
+  });
+
+  test('a cancelled original refuses the correction at once', () async {
+    final id = await sentEntry();
+    final newId = await amend(id, '15');
+    server[id]!['voided_at'] = '2026-12-28T00:00:00Z';
+    await repository.flush(_user);
+    expect((await entry(newId)).status, CashEntryStatus.refused);
+    expect((await entry(newId)).error, contains('من جهاز آخر'));
+    await repository.pull(_user, _biz, 'owner');
+    expect(await counted(), isEmpty);
+  });
+
+  test('a server without amendments keeps the correction waiting', () async {
+    final id = await sentEntry();
+    noAmendments = true;
+    final newId = await amend(id, '15');
+    for (var i = 0; i < 4; i++) {
+      await repository.syncQuietly(_user, _biz, 'owner');
+    }
+    expect((await entry(newId)).status, CashEntryStatus.pending);
+    expect((await entry(id)).amendPending, isTrue);
+    expect(await counted(), [15]);
+
+    noAmendments = false;
+    await repository.flush(_user);
+    expect((await entry(newId)).status, CashEntryStatus.synced);
+    expect(await counted(), [15]);
+  });
+
+  test('a corrected entry cannot be cancelled, its replacement can', () async {
+    final id = await sentEntry();
+    offline = true;
+    final newId = await amend(id, '15');
+    await repository.cancel(_user, id, 'خطأ');
+    expect((await entry(id)).voidPending, isFalse);
+    // Cancelled while it waits: sent, then cancelled, and never counted.
+    await repository.cancel(_user, newId, 'خطأ');
+    expect(await counted(), isEmpty);
+    await expectLater(amend(newId, '20'), refusedAs('not_amendable'));
+    offline = false;
+    await repository.flush(_user);
+    expect(calls, ['amend_store_cash_entry', 'void_store_cash_entry']);
+    expect(bodies.last['p_client_request_id'], newId);
+    await repository.cancel(_user, id, 'خطأ');
+    expect((await entry(id)).voidPending, isFalse);
+    expect(await counted(), isEmpty);
+  });
+
+  test('a cashier cannot correct what was sent', () async {
+    final id = await sentEntry();
+    await expectLater(
+      amend(id, '15', role: 'cashier'),
+      refusedAs('not_allowed'),
+    );
+    final newId = await amend(id, '15');
+    // A correction of a sent entry stays with those who keep the books.
+    await expectLater(
+      amend(newId, '20', role: 'cashier'),
+      refusedAs('not_allowed'),
+    );
+    offline = true;
+    final another = await spend('30');
+    await setRow(another, {'created_by': _biz});
+    await expectLater(
+      amend(another, '20', role: 'cashier'),
+      refusedAs('not_allowed'),
+    );
+    expect(await counted(), [15, 30]);
+  });
+
+  test('a change made while the queue is being sent is what is sent', () async {
+    offline = true;
+    await spend('10');
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+    final second = await spend('20');
+    offline = false;
+    var changed = false;
+    onWrite = (_) async {
+      if (changed) return;
+      changed = true;
+      await amend(second, '25');
+    };
+    await repository.flush(_user);
+    expect(server[second]!['amount'], 25);
+    expect(await counted(), [10, 25]);
+    // Once a try was made the server may have it.
+    offline = true;
+    final third = await spend('30');
+    await setRow(third, {'dispatched': 1});
+    await expectLater(amend(third, '35'), refusedAs('not_amendable'));
+  });
+
+  test('each receipt choice reaches the replacement and the server', () async {
+    final id = await sentEntry();
+    await setRow(id, {
+      'has_receipt': 1,
+      'receipt_file_id': 'file-1',
+      'receipt_path': '/tmp/a.jpg',
+      'receipt_state': 'uploaded',
+    });
+    server[id]!
+      ..['has_receipt'] = true
+      ..['receipt_file_id'] = 'file-1';
+    final kept = await amend(id, '11');
+    expect((await entry(kept)).hasReceipt, isTrue);
+    expect((await entry(kept)).receiptFileId, 'file-1');
+    expect((await entry(kept)).receiptPath, '/tmp/a.jpg');
+    expect((await entry(kept)).receiptState, ReceiptState.uploaded);
+    await repository.flush(_user);
+    expect(bodies.last['p_receipt'], 'keep');
+    expect((await entry(kept)).receiptFileId, 'file-1');
+
+    final replaced = await amend(
+      kept,
+      '12',
+      receipt: ReceiptChange.replace,
+      receiptPath: '/tmp/b.jpg',
+    );
+    // Changed again before it is sent: the new photo is still a new photo.
+    expect(await amend(replaced, '13'), replaced);
+    expect((await entry(replaced)).receiptPath, '/tmp/b.jpg');
+    expect((await entry(replaced)).receiptFileId, isNull);
+    expect((await entry(replaced)).receiptState, ReceiptState.pending);
+    expect((await entry(kept)).receiptPath, '/tmp/a.jpg');
+    await repository.flush(_user);
+    expect(bodies.last['p_receipt'], 'replace');
+    expect((await entry(replaced)).receiptState, ReceiptState.pending);
+
+    final none = await amend(replaced, '14', receipt: ReceiptChange.none);
+    expect((await entry(none)).hasReceipt, isFalse);
+    expect((await entry(none)).receiptPath, isNull);
+    expect((await entry(none)).receiptState, ReceiptState.none);
+    await repository.flush(_user);
+    expect(bodies.last['p_receipt'], 'none');
+    // Its photo went with the correction, so nothing of it waits.
+    expect((await entry(replaced)).unsent, isFalse);
+    await expectLater(
+      amend(none, '15', receipt: ReceiptChange.replace),
+      throwsArgumentError,
+    );
+  });
+
+  test('a kept photo is taken as it stands when the server agrees', () async {
+    final id = await pay('', receiptPath: '/tmp/a.jpg');
+    await repository.flush(_user);
+    offline = true;
+    final newId = await amend(id, '15');
+    expect((await entry(newId)).receiptState, ReceiptState.pending);
+    // It arrived with the original in the meantime.
+    await setRow(id, {
+      'receipt_state': 'uploaded',
+      'receipt_file_id': 'file-1',
+    });
+    offline = false;
+    await repository.flush(_user);
+    expect((await entry(newId)).receiptState, ReceiptState.uploaded);
+    expect((await entry(newId)).receiptFileId, 'file-1');
+    expect((await entry(newId)).receiptPath, '/tmp/a.jpg');
+  });
+
+  test('an unsent entry changes its receipt in place', () async {
+    offline = true;
+    final id = await pay('', receiptPath: '/tmp/a.jpg');
+    await amend(id, '15');
+    expect((await entry(id)).receiptPath, '/tmp/a.jpg');
+    await amend(
+      id,
+      '15',
+      receipt: ReceiptChange.replace,
+      receiptPath: '/tmp/b.jpg',
+    );
+    expect((await entry(id)).receiptPath, '/tmp/b.jpg');
+    expect((await entry(id)).receiptState, ReceiptState.pending);
+    await amend(id, '15', receipt: ReceiptChange.none);
+    expect((await entry(id)).hasReceipt, isFalse);
+    offline = false;
+    await repository.flush(_user);
+    expect(bodies.last['p_has_receipt'], isFalse);
+  });
+
+  test('a cashier is suggested only the payees they wrote', () async {
+    offline = true;
+    await pay('سالم');
+    final other = await pay('سعيد');
+    await setRow(other, {'created_by': _biz});
+    Future<Set<String>> suggested(String? role) async =>
+        (await repository.payees(
+          _user,
+          _biz,
+          CashEntryKind.expense,
+          role: role,
+        )).toSet();
+    expect(await suggested('cashier'), {'سالم'});
+    expect(await suggested('accountant'), {'سالم', 'سعيد'});
+  });
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 30; i++) {

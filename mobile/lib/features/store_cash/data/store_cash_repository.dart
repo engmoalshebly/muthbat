@@ -15,6 +15,8 @@ import '../../../core/services/network_status.dart';
 import '../../../core/sync/sync_engine.dart';
 import 'store_cash_entry.dart';
 
+part 'store_cash_amendments.dart';
+
 /// Expenses and cash income: written to the account's database first, then
 /// sent. The server's copy is read into the same table.
 class StoreCashRepository {
@@ -45,6 +47,8 @@ class StoreCashRepository {
     'receipt_state': "TEXT NOT NULL DEFAULT 'none'",
     'receipt_error': 'TEXT',
     'receipt_clear_pending': 'INTEGER NOT NULL DEFAULT 0',
+    // On a correction made here: what it does with the photo (ReceiptChange).
+    'receipt_change': 'TEXT',
   };
 
   /// Safe to call again, and inside a transaction.
@@ -142,7 +146,7 @@ class StoreCashRepository {
       Sqflite.firstIntValue(
         await (await _db(owner)).rawQuery(
           "SELECT COUNT(*) FROM $table WHERE status<>'synced' "
-          'OR void_pending=1',
+          'OR void_pending=1 OR amend_pending=1',
         ),
       ) ??
       0;
@@ -187,20 +191,24 @@ class StoreCashRepository {
   }
 
   /// Up to eight names already written for this store and kind, newest first.
+  /// Someone with a [role] that does not keep the books sees only their own.
   Future<List<String>> payees(
     String owner,
     String businessId,
     CashEntryKind kind, {
     String prefix = '',
+    String? role,
   }) async {
     final db = await _db(owner);
     final start = prefix.trim();
+    final all = keepers.contains(role);
     // substr, not LIKE: what was typed is text, not a pattern.
     final rows = await db.rawQuery(
       'SELECT payee FROM $table WHERE business_id=? AND kind=? '
       "AND payee<>'' AND substr(payee,1,length(?))=? "
+      '${all ? '' : 'AND created_by=? '}'
       'GROUP BY payee ORDER BY MAX(created_at) DESC LIMIT 8',
-      [await _serverId(businessId), kind.name, start, start],
+      [await _serverId(businessId), kind.name, start, start, if (!all) owner],
     );
     return [for (final row in rows) row['payee'] as String];
   }
@@ -213,30 +221,51 @@ class StoreCashRepository {
   }
 
   /// Drops an entry the server never got. False when it was sent meanwhile.
+  /// Dropping a correction puts its original back in force.
   Future<bool> remove(String owner, String requestId) async {
-    final removed = await (await _db(owner)).delete(
-      table,
-      where:
-          "request_id=? AND (status='refused' OR "
-          "(status='pending' AND dispatched=0))",
-      whereArgs: [requestId],
-    );
-    if (removed > 0) changes.value++;
-    return removed > 0;
+    final db = await _db(owner);
+    final removed = await db.transaction((txn) async {
+      final original = await _originalId(txn, requestId);
+      final count = await txn.delete(
+        table,
+        where:
+            "request_id=? AND (status='refused' OR "
+            "(status='pending' AND dispatched=0))",
+        whereArgs: [requestId],
+      );
+      if (count > 0 && original != null) await _releaseOriginal(txn, original);
+      return count > 0;
+    });
+    if (removed) changes.value++;
+    return removed;
   }
 
-  /// Sends a refused entry again.
+  /// Sends a refused entry again. A refused correction stays refused when its
+  /// original can no longer be corrected.
   Future<void> retry(String owner, String requestId) async {
-    await (await _db(owner)).update(
-      table,
-      {'status': 'pending', 'error': null, 'attempts': 0},
-      where: "request_id=? AND status='refused'",
-      whereArgs: [requestId],
-    );
+    final db = await _db(owner);
+    await db.transaction((txn) async {
+      final refused = await txn.query(
+        table,
+        columns: ['replaces_request_id'],
+        where: "request_id=? AND status='refused'",
+        whereArgs: [requestId],
+      );
+      if (refused.isEmpty) return;
+      final original = refused.single['replaces_request_id'] as String?;
+      if (original != null && !await _claimOriginal(txn, original)) return;
+      await txn.update(
+        table,
+        {'status': 'pending', 'error': null, 'attempts': 0},
+        where: 'request_id=?',
+        whereArgs: [requestId],
+      );
+    });
     changes.value++;
   }
 
-  /// Cancels an entry the server has, now or when it can be reached.
+  /// Cancels an entry the server has, now or when it can be reached. One that
+  /// was corrected is left alone: its replacement is what can be cancelled.
   Future<void> cancel(String owner, String requestId, String reason) async {
     await (await _db(owner)).update(
       table,
@@ -246,7 +275,9 @@ class StoreCashRepository {
         'void_error': null,
         'attempts': 0,
       },
-      where: "request_id=? AND voided=0 AND status<>'refused'",
+      where:
+          "request_id=? AND voided=0 AND status<>'refused' "
+          'AND amended=0 AND amend_pending=0',
       whereArgs: [requestId],
     );
     changes.value++;
@@ -308,9 +339,10 @@ class StoreCashRepository {
     Database db,
     SupabaseClient client,
     String owner,
-    Map<String, Object?> row,
+    Map<String, Object?> queued,
     bool Function() current,
   ) async {
+    var row = queued;
     final id = row['request_id'] as String;
     Future<void> update(Map<String, Object?> values) async {
       await db.update(table, values, where: 'request_id=?', whereArgs: [id]);
@@ -320,40 +352,47 @@ class StoreCashRepository {
     var voiding = false;
     try {
       if (row['status'] == 'pending') {
-        // Claimed first: from here on it can only be cancelled, not dropped.
-        final claimed = await db.rawUpdate(
-          'UPDATE $table SET dispatched=1 '
-          "WHERE request_id=? AND status='pending'",
-          [id],
-        );
-        if (claimed == 0) return true;
-        final serverId = await client
-            .rpc(
-              'record_store_cash_entry',
-              params: {
-                'p_business_id': row['business_id'],
-                'p_kind': row['kind'],
-                'p_category': row['category'],
-                'p_amount': Money.fromMinorUnits(
-                  row['amount_minor'] as int,
-                ).toDecimalString(),
-                'p_currency_code': row['currency_code'],
-                'p_payment_method': row['payment_method'],
-                'p_note': row['note'],
-                'p_entry_date': row['entry_date'],
-                'p_client_request_id': id,
-                'p_payee': row['payee'],
-                'p_has_receipt': row['has_receipt'] == 1,
-              },
-            )
-            .timeout(_timeout);
-        if (AppDatabase.instance.accountId != owner) return false;
-        await update({
-          'status': 'synced',
-          'error': null,
-          'attempts': 0,
-          if (serverId is String) 'server_id': serverId,
+        // Claimed first: from here on it can only be cancelled, not dropped
+        // or changed. Read again, as it may have changed since it was queued.
+        final claimed = await db.transaction((txn) async {
+          await txn.rawUpdate(
+            'UPDATE $table SET dispatched=1 '
+            "WHERE request_id=? AND status='pending'",
+            [id],
+          );
+          return txn.query(
+            table,
+            where: "request_id=? AND status='pending'",
+            whereArgs: [id],
+          );
         });
+        if (claimed.isEmpty) return true;
+        row = claimed.single;
+        final serverId = row['replaces_request_id'] == null
+            ? await client
+                  .rpc(
+                    'record_store_cash_entry',
+                    params: {
+                      'p_business_id': row['business_id'],
+                      'p_kind': row['kind'],
+                      'p_category': row['category'],
+                      'p_amount': Money.fromMinorUnits(
+                        row['amount_minor'] as int,
+                      ).toDecimalString(),
+                      'p_currency_code': row['currency_code'],
+                      'p_payment_method': row['payment_method'],
+                      'p_note': row['note'],
+                      'p_entry_date': row['entry_date'],
+                      'p_client_request_id': id,
+                      'p_payee': row['payee'],
+                      'p_has_receipt': row['has_receipt'] == 1,
+                    },
+                  )
+                  .timeout(_timeout)
+            : await _sendAmendment(client, row);
+        if (AppDatabase.instance.accountId != owner) return false;
+        await _accept(db, row, serverId);
+        changes.value++;
       }
       final now = await db.query(
         table,
@@ -390,11 +429,12 @@ class StoreCashRepository {
         if (attempts < kMaxUnknownErrorAttempts) return true;
       }
       final reason = cashErrorText(e);
-      await update(
-        voiding
-            ? {'void_pending': 0, 'void_error': reason}
-            : {'status': 'refused', 'error': reason, 'void_pending': 0},
-      );
+      if (voiding) {
+        await update({'void_pending': 0, 'void_error': reason});
+      } else {
+        await _refuse(db, row, reason);
+        changes.value++;
+      }
       return true;
     }
   }
@@ -549,6 +589,7 @@ class StoreCashRepository {
             'receipt_state': local?['receipt_state'] ?? ReceiptState.none.name,
             'receipt_error': local?['receipt_error'],
             'receipt_clear_pending': local?['receipt_clear_pending'] ?? 0,
+            'receipt_change': local?['receipt_change'],
           }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
       });
@@ -564,6 +605,7 @@ class StoreCashRepository {
       await _linkCorrections(db, corrections);
       changes.value++;
     }
+    if (await _refuseOutdated(db, serverId) > 0) changes.value++;
     if (newest != null) {
       await AppDatabase.instance.setSyncStateValue(
         cursorKey,
@@ -593,12 +635,7 @@ class StoreCashRepository {
         where: 'request_id=?',
         whereArgs: [id],
       );
-      await txn.update(
-        table,
-        {'amended': 1, 'voided': 1, 'amend_pending': 0, 'void_pending': 0},
-        where: 'request_id=?',
-        whereArgs: [originalId],
-      );
+      await _markAmended(txn, originalId as String, id);
     }
   });
 
@@ -631,6 +668,7 @@ String cashErrorText(Object error) => cloudErrorText(
     'Entry date is out of range': 'تاريخ العملية خارج المدى المسموح.',
     'Currency not allowed':
         'هذه العملة غير مفعّلة في المتجر. فعّلها من «العملات» ثم أعد الإرسال.',
+    'Entry is already cancelled': _alreadyCancelled,
     'Not authorized': 'دورك في المتجر لا يسمح بهذه العملية.',
     'settings are not initialized':
         'لم تكتمل تهيئة حسابات المتجر. تواصل مع الدعم.',
