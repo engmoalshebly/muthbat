@@ -234,6 +234,7 @@ class AppDatabase {
         return;
       }
       await StoreCashRepository.createTable(txn);
+      await _dropQueuedWorkOfBusiness(txn, businessId);
       await txn.rawDelete(
         'DELETE FROM local_dispute_messages WHERE dispute_id IN '
         '(SELECT id FROM local_disputes WHERE business_id=?)',
@@ -271,6 +272,62 @@ class AppDatabase {
         whereArgs: ['%:$businessId'],
       );
     });
+  }
+
+  /// Removes what is still queued for a store the account no longer belongs
+  /// to. The server refuses every one of these commands, and with the store's
+  /// data gone from the device they could be neither corrected nor explained:
+  /// they would stay in the rejected list of whatever store is opened next.
+  Future<void> _dropQueuedWorkOfBusiness(
+    Transaction txn,
+    String businessId,
+  ) async {
+    final ids = <String>{businessId};
+    for (final table in const [
+      'local_business_customers',
+      'local_ledger_entries',
+      'local_disputes',
+    ]) {
+      final rows = await txn.query(
+        table,
+        columns: ['id'],
+        where: 'business_id=?',
+        whereArgs: [businessId],
+      );
+      ids.addAll(rows.map((row) => row['id'] as String));
+    }
+    final queue = await txn.query(
+      'offline_mutations_queue',
+      columns: ['client_request_id', 'local_ref_id', 'payload_json'],
+    );
+    final requests = <String>{};
+    for (final row in queue) {
+      var named = ids.contains(row['local_ref_id']);
+      if (!named) {
+        try {
+          final payload = jsonDecode(row['payload_json'] as String);
+          named =
+              payload is Map &&
+              payload.values.any(
+                (value) => value is String && ids.contains(value),
+              );
+        } on FormatException {
+          named = false;
+        }
+      }
+      if (!named) continue;
+      final request = row['client_request_id'] as String;
+      requests
+        ..add(request)
+        ..addAll(await _mutationDescendants(txn, request));
+    }
+    for (final request in requests) {
+      await txn.delete(
+        'offline_mutations_queue',
+        where: 'client_request_id=?',
+        whereArgs: [request],
+      );
+    }
   }
 
   /// Whether a currency change recorded before queue row [queueId] has not
@@ -4231,6 +4288,7 @@ class AppDatabase {
       if (!isFinancialSyncCommand(command) &&
           !isCustomerCreationCommand(command) &&
           command != disputeDecisionCommand &&
+          command != disputeReplyCommand &&
           command != customerProfileCommand) {
         throw StateError('نوع العملية غير معروف ولا يمكن حذفه بأمان.');
       }
