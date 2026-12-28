@@ -54,6 +54,7 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
     if (!SupabaseConfig.cloudReady) return;
     WidgetsBinding.instance.addObserver(this);
     PushNotificationService.instance.changes.addListener(_request);
+    PushNotificationService.instance.arrivals.addListener(_downloadLedger);
     _connectivity = Connectivity().onConnectivityChanged.listen((results) {
       if (results.any((r) => r != ConnectivityResult.none)) _request();
     });
@@ -64,13 +65,11 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
     WidgetsBinding.instance.addPostFrameCallback((_) => _request());
   }
 
-  /// The server reported a change. A ledger change is downloaded by the
-  /// merchant engine; the inbox drives the rest, as a notification does.
+  /// The server reported a change. A ledger change or a new notification is
+  /// downloaded by the merchant engine; the inbox drives the rest.
   void _woken(Set<WakeSource> sources) {
     if (!mounted) return;
-    if (sources.contains(WakeSource.ledger)) {
-      unawaited(SyncEngine.instance.triggerSync());
-    }
+    if (wakeDownloadsLedger(sources)) _downloadLedger();
     final customerOnly =
         ref.read(authControllerProvider).activeBusinessId == null;
     if (sources.contains(WakeSource.inbox)) {
@@ -78,6 +77,12 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
     } else if (customerOnly) {
       _request();
     }
+  }
+
+  /// Also called when a push notification arrives while the app is open: the
+  /// live connection may be down, and what it announces is on the server.
+  void _downloadLedger() {
+    if (mounted) unawaited(SyncEngine.instance.triggerSync());
   }
 
   /// The account whose session is on this device, for the live connection.
@@ -245,6 +250,7 @@ class _AccountSyncHostState extends ConsumerState<AccountSyncHost>
     if (SupabaseConfig.cloudReady) _wake.dispose();
     WidgetsBinding.instance.removeObserver(this);
     PushNotificationService.instance.changes.removeListener(_request);
+    PushNotificationService.instance.arrivals.removeListener(_downloadLedger);
     super.dispose();
   }
 }

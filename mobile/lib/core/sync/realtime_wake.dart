@@ -3,9 +3,17 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// What woke the app: the account's inbox, or a change in a ledger it can
-/// read (an entry's state, a dispute, a link request).
-enum WakeSource { inbox, ledger }
+/// What woke the app: the account's inbox, a change in a ledger it can read
+/// (an entry's state, a dispute, a link request), or a new notification.
+///
+/// [notice] comes with [inbox] when a notification is new, and not when one
+/// only changed (marked read). Some of what the other party does reaches the
+/// merchant as a notification alone, such as a payment notice.
+enum WakeSource { inbox, ledger, notice }
+
+/// Whether the merchant's ledger is downloaded for this burst of changes.
+bool wakeDownloadsLedger(Set<WakeSource> sources) =>
+    sources.contains(WakeSource.ledger) || sources.contains(WakeSource.notice);
 
 /// Closes what [RealtimeWake.open] opened.
 typedef WakeClose = Future<void> Function();
@@ -122,7 +130,12 @@ class RealtimeWake {
             column: 'user_id',
             value: owner,
           ),
-          callback: (_) => onEvent(WakeSource.inbox),
+          callback: (change) {
+            onEvent(WakeSource.inbox);
+            if (change.eventType == PostgresChangeEvent.insert) {
+              onEvent(WakeSource.notice);
+            }
+          },
         );
     for (final table in _ledgerTables) {
       channel = channel.onPostgresChanges(

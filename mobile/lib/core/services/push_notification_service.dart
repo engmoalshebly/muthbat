@@ -35,6 +35,17 @@ class PushNotificationService with WidgetsBindingObserver {
   final _local = FlutterLocalNotificationsPlugin();
   final opened = ValueNotifier<Map<String, dynamic>?>(null);
   final changes = ValueNotifier<int>(0);
+
+  /// Counts push notifications that arrived while the app was open. [changes]
+  /// also counts what this phone did itself (marking one read), which is no
+  /// reason to download the ledger again.
+  final arrivals = ValueNotifier<int>(0);
+
+  void noticeArrived() {
+    changes.value++;
+    arrivals.value++;
+  }
+
   bool _initialized = false;
   bool _localReady = false;
 
@@ -295,7 +306,7 @@ class PushNotificationService with WidgetsBindingObserver {
             _signingOut) {
           return;
         }
-        changes.value++;
+        noticeArrived();
         await _local.show(
           id:
               (message.data['notification_id'] ?? message.messageId ?? '')

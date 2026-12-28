@@ -76,6 +76,12 @@ void main() {
     expect(wakes, isEmpty);
   });
 
+  test('a new notification downloads the ledger, a changed one does not', () {
+    expect(wakeDownloadsLedger({WakeSource.inbox}), isFalse);
+    expect(wakeDownloadsLedger({WakeSource.inbox, WakeSource.notice}), isTrue);
+    expect(wakeDownloadsLedger({WakeSource.ledger}), isTrue);
+  });
+
   testWidgets('signing out closes the connection', (tester) async {
     wake.follow('a');
     event(WakeSource.inbox);

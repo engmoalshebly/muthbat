@@ -349,6 +349,16 @@ class SyncEngine with WidgetsBindingObserver {
   bool _paused = false;
   Completer<void>? _drained;
 
+  /// How many commands in a row may fail because the network or the server
+  /// is away before the rest of the round is left for the next one. On a weak
+  /// network each further command would wait out its whole time limit, and
+  /// the app would show "syncing" for minutes. One failure alone does not
+  /// stop the round: a single slow command must not hold the others back.
+  static const int kOutagesBeforeStop = 2;
+
+  /// The last round stopped early because the server could not be reached.
+  bool _stoppedByOutage = false;
+
   Future<void> pauseAndDrain() async {
     _paused = true;
     _syncRequested = false;
@@ -574,6 +584,16 @@ class SyncEngine with WidgetsBindingObserver {
       // 1. معالجة العمليات غير المرسلة في الطابور (Push Queue)
       sent = await _processPendingMutations(syncAccountId, retryNow: retryNow);
       if (_paused) return false;
+      if (_stoppedByOutage) {
+        // Downloading would only wait out its own time limits as well.
+        await _notify(
+          SyncState.offline,
+          'الاتصال ضعيف الآن. بياناتك محفوظة على الهاتف وستُرسل تلقائيًا.',
+          // Commands sent before the stop changed what the screens show.
+          dataChanged: sent > 0,
+        );
+        return false;
+      }
 
       // 2. سحب البيانات المحدثة من السحابة (Pull Updates)
       final pulled = pull || sent > 0;
@@ -693,10 +713,12 @@ class SyncEngine with WidgetsBindingObserver {
     bool retryNow = false,
   }) async {
     final client = _client;
+    _stoppedByOutage = false;
     if (!canUseCloudSession(client.auth.currentSession, syncAccountId)) {
       return 0;
     }
     var sent = 0;
+    var outagesInARow = 0;
 
     final db = AppDatabase.instance;
 
@@ -807,6 +829,7 @@ class SyncEngine with WidgetsBindingObserver {
         );
         await _reconcileSuccess(mutation, serverEntityId);
         sent++;
+        outagesInARow = 0;
       } catch (error) {
         // A session that ran out while the command was on its way says
         // nothing about the command: the run ends and it is sent again.
@@ -875,6 +898,17 @@ class SyncEngine with WidgetsBindingObserver {
                         : 30,
                   ),
           );
+        }
+        // A missing reference (23503) and a session that was not accepted are
+        // answers from the server, not signs of a weak network.
+        final outage =
+            classification.kind == SyncErrorClass.transient &&
+            classification.code != '23503' &&
+            !_isSessionCode(classification.code ?? '');
+        outagesInARow = outage ? outagesInARow + 1 : 0;
+        if (outagesInARow >= kOutagesBeforeStop) {
+          _stoppedByOutage = true;
+          return sent;
         }
       }
     }
