@@ -13,12 +13,29 @@ import '../../data/models/ledger_entry_model.dart';
 /// The document attached to an entry, fetched from the server when this device
 /// has no copy of it.
 class EntryAttachmentSection extends StatefulWidget {
-  const EntryAttachmentSection({super.key, required this.entry, this.load});
+  const EntryAttachmentSection({
+    super.key,
+    required LedgerEntryModel this.entry,
+    this.load,
+  }) : find = null,
+       header = null;
 
-  final LedgerEntryModel entry;
+  /// For a page where most entries have no document: nothing is shown until
+  /// [find] gives one, and [header] then appears above it.
+  const EntryAttachmentSection.whenPresent({
+    super.key,
+    required Future<String?> Function() this.find,
+    this.header,
+  }) : entry = null,
+       load = null;
+
+  final LedgerEntryModel? entry;
 
   /// Replaces [EntryAttachmentRepository.load] in tests.
   final Future<String?> Function(LedgerEntryModel entry)? load;
+
+  final Future<String?> Function()? find;
+  final Widget? header;
 
   @override
   State<EntryAttachmentSection> createState() => _EntryAttachmentSectionState();
@@ -28,58 +45,74 @@ class _EntryAttachmentSectionState extends State<EntryAttachmentSection> {
   late Future<String?> _path = _load();
 
   Future<String?> _load() =>
-      (widget.load ?? EntryAttachmentRepository().load)(widget.entry);
+      widget.find?.call() ??
+      (widget.load ?? EntryAttachmentRepository().load)(widget.entry!);
 
   @override
   Widget build(BuildContext context) => FutureBuilder<String?>(
     future: _path,
     builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const _Notice(
-          leading: SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-          text: 'جارٍ تحميل المرفق...',
-        );
+      final quiet = widget.find != null;
+      final waiting = snapshot.connectionState != ConnectionState.done;
+      if (quiet && (waiting || (!snapshot.hasError && snapshot.data == null))) {
+        return const SizedBox.shrink();
       }
-      if (snapshot.error is AttachmentUnavailable) {
-        return const _Notice(
-          leading: Icon(
-            Icons.insert_drive_file_outlined,
-            color: AppColors.textMuted,
-          ),
-          text: 'المرفق غير متاح على هذا الجهاز',
-        );
-      }
-      // Not being able to ask is not the same as having no document.
-      if (snapshot.hasError) {
-        return _Notice(
-          leading: const Icon(
-            Icons.cloud_off_rounded,
-            color: AppColors.textMuted,
-          ),
-          text:
-              'تعذر التحقق من مرفق هذه العملية. اتصل بالإنترنت ثم أعد المحاولة.',
-          action: TextButton(
-            onPressed: () => setState(() {
-              _path = _load();
-            }),
-            child: const Text('إعادة المحاولة'),
-          ),
-        );
-      }
-      final path = snapshot.data;
-      if (path == null) {
-        return const _Notice(
-          leading: Icon(Icons.attach_file_rounded, color: AppColors.textMuted),
-          text: 'لا يوجد مرفق لهذه العملية',
-        );
-      }
-      return AttachmentPreview(path: path);
+      final body = _body(snapshot, waiting);
+      return widget.header == null
+          ? body
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [widget.header!, body],
+            );
     },
   );
+
+  Widget _body(AsyncSnapshot<String?> snapshot, bool waiting) {
+    if (waiting) {
+      return const _Notice(
+        leading: SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        text: 'جارٍ تحميل المرفق...',
+      );
+    }
+    if (snapshot.error is AttachmentUnavailable) {
+      return const _Notice(
+        leading: Icon(
+          Icons.insert_drive_file_outlined,
+          color: AppColors.textMuted,
+        ),
+        text: 'المرفق غير متاح على هذا الجهاز',
+      );
+    }
+    // Not being able to ask is not the same as having no document.
+    if (snapshot.hasError) {
+      return _Notice(
+        leading: const Icon(
+          Icons.cloud_off_rounded,
+          color: AppColors.textMuted,
+        ),
+        text:
+            'تعذر التحقق من مرفق هذه العملية. اتصل بالإنترنت ثم أعد المحاولة.',
+        action: TextButton(
+          onPressed: () => setState(() {
+            _path = _load();
+          }),
+          child: const Text('إعادة المحاولة'),
+        ),
+      );
+    }
+    final path = snapshot.data;
+    if (path == null) {
+      return const _Notice(
+        leading: Icon(Icons.attach_file_rounded, color: AppColors.textMuted),
+        text: 'لا يوجد مرفق لهذه العملية',
+      );
+    }
+    return AttachmentPreview(path: path);
+  }
 }
 
 class _Notice extends StatelessWidget {

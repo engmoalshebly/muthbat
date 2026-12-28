@@ -33,3 +33,14 @@ String formatDayHeading(DateTime value, {DateTime? now}) {
   if (diff.inDays == 1) return 'أمس';
   return _format('EEEE yyyy/MM/dd').format(local);
 }
+
+/// A due date as the app shows dates: 2026/12/30. Null when there is none;
+/// a value that is not a date is shown as it came.
+String? formatDueDate(Object? raw) {
+  final text = raw?.toString().trim() ?? '';
+  if (text.isEmpty) return null;
+  final date = DateTime.tryParse(text);
+  if (date == null) return text;
+  String two(int n) => '$n'.padLeft(2, '0');
+  return '${date.year}/${two(date.month)}/${two(date.day)}';
+}
