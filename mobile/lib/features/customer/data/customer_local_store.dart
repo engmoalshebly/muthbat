@@ -264,6 +264,23 @@ class CustomerLocalStore {
     });
   }
 
+  /// The newest saved entries across every store, newest first.
+  Future<List<Map<String, dynamic>>> recent(
+    String owner, {
+    int limit = 5,
+  }) async {
+    final rows = await (await _db(owner)).query(
+      'customer_local_entries',
+      columns: ['document'],
+      orderBy: 'occurred_at DESC,id DESC',
+      limit: limit,
+    );
+    return [
+      for (final row in rows)
+        Map<String, dynamic>.from(jsonDecode(row['document'] as String)),
+    ];
+  }
+
   Future<Map<String, dynamic>?> entry(String owner, String id) async {
     final rows = await (await _db(owner)).query(
       'customer_local_entries',

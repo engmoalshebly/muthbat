@@ -42,6 +42,7 @@ import '../controllers/customer_controller.dart';
 import 'customer_account_ledger_screen.dart';
 import 'customer_balance_overview.dart';
 import '../widgets/customer_offline_coverage.dart';
+import '../widgets/customer_recent_entries.dart';
 import '../widgets/customer_dispute_button.dart';
 import 'customer_entry_details_screen.dart';
 import 'customer_disputes_screen.dart';
@@ -736,8 +737,22 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
         if (_selectedTab == 0) ...[
           const CustomerRequestsStrip(),
           _buildHomeShortcuts(state),
-          if (authState.userId != null)
+          if (authState.userId != null) ...[
             CustomerOfflineCoverage(owner: authState.userId!),
+            CustomerRecentEntries(
+              owner: authState.userId!,
+              summaries: state.summaries,
+              onOpen: (store, entry) => Navigator.push(
+                context,
+                AppRoutes.accountPage(
+                  builder: (_) => CustomerAccountLedgerScreen(
+                    summary: store,
+                    focusEntryId: '${entry['id']}',
+                  ),
+                ),
+              ),
+            ),
+          ],
           _buildHomeBusinesses(state),
         ] else if (_selectedTab == 1) ...[
           _buildBusinessesSection(state),

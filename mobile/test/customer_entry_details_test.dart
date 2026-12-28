@@ -26,6 +26,87 @@ class DisputeTestRepository extends CustomerRepository {
 }
 
 void main() {
+  Widget receipt({
+    String? dueDate,
+    Future<String?> Function(String entryId)? loadAttachment,
+  }) => ProviderScope(
+    child: MaterialApp(
+      home: CustomerEntryDetailsScreen(
+        businessName: 'بقالة الاختبار',
+        loadAttachment: loadAttachment,
+        entry: {
+          'id': 'debt-1',
+          'entry_type': 'debt',
+          'amount': 100,
+          'currency_code': 'YER',
+          'description': 'دين بفاتورة',
+          'occurred_at': '2026-12-20T10:00:00Z',
+          'due_date': dueDate,
+          'dispute_status': 'none',
+        },
+      ),
+    ),
+  );
+
+  testWidgets('the customer sees the due date the store set', (tester) async {
+    await tester.pumpWidget(
+      receipt(dueDate: '2026-12-30', loadAttachment: (_) async => null),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('تاريخ الاستحقاق'), findsOneWidget);
+    expect(find.text('2026/12/30'), findsOneWidget);
+
+    await tester.pumpWidget(receipt(loadAttachment: (_) async => null));
+    await tester.pumpAndSettle();
+    expect(find.text('تاريخ الاستحقاق'), findsNothing);
+  });
+
+  testWidgets('the customer sees the document attached to the entry', (
+    tester,
+  ) async {
+    String? asked;
+    await tester.pumpWidget(
+      receipt(
+        loadAttachment: (id) async {
+          asked = id;
+          return 'https://example.test/files/invoice.pdf';
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(asked, 'debt-1');
+    expect(find.text('المرفق'), findsOneWidget);
+    expect(find.byTooltip('فتح المرفق'), findsOneWidget);
+  });
+
+  testWidgets('an entry without a document shows no attachment part', (
+    tester,
+  ) async {
+    await tester.pumpWidget(receipt(loadAttachment: (_) async => null));
+    await tester.pumpAndSettle();
+    expect(find.text('المرفق'), findsNothing);
+    expect(find.text('لا يوجد مرفق لهذه العملية'), findsNothing);
+  });
+
+  testWidgets('a check that could not be made says so and can be retried', (
+    tester,
+  ) async {
+    var fail = true;
+    await tester.pumpWidget(
+      receipt(
+        loadAttachment: (_) async => fail
+            ? throw StateError('offline')
+            : 'https://example.test/files/invoice.pdf',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('المرفق'), findsOneWidget);
+    fail = false;
+    await tester.tap(find.text('إعادة المحاولة'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('فتح المرفق'), findsOneWidget);
+  });
+
   testWidgets('customer receipt displays status without merchant controls', (
     tester,
   ) async {
