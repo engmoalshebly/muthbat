@@ -81,4 +81,52 @@ void main() {
       );
     },
   );
+
+  Map<String, dynamic> reply(String error, String code) => {
+    'client_request_id': 'a4888888-8888-4888-8888-888888888883',
+    'command_type': 'add_dispute_message',
+    'payload_json': '{"p_message":"المبلغ صحيح حسب الفاتورة"}',
+    'last_error': error,
+    'last_error_code': code,
+  };
+
+  Future<void> open(WidgetTester tester, Map<String, dynamic> row) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RejectedOperationsScreen(loadOperations: () async => [row]),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  testWidgets('a reply the role does not allow can only be removed', (
+    tester,
+  ) async {
+    await open(tester, reply('Not authorized as merchant', '42501'));
+
+    expect(find.text('رد على اعتراض مرفوض'), findsOneWidget);
+    expect(find.text('المبلغ صحيح حسب الفاتورة'), findsOneWidget);
+    // Sending it again cannot succeed, and the reason is already in words.
+    expect(find.text('إعادة المحاولة'), findsNothing);
+    expect(find.textContaining('رمز الخطأ'), findsNothing);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'حذف الرد'));
+    await tester.pumpAndSettle();
+    expect(find.text('حذف الرد المرفوض؟'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
+    expect(find.text('رد على اعتراض مرفوض'), findsOneWidget);
+  });
+
+  testWidgets('a reply refused for another reason can be sent again', (
+    tester,
+  ) async {
+    await open(tester, reply('something new', 'P0001'));
+
+    expect(find.text('المبلغ صحيح حسب الفاتورة'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'حذف الرد'), findsOneWidget);
+    expect(find.text('إعادة المحاولة'), findsOneWidget);
+    expect(find.text('رمز الخطأ: P0001'), findsOneWidget);
+  });
 }
