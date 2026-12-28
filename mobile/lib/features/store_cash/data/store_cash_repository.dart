@@ -30,17 +30,76 @@ class StoreCashRepository {
   /// Moves whenever an entry changes on this device.
   static final changes = ValueNotifier<int>(0);
 
-  static Future<void> createTable(DatabaseExecutor db) => db.execute(
-    'CREATE TABLE IF NOT EXISTS $table (request_id TEXT PRIMARY KEY, '
-    'business_id TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, '
-    'amount_minor INTEGER NOT NULL, currency_code TEXT NOT NULL, '
-    'payment_method TEXT NOT NULL, note TEXT, entry_date TEXT NOT NULL, '
-    'created_by TEXT, created_at TEXT NOT NULL, status TEXT NOT NULL, '
-    'error TEXT, dispatched INTEGER NOT NULL DEFAULT 0, '
-    'attempts INTEGER NOT NULL DEFAULT 0, voided INTEGER NOT NULL DEFAULT 0, '
-    'void_reason TEXT, void_pending INTEGER NOT NULL DEFAULT 0, '
-    'void_error TEXT)',
-  );
+  /// Columns added after the first release of the table.
+  static const _addedColumns = {
+    'payee': 'TEXT',
+    'created_by_name': 'TEXT',
+    'server_id': 'TEXT',
+    'replaces_request_id': 'TEXT',
+    'amend_reason': 'TEXT',
+    'amended': 'INTEGER NOT NULL DEFAULT 0',
+    'amend_pending': 'INTEGER NOT NULL DEFAULT 0',
+    'has_receipt': 'INTEGER NOT NULL DEFAULT 0',
+    'receipt_file_id': 'TEXT',
+    'receipt_path': 'TEXT',
+    'receipt_state': "TEXT NOT NULL DEFAULT 'none'",
+    'receipt_error': 'TEXT',
+    'receipt_clear_pending': 'INTEGER NOT NULL DEFAULT 0',
+  };
+
+  /// Safe to call again, and inside a transaction.
+  static Future<void> createTable(DatabaseExecutor db) async {
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS $table (request_id TEXT PRIMARY KEY, '
+      'business_id TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, '
+      'amount_minor INTEGER NOT NULL, currency_code TEXT NOT NULL, '
+      'payment_method TEXT NOT NULL, note TEXT, entry_date TEXT NOT NULL, '
+      'created_by TEXT, created_at TEXT NOT NULL, status TEXT NOT NULL, '
+      'error TEXT, dispatched INTEGER NOT NULL DEFAULT 0, '
+      'attempts INTEGER NOT NULL DEFAULT 0, voided INTEGER NOT NULL DEFAULT 0, '
+      'void_reason TEXT, void_pending INTEGER NOT NULL DEFAULT 0, '
+      'void_error TEXT, '
+      '${_addedColumns.entries.map((c) => '${c.key} ${c.value}').join(', ')})',
+    );
+    if ((await _missingColumns(db)).isEmpty) return;
+    if (db is Database) {
+      await db.transaction(_upgradeTable);
+    } else {
+      await _upgradeTable(db);
+    }
+  }
+
+  static Future<List<String>> _missingColumns(DatabaseExecutor db) async {
+    final present = {
+      for (final column in await db.rawQuery('PRAGMA table_info($table)'))
+        column['name'],
+    };
+    return [
+      for (final name in _addedColumns.keys)
+        if (!present.contains(name)) name,
+    ];
+  }
+
+  static Future<void> _upgradeTable(DatabaseExecutor db) async {
+    // Looked at again: another caller may have upgraded it meanwhile.
+    final missing = await _missingColumns(db);
+    if (missing.isEmpty) return;
+    for (final name in missing) {
+      await db.execute(
+        'ALTER TABLE $table ADD COLUMN $name ${_addedColumns[name]}',
+      );
+    }
+    // Entries read before now lack what the new columns hold.
+    final bookmarks = await db.query(
+      'sqlite_master',
+      where: "type='table' AND name='local_sync_state'",
+    );
+    if (bookmarks.isEmpty) return;
+    await db.delete(
+      'local_sync_state',
+      where: "key LIKE 'store_cash_cursor:%'",
+    );
+  }
 
   /// A store that was made offline gets its server id later; its entries
   /// follow it.
@@ -98,6 +157,8 @@ class StoreCashRepository {
     required String paymentMethod,
     required DateTime date,
     String note = '',
+    String payee = '',
+    String? receiptPath,
   }) async {
     if (amount.minorUnits <= 0) throw ArgumentError('amount');
     final id = _uuid.v4();
@@ -115,9 +176,33 @@ class StoreCashRepository {
       'created_by': owner,
       'created_at': DateTime.now().toUtc().toIso8601String(),
       'status': CashEntryStatus.pending.name,
+      'payee': payee.trim(),
+      'has_receipt': receiptPath == null ? 0 : 1,
+      'receipt_path': receiptPath,
+      'receipt_state':
+          (receiptPath == null ? ReceiptState.none : ReceiptState.pending).name,
     });
     changes.value++;
     return id;
+  }
+
+  /// Up to eight names already written for this store and kind, newest first.
+  Future<List<String>> payees(
+    String owner,
+    String businessId,
+    CashEntryKind kind, {
+    String prefix = '',
+  }) async {
+    final db = await _db(owner);
+    final start = prefix.trim();
+    // substr, not LIKE: what was typed is text, not a pattern.
+    final rows = await db.rawQuery(
+      'SELECT payee FROM $table WHERE business_id=? AND kind=? '
+      "AND payee<>'' AND substr(payee,1,length(?))=? "
+      'GROUP BY payee ORDER BY MAX(created_at) DESC LIMIT 8',
+      [await _serverId(businessId), kind.name, start, start],
+    );
+    return [for (final row in rows) row['payee'] as String];
   }
 
   Future<StoreCashEntry?> find(String owner, String requestId) async {
@@ -242,7 +327,7 @@ class StoreCashRepository {
           [id],
         );
         if (claimed == 0) return true;
-        await client
+        final serverId = await client
             .rpc(
               'record_store_cash_entry',
               params: {
@@ -257,11 +342,18 @@ class StoreCashRepository {
                 'p_note': row['note'],
                 'p_entry_date': row['entry_date'],
                 'p_client_request_id': id,
+                'p_payee': row['payee'],
+                'p_has_receipt': row['has_receipt'] == 1,
               },
             )
             .timeout(_timeout);
         if (AppDatabase.instance.accountId != owner) return false;
-        await update({'status': 'synced', 'error': null, 'attempts': 0});
+        await update({
+          'status': 'synced',
+          'error': null,
+          'attempts': 0,
+          if (serverId is String) 'server_id': serverId,
+        });
       }
       final now = await db.query(
         table,
@@ -312,6 +404,15 @@ class StoreCashRepository {
       e is PostgrestException &&
       const {'PGRST202', 'PGRST205', '42P01', '42883'}.contains(e.code);
 
+  /// What a read asks for, and what a server before the migration lacks.
+  static const _columns =
+      'client_request_id,kind,category,amount,currency_code,'
+      'payment_method,note,entry_date,created_by_user_id,created_at,'
+      'voided_at,void_reason,updated_at,id';
+  static const _newColumns =
+      'payee,created_by_name,replaces_entry_id,has_receipt,receipt_file_id,'
+      'amend_reason';
+
   /// A currency turned on offline reaches the server through another queue.
   Future<bool> _waitsForCurrency(Object e) async =>
       e is PostgrestException &&
@@ -361,14 +462,13 @@ class StoreCashRepository {
     String? afterId;
     DateTime? newest = saved;
     const size = 500;
+    var columns = '$_columns,$_newColumns';
+    // By request id: the server's id of the entry each one corrects.
+    final corrections = <String, String>{};
     while (true) {
       var query = client
           .from('store_cash_entries')
-          .select(
-            'client_request_id,kind,category,amount,currency_code,'
-            'payment_method,note,entry_date,created_by_user_id,created_at,'
-            'voided_at,void_reason,updated_at,id',
-          )
+          .select(columns)
           .eq('business_id', serverId);
       query = afterId == null
           ? query.gte('updated_at', since)
@@ -376,27 +476,48 @@ class StoreCashRepository {
               'updated_at.gt."$since",'
               'and(updated_at.eq."$since",id.gt.$afterId)',
             );
-      final rows = await query
-          .order('updated_at')
-          .order('id')
-          .limit(size)
-          .timeout(_timeout);
+      final PostgrestList rows;
+      try {
+        rows = await query
+            .order('updated_at')
+            .order('id')
+            .limit(size)
+            .timeout(_timeout);
+      } on PostgrestException catch (e) {
+        if (columns == _columns ||
+            !const {'42703', 'PGRST204'}.contains(e.code)) {
+          rethrow;
+        }
+        columns = _columns;
+        continue;
+      }
       if (AppDatabase.instance.accountId != owner) return;
       await db.transaction((txn) async {
         for (final row in rows) {
           final id = row['client_request_id'] as String;
-          final local = await txn.query(
+          final found = await txn.query(
             table,
-            columns: ['voided', 'void_pending', 'void_reason', 'void_error'],
             where: 'request_id=?',
             whereArgs: [id],
           );
+          final local = found.isEmpty ? null : found.single;
           // A cancellation confirmed while this answer was on its way stays.
-          final voided =
-              row['voided_at'] != null ||
-              (local.isNotEmpty && local.single['voided'] == 1);
-          final waiting =
-              !voided && local.isNotEmpty && local.single['void_pending'] == 1;
+          final voided = row['voided_at'] != null || local?['voided'] == 1;
+          final waiting = !voided && local?['void_pending'] == 1;
+          // A column an older server does not send stays as it is here.
+          Object? read(String column) =>
+              row.containsKey(column) ? row[column] : local?[column];
+          // The server has not heard of this photo, or of its removal.
+          final receiptWaits =
+              local?['receipt_state'] == ReceiptState.pending.name ||
+              local?['receipt_state'] == ReceiptState.refused.name ||
+              local?['receipt_clear_pending'] == 1;
+          final hasReceipt = receiptWaits
+              ? local!['has_receipt']
+              : read('has_receipt');
+          if (row['replaces_entry_id'] case final String replaced) {
+            corrections[id] = replaced;
+          }
           await txn.insert(table, {
             'request_id': id,
             'business_id': serverId,
@@ -413,12 +534,21 @@ class StoreCashRepository {
             'dispatched': 1,
             'voided': voided ? 1 : 0,
             'void_pending': waiting ? 1 : 0,
-            'void_reason': waiting
-                ? local.single['void_reason']
-                : row['void_reason'],
-            'void_error': voided || local.isEmpty
-                ? null
-                : local.single['void_error'],
+            'void_reason': waiting ? local!['void_reason'] : row['void_reason'],
+            'void_error': voided ? null : local?['void_error'],
+            'server_id': row['id'],
+            'payee': read('payee'),
+            'created_by_name': read('created_by_name'),
+            'amend_reason': read('amend_reason'),
+            'receipt_file_id': read('receipt_file_id'),
+            'has_receipt': hasReceipt == true || hasReceipt == 1 ? 1 : 0,
+            'replaces_request_id': local?['replaces_request_id'],
+            'amended': local?['amended'] ?? 0,
+            'amend_pending': !voided && local?['amend_pending'] == 1 ? 1 : 0,
+            'receipt_path': local?['receipt_path'],
+            'receipt_state': local?['receipt_state'] ?? ReceiptState.none.name,
+            'receipt_error': local?['receipt_error'],
+            'receipt_clear_pending': local?['receipt_clear_pending'] ?? 0,
           }, conflictAlgorithm: ConflictAlgorithm.replace);
         }
       });
@@ -430,6 +560,10 @@ class StoreCashRepository {
       }
       if (rows.length < size) break;
     }
+    if (corrections.isNotEmpty) {
+      await _linkCorrections(db, corrections);
+      changes.value++;
+    }
     if (newest != null) {
       await AppDatabase.instance.setSyncStateValue(
         cursorKey,
@@ -437,6 +571,36 @@ class StoreCashRepository {
       );
     }
   }
+
+  /// Done once everything is read: a correction and its original share a
+  /// time, so either may arrive first.
+  static Future<void> _linkCorrections(
+    Database db,
+    Map<String, String> corrections,
+  ) => db.transaction((txn) async {
+    for (final MapEntry(key: id, value: replaced) in corrections.entries) {
+      final original = await txn.query(
+        table,
+        columns: ['request_id'],
+        where: 'server_id=?',
+        whereArgs: [replaced],
+      );
+      if (original.isEmpty) continue;
+      final originalId = original.single['request_id'];
+      await txn.update(
+        table,
+        {'replaces_request_id': originalId},
+        where: 'request_id=?',
+        whereArgs: [id],
+      );
+      await txn.update(
+        table,
+        {'amended': 1, 'voided': 1, 'amend_pending': 0, 'void_pending': 0},
+        where: 'request_id=?',
+        whereArgs: [originalId],
+      );
+    }
+  });
 
   /// Sends, then reads. Never throws: a server without this feature, or a
   /// lost connection, leaves the entries as they are.

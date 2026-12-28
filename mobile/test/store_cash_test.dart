@@ -59,6 +59,14 @@ void main() {
   var offline = false;
   var clock = 0;
 
+  /// The arguments of each call, and what each read asked for.
+  final bodies = <Map<String, dynamic>>[];
+  final reads = <Map<String, String>>[];
+
+  /// A server the migration has not reached: it knows neither the new
+  /// arguments nor the new columns.
+  var oldServer = false;
+
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await initializeDateFormatting('ar');
@@ -79,6 +87,9 @@ void main() {
     calls.clear();
     refusal = null;
     offline = false;
+    bodies.clear();
+    reads.clear();
+    oldServer = false;
     NetworkStatus.debugOnline = () async => !offline;
     client = SupabaseClient(
       'http://localhost:54321',
@@ -95,11 +106,25 @@ void main() {
               headers: {'content-type': 'application/json'},
               request: request,
             );
-        if (request.method == 'GET') return reply(server.values.toList());
+        if (request.method == 'GET') {
+          reads.add(request.url.queryParameters);
+          if (oldServer &&
+              request.url.queryParameters['select']!.contains('payee')) {
+            return reply({
+              'code': '42703',
+              'message': 'column does not exist',
+            }, 400);
+          }
+          return reply(server.values.toList());
+        }
         if (refusal case (final code, final message)) {
           return reply({'code': code, 'message': message}, 400);
         }
         final body = jsonDecode(request.body) as Map<String, dynamic>;
+        bodies.add(body);
+        if (oldServer && body.containsKey('p_payee')) {
+          return reply({'code': 'PGRST202', 'message': 'no function'}, 404);
+        }
         final id = body['p_client_request_id'] as String;
         final at = DateTime.utc(2026, 1, 1, 0, 0, clock++).toIso8601String();
         if (name == 'void_store_cash_entry') {
@@ -110,8 +135,14 @@ void main() {
           server.putIfAbsent(
             id,
             () => {
-              'id': id,
+              'id': 'srv-$id',
               'client_request_id': id,
+              'payee': body['p_payee'],
+              'has_receipt': body['p_has_receipt'],
+              'created_by_name': 'سالم',
+              'replaces_entry_id': null,
+              'receipt_file_id': null,
+              'amend_reason': null,
               'kind': body['p_kind'],
               'category': body['p_category'],
               'amount': num.parse(body['p_amount'].toString()),
@@ -127,7 +158,7 @@ void main() {
             },
           );
         }
-        return reply(id);
+        return reply(server[id]!['id']);
       }),
     );
     await client.auth.recoverSession(_session(_user));
@@ -363,6 +394,283 @@ void main() {
     expect(value(result.buckets.last.income), 500);
     expect(value(result.buckets.last.expenses), 200);
   });
+
+  Future<String> pay(
+    String payee, {
+    CashEntryKind kind = CashEntryKind.expense,
+    String? receiptPath,
+    String business = _biz,
+  }) => repository.add(
+    _user,
+    businessId: business,
+    kind: kind,
+    category: kind == CashEntryKind.expense ? 'rent' : 'sales',
+    amount: Money.fromText('10'),
+    currency: 'YER',
+    paymentMethod: 'cash',
+    date: DateUtils.dateOnly(DateTime.now()),
+    payee: payee,
+    receiptPath: receiptPath,
+  );
+
+  /// The table as the app before this one made it, holding one sent entry.
+  Future<Database> oldTable() async {
+    final db = await AppDatabase.instance.database;
+    await db.execute('DROP TABLE ${StoreCashRepository.table}');
+    await db.execute(
+      'CREATE TABLE ${StoreCashRepository.table} (request_id TEXT PRIMARY KEY, '
+      'business_id TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, '
+      'amount_minor INTEGER NOT NULL, currency_code TEXT NOT NULL, '
+      'payment_method TEXT NOT NULL, note TEXT, entry_date TEXT NOT NULL, '
+      'created_by TEXT, created_at TEXT NOT NULL, status TEXT NOT NULL, '
+      'error TEXT, dispatched INTEGER NOT NULL DEFAULT 0, '
+      'attempts INTEGER NOT NULL DEFAULT 0, voided INTEGER NOT NULL DEFAULT 0, '
+      'void_reason TEXT, void_pending INTEGER NOT NULL DEFAULT 0, '
+      'void_error TEXT)',
+    );
+    await db.insert(StoreCashRepository.table, {
+      'request_id': 'old',
+      'business_id': _biz,
+      'kind': 'expense',
+      'category': 'rent',
+      'amount_minor': 1000,
+      'currency_code': 'YER',
+      'payment_method': 'cash',
+      'note': 'قديمة',
+      'entry_date': '2026-12-01',
+      'created_by': _user,
+      'created_at': '2026-12-01T00:00:00Z',
+      'status': 'synced',
+    });
+    return db;
+  }
+
+  test(
+    'a table from an older version gains the new columns and keeps its rows',
+    () async {
+      final db = await oldTable();
+      // Opened from several places at once, and again inside a transaction.
+      await Future.wait([
+        StoreCashRepository.createTable(db),
+        StoreCashRepository.createTable(db),
+      ]);
+      await db.transaction(StoreCashRepository.createTable);
+      final old = await entry('old');
+      expect(old.note, 'قديمة');
+      expect(old.payee, '');
+      expect(old.receiptState, ReceiptState.none);
+      expect(old.amended, isFalse);
+      expect(old.counts, isTrue);
+      final columns = {
+        for (final c in await db.rawQuery(
+          'PRAGMA table_info(${StoreCashRepository.table})',
+        ))
+          c['name'],
+      };
+      expect(
+        columns,
+        containsAll([
+          'payee',
+          'created_by_name',
+          'server_id',
+          'replaces_request_id',
+          'amend_reason',
+          'amended',
+          'amend_pending',
+          'has_receipt',
+          'receipt_file_id',
+          'receipt_path',
+          'receipt_state',
+          'receipt_error',
+          'receipt_clear_pending',
+        ]),
+      );
+    },
+  );
+
+  test('an upgraded table reads everything again', () async {
+    const key = 'store_cash_cursor:owner:$_biz';
+    await oldTable();
+    await AppDatabase.instance.setSyncStateValue(key, '2026-12-01T00:00:00Z');
+    await repository.pull(_user, _biz, 'owner');
+    expect(reads.single['updated_at'], startsWith('gte.1999-12-31'));
+
+    // Once only: a later opening leaves the bookmarks alone.
+    await AppDatabase.instance.setSyncStateValue(key, '2026-12-02T00:00:00Z');
+    final db = await AppDatabase.instance.database;
+    await StoreCashRepository.createTable(db);
+    expect(await AppDatabase.instance.getSyncStateValue(key), isNotNull);
+  });
+
+  test(
+    'payee and receipt flag are sent with the entry, and the server id is kept',
+    () async {
+      final id = await pay('  مؤسسة الكهرباء ', receiptPath: '/tmp/a.jpg');
+      final saved = await entry(id);
+      expect(saved.payee, 'مؤسسة الكهرباء');
+      expect(saved.hasReceipt, isTrue);
+      expect(saved.receiptPath, '/tmp/a.jpg');
+      expect(saved.receiptState, ReceiptState.pending);
+      expect(saved.serverId, isNull);
+
+      await repository.flush(_user);
+      expect(bodies.single['p_payee'], 'مؤسسة الكهرباء');
+      expect(bodies.single['p_has_receipt'], isTrue);
+      final sent = await entry(id);
+      expect(sent.serverId, 'srv-$id');
+      // Nothing uploads it yet, so it still waits.
+      expect(sent.receiptState, ReceiptState.pending);
+      expect(sent.unsent, isTrue);
+      expect(sent.counts, isTrue);
+
+      final plain = await pay('');
+      await repository.flush(_user);
+      expect(bodies.last['p_has_receipt'], isFalse);
+      expect((await entry(plain)).unsent, isFalse);
+    },
+  );
+
+  test(
+    'reading from the server keeps a waiting receipt path and its state',
+    () async {
+      final id = await pay('سالم', receiptPath: '/tmp/a.jpg');
+      final later = await pay('علي');
+      await repository.flush(_user);
+      final db = await AppDatabase.instance.database;
+      // A photo added after sending, one the server refused, and a correction
+      // still to be sent.
+      await db.update(
+        StoreCashRepository.table,
+        {
+          'has_receipt': 1,
+          'receipt_path': '/tmp/b.jpg',
+          'receipt_state': 'refused',
+          'receipt_error': 'كبيرة',
+          'receipt_clear_pending': 1,
+          'amend_pending': 1,
+        },
+        where: 'request_id=?',
+        whereArgs: [later],
+      );
+      await repository.pull(_user, _biz, 'owner');
+
+      final first = await entry(id);
+      expect(first.receiptPath, '/tmp/a.jpg');
+      expect(first.receiptState, ReceiptState.pending);
+      expect(first.hasReceipt, isTrue);
+
+      final second = await entry(later);
+      expect(second.receiptPath, '/tmp/b.jpg');
+      expect(second.receiptState, ReceiptState.refused);
+      expect(second.receiptError, 'كبيرة');
+      expect(second.hasReceipt, isTrue);
+      expect(second.amendPending, isTrue);
+      expect(second.counts, isFalse);
+      expect(second.unsent, isTrue);
+      expect(
+        (await db.query(
+          StoreCashRepository.table,
+          where: 'request_id=?',
+          whereArgs: [later],
+        )).single['receipt_clear_pending'],
+        1,
+      );
+    },
+  );
+
+  test("the recorder's name and the payee are read from the server", () async {
+    final id = await pay('');
+    await repository.flush(_user);
+    server[id]!
+      ..['payee'] = 'المؤجر'
+      ..['created_by_name'] = 'كريم'
+      ..['has_receipt'] = true
+      ..['receipt_file_id'] = 'file-1'
+      ..['amend_reason'] = 'خطأ في المبلغ';
+    await repository.pull(_user, _biz, 'owner');
+    final read = await entry(id);
+    expect(read.payee, 'المؤجر');
+    expect(read.createdByName, 'كريم');
+    expect(read.serverId, 'srv-$id');
+    expect(read.hasReceipt, isTrue);
+    expect(read.receiptFileId, 'file-1');
+    expect(read.amendReason, 'خطأ في المبلغ');
+    expect(read.receiptState, ReceiptState.none);
+  });
+
+  test('a correction made elsewhere links it to the original', () async {
+    final original = await pay('');
+    final replacement = await pay('');
+    await repository.flush(_user);
+    server[original]!['voided_at'] = '2026-01-02T00:00:00Z';
+    server[replacement]!['replaces_entry_id'] = 'srv-$original';
+    // The replacement comes first, on a device that has neither yet.
+    final first = server.remove(original)!;
+    server[original] = first;
+    final db = await AppDatabase.instance.database;
+    await db.delete(StoreCashRepository.table);
+    for (var read = 0; read < 2; read++) {
+      await repository.pull(_user, _biz, 'owner');
+      expect((await entry(replacement)).replacesRequestId, original);
+      expect((await entry(replacement)).counts, isTrue);
+      expect((await entry(original)).amended, isTrue);
+      expect((await entry(original)).voided, isTrue);
+      expect((await entry(original)).counts, isFalse);
+    }
+  });
+
+  test('a server before the migration loses nothing', () async {
+    final sent = await pay('المؤجر');
+    await repository.flush(_user);
+    oldServer = true;
+    final waiting = await pay('سالم', receiptPath: '/tmp/a.jpg');
+    server[sent]!['note'] = 'من الخادم';
+    for (final key in const [
+      'payee',
+      'created_by_name',
+      'has_receipt',
+      'replaces_entry_id',
+      'receipt_file_id',
+      'amend_reason',
+    ]) {
+      server[sent]!.remove(key);
+    }
+    await repository.syncQuietly(_user, _biz, 'owner');
+    expect((await entry(waiting)).status, CashEntryStatus.pending);
+    expect((await entry(waiting)).payee, 'سالم');
+    expect((await entry(waiting)).receiptState, ReceiptState.pending);
+    expect((await entry(sent)).note, 'من الخادم');
+    expect((await entry(sent)).payee, 'المؤجر');
+    expect(reads.last['select'], isNot(contains('payee')));
+
+    oldServer = false;
+    await repository.flush(_user);
+    expect((await entry(waiting)).status, CashEntryStatus.synced);
+  });
+
+  test(
+    'payees are suggested newest first, without repeats, for the same kind',
+    () async {
+      offline = true;
+      for (final name in ['سالم', 'سعيد', '', 'علي', 'سالم']) {
+        await pay(name);
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      await pay('زبون', kind: CashEntryKind.income);
+      await pay('جار', business: 'biz-other');
+      Future<List<String>> suggested([String prefix = '']) =>
+          repository.payees(_user, _biz, CashEntryKind.expense, prefix: prefix);
+      expect(await suggested(), ['سالم', 'علي', 'سعيد']);
+      expect(await suggested(' س'), ['سالم', 'سعيد']);
+      expect(await suggested('%'), isEmpty);
+      for (var i = 0; i < 9; i++) {
+        await pay('مورد $i');
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      expect((await suggested()).length, 8);
+      expect((await suggested()).first, 'مورد 8');
+    },
+  );
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 30; i++) {
