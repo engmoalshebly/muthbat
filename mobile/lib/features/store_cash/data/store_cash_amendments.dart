@@ -301,16 +301,46 @@ Future<void> _accept(Database db, Map<String, Object?> row, Object? serverId) =>
 
 /// The server refused a waiting entry or correction for good. Left alone when
 /// a read has meanwhile shown that the server has it.
+///
+/// Whoever cancelled a waiting correction wanted the expense gone, so their
+/// cancellation passes to the original, which is still in force. Unless the
+/// refusal says that it no longer is.
 Future<void> _refuse(Database db, Map<String, Object?> row, String reason) =>
     db.transaction((txn) async {
-      final refused = await txn.update(
+      final id = row['request_id'] as String;
+      // Read here: it may have been cancelled after it was sent.
+      final waiting = await txn.query(
         _table,
-        {'status': 'refused', 'error': reason, 'void_pending': 0},
+        columns: ['void_pending', 'void_reason'],
         where: "request_id=? AND status='pending'",
-        whereArgs: [row['request_id']],
+        whereArgs: [id],
+      );
+      if (waiting.isEmpty) return;
+      final cancelled = waiting.single['void_pending'] == 1;
+      await txn.update(
+        _table,
+        {
+          'status': 'refused',
+          'error': reason,
+          'void_pending': 0,
+          'void_reason': null,
+        },
+        where: 'request_id=?',
+        whereArgs: [id],
       );
       final original = row['replaces_request_id'] as String?;
-      if (refused > 0 && original != null) {
-        await _releaseOriginal(txn, original);
-      }
+      if (original == null) return;
+      await _releaseOriginal(txn, original);
+      if (!cancelled || reason == _alreadyCancelled) return;
+      await txn.update(
+        _table,
+        {
+          'void_pending': 1,
+          'void_reason': waiting.single['void_reason'],
+          'void_error': null,
+          'attempts': 0,
+        },
+        where: 'request_id=? AND voided=0 AND amended=0 AND amend_pending=0',
+        whereArgs: [original],
+      );
     });

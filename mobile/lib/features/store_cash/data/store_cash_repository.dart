@@ -266,8 +266,9 @@ class StoreCashRepository {
 
   /// Cancels an entry the server has, now or when it can be reached. One that
   /// was corrected is left alone: its replacement is what can be cancelled.
-  Future<void> cancel(String owner, String requestId, String reason) async {
-    await (await _db(owner)).update(
+  /// False when nothing was cancelled.
+  Future<bool> cancel(String owner, String requestId, String reason) async {
+    final marked = await (await _db(owner)).update(
       table,
       {
         'void_pending': 1,
@@ -280,7 +281,8 @@ class StoreCashRepository {
           'AND amended=0 AND amend_pending=0',
       whereArgs: [requestId],
     );
-    changes.value++;
+    if (marked > 0) changes.value++;
+    return marked > 0;
   }
 
   static Future<void>? _running;
@@ -503,120 +505,45 @@ class StoreCashRepository {
     DateTime? newest = saved;
     const size = 500;
     var columns = '$_columns,$_newColumns';
-    // By request id: the server's id of the entry each one corrects.
-    final corrections = <String, String>{};
-    // Told once, at the end: between pages an entry and the correction of it
-    // made elsewhere may not be matched yet, and both would count.
-    var changed = false;
-    try {
-      while (true) {
-        var query = client
-            .from('store_cash_entries')
-            .select(columns)
-            .eq('business_id', serverId);
-        query = afterId == null
-            ? query.gte('updated_at', since)
-            : query.or(
-                'updated_at.gt."$since",'
-                'and(updated_at.eq."$since",id.gt.$afterId)',
-              );
-        final PostgrestList rows;
-        try {
-          rows = await query
-              .order('updated_at')
-              .order('id')
-              .limit(size)
-              .timeout(_timeout);
-        } on PostgrestException catch (e) {
-          if (columns == _columns ||
-              !const {'42703', 'PGRST204'}.contains(e.code)) {
-            rethrow;
-          }
-          columns = _columns;
-          continue;
-        }
-        if (AppDatabase.instance.accountId != owner) return;
-        await db.transaction((txn) async {
-          for (final row in rows) {
-            final id = row['client_request_id'] as String;
-            final found = await txn.query(
-              table,
-              where: 'request_id=?',
-              whereArgs: [id],
+    // Written once all of it is here: an entry and its correction may come on
+    // different pages, and both would count in between.
+    final read = <Map<String, dynamic>>[];
+    while (true) {
+      var query = client
+          .from('store_cash_entries')
+          .select(columns)
+          .eq('business_id', serverId);
+      query = afterId == null
+          ? query.gte('updated_at', since)
+          : query.or(
+              'updated_at.gt."$since",'
+              'and(updated_at.eq."$since",id.gt.$afterId)',
             );
-            final local = found.isEmpty ? null : found.single;
-            // A cancellation confirmed while this answer was on its way stays.
-            final voided = row['voided_at'] != null || local?['voided'] == 1;
-            final waiting = !voided && local?['void_pending'] == 1;
-            // A column an older server does not send stays as it is here.
-            Object? read(String column) =>
-                row.containsKey(column) ? row[column] : local?[column];
-            // The server has not heard of this photo, or of its removal.
-            final receiptWaits =
-                local?['receipt_state'] == ReceiptState.pending.name ||
-                local?['receipt_state'] == ReceiptState.refused.name ||
-                local?['receipt_clear_pending'] == 1;
-            final hasReceipt = receiptWaits
-                ? local!['has_receipt']
-                : read('has_receipt');
-            if (row['replaces_entry_id'] case final String replaced) {
-              corrections[id] = replaced;
-            }
-            await txn.insert(table, {
-              'request_id': id,
-              'business_id': serverId,
-              'kind': row['kind'],
-              'category': row['category'],
-              'amount_minor': Money.fromText(
-                row['amount'].toString(),
-              ).minorUnits,
-              'currency_code': row['currency_code'],
-              'payment_method': row['payment_method'],
-              'note': row['note'],
-              'entry_date': row['entry_date'],
-              'created_by': row['created_by_user_id'],
-              'created_at': row['created_at'],
-              'status': 'synced',
-              'dispatched': 1,
-              'voided': voided ? 1 : 0,
-              'void_pending': waiting ? 1 : 0,
-              'void_reason': waiting
-                  ? local!['void_reason']
-                  : row['void_reason'],
-              'void_error': voided ? null : local?['void_error'],
-              'server_id': row['id'],
-              'payee': read('payee'),
-              'created_by_name': read('created_by_name'),
-              'amend_reason': read('amend_reason'),
-              'receipt_file_id': read('receipt_file_id'),
-              'has_receipt': hasReceipt == true || hasReceipt == 1 ? 1 : 0,
-              'replaces_request_id': local?['replaces_request_id'],
-              'amended': local?['amended'] ?? 0,
-              'amend_pending': !voided && local?['amend_pending'] == 1 ? 1 : 0,
-              'receipt_path': local?['receipt_path'],
-              'receipt_state':
-                  local?['receipt_state'] ?? ReceiptState.none.name,
-              'receipt_error': local?['receipt_error'],
-              'receipt_clear_pending': local?['receipt_clear_pending'] ?? 0,
-              'receipt_change': local?['receipt_change'],
-            }, conflictAlgorithm: ConflictAlgorithm.replace);
-            changed = true;
-          }
-          if (rows.length < size) {
-            await _linkCorrections(txn, corrections);
-            if (await _refuseOutdated(txn, serverId) > 0) changed = true;
-          }
-        });
-        if (rows.isNotEmpty) {
-          since = rows.last['updated_at'] as String;
-          afterId = rows.last['id'] as String;
-          newest = DateTime.parse(since).toUtc();
+      final PostgrestList rows;
+      try {
+        rows = await query
+            .order('updated_at')
+            .order('id')
+            .limit(size)
+            .timeout(_timeout);
+      } on PostgrestException catch (e) {
+        if (columns == _columns ||
+            !const {'42703', 'PGRST204'}.contains(e.code)) {
+          rethrow;
         }
-        if (rows.length < size) break;
+        columns = _columns;
+        continue;
       }
-    } finally {
-      if (changed) changes.value++;
+      if (AppDatabase.instance.accountId != owner) return;
+      read.addAll(rows);
+      if (rows.isNotEmpty) {
+        since = rows.last['updated_at'] as String;
+        afterId = rows.last['id'] as String;
+        newest = DateTime.parse(since).toUtc();
+      }
+      if (rows.length < size) break;
     }
+    if (await _store(db, serverId, read)) changes.value++;
     if (newest != null) {
       await AppDatabase.instance.setSyncStateValue(
         cursorKey,
@@ -624,6 +551,77 @@ class StoreCashRepository {
       );
     }
   }
+
+  /// Writes a complete read in one step. False when it changed nothing.
+  static Future<bool> _store(
+    Database db,
+    String serverId,
+    List<Map<String, dynamic>> rows,
+  ) => db.transaction((txn) async {
+    // By request id: the server's id of the entry each one corrects.
+    final corrections = <String, String>{};
+    for (final row in rows) {
+      final id = row['client_request_id'] as String;
+      final found = await txn.query(
+        table,
+        where: 'request_id=?',
+        whereArgs: [id],
+      );
+      final local = found.isEmpty ? null : found.single;
+      // A cancellation confirmed while this answer was on its way stays.
+      final voided = row['voided_at'] != null || local?['voided'] == 1;
+      final waiting = !voided && local?['void_pending'] == 1;
+      // A column an older server does not send stays as it is here.
+      Object? read(String column) =>
+          row.containsKey(column) ? row[column] : local?[column];
+      // The server has not heard of this photo, or of its removal.
+      final receiptWaits =
+          local?['receipt_state'] == ReceiptState.pending.name ||
+          local?['receipt_state'] == ReceiptState.refused.name ||
+          local?['receipt_clear_pending'] == 1;
+      final hasReceipt = receiptWaits
+          ? local!['has_receipt']
+          : read('has_receipt');
+      if (row['replaces_entry_id'] case final String replaced) {
+        corrections[id] = replaced;
+      }
+      await txn.insert(table, {
+        'request_id': id,
+        'business_id': serverId,
+        'kind': row['kind'],
+        'category': row['category'],
+        'amount_minor': Money.fromText(row['amount'].toString()).minorUnits,
+        'currency_code': row['currency_code'],
+        'payment_method': row['payment_method'],
+        'note': row['note'],
+        'entry_date': row['entry_date'],
+        'created_by': row['created_by_user_id'],
+        'created_at': row['created_at'],
+        'status': 'synced',
+        'dispatched': 1,
+        'voided': voided ? 1 : 0,
+        'void_pending': waiting ? 1 : 0,
+        'void_reason': waiting ? local!['void_reason'] : row['void_reason'],
+        'void_error': voided ? null : local?['void_error'],
+        'server_id': row['id'],
+        'payee': read('payee'),
+        'created_by_name': read('created_by_name'),
+        'amend_reason': read('amend_reason'),
+        'receipt_file_id': read('receipt_file_id'),
+        'has_receipt': hasReceipt == true || hasReceipt == 1 ? 1 : 0,
+        'replaces_request_id': local?['replaces_request_id'],
+        'amended': local?['amended'] ?? 0,
+        'amend_pending': !voided && local?['amend_pending'] == 1 ? 1 : 0,
+        'receipt_path': local?['receipt_path'],
+        'receipt_state': local?['receipt_state'] ?? ReceiptState.none.name,
+        'receipt_error': local?['receipt_error'],
+        'receipt_clear_pending': local?['receipt_clear_pending'] ?? 0,
+        'receipt_change': local?['receipt_change'],
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    await _linkCorrections(txn, corrections);
+    return await _refuseOutdated(txn, serverId) > 0 || rows.isNotEmpty;
+  });
 
   /// Done once everything is read: a correction and its original share a
   /// time, so either may arrive first.

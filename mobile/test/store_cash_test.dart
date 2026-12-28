@@ -62,6 +62,9 @@ void main() {
   /// Runs once a correction is stored, before its answer is sent.
   Future<void> Function()? onAmended;
 
+  /// Runs when a read asks for another page.
+  Future<void> Function()? onNextPage;
+
   /// The server does what it is asked, and the answer never arrives.
   var cutOff = false;
 
@@ -104,6 +107,7 @@ void main() {
     oldServer = false;
     onWrite = null;
     onAmended = null;
+    onNextPage = null;
     cutOff = false;
     noAmendments = false;
     NetworkStatus.debugOnline = () async => !offline;
@@ -131,7 +135,21 @@ void main() {
               'message': 'column does not exist',
             }, 400);
           }
-          return reply(server.values.toList());
+          final asked = request.url.queryParameters;
+          final after = RegExp(
+            r'updated_at\.eq\."([^"]+)",id\.gt\.([^)]+)\)',
+          ).firstMatch(asked['or'] ?? '');
+          if (after != null) await onNextPage?.call();
+          int order(Map<String, dynamic> row, String at, String id) {
+            final byTime = (row['updated_at'] as String).compareTo(at);
+            return byTime != 0 ? byTime : (row['id'] as String).compareTo(id);
+          }
+
+          final rows = [
+            for (final row in server.values)
+              if (after == null || order(row, after[1]!, after[2]!) > 0) row,
+          ]..sort((a, b) => order(a, b['updated_at'], b['id']));
+          return reply(rows.take(int.parse(asked['limit']!)).toList());
         }
         await onWrite?.call(name);
         if (noAmendments && name == 'amend_store_cash_entry') {
@@ -678,8 +696,7 @@ void main() {
     server[original]!['voided_at'] = '2026-01-02T00:00:00Z';
     server[replacement]!['replaces_entry_id'] = 'srv-$original';
     // The replacement comes first, on a device that has neither yet.
-    final first = server.remove(original)!;
-    server[original] = first;
+    server[original]!['updated_at'] = '2026-01-02T00:00:00.000Z';
     final db = await AppDatabase.instance.database;
     await db.delete(StoreCashRepository.table);
     for (var read = 0; read < 2; read++) {
@@ -1129,6 +1146,151 @@ void main() {
     for (final amounts in await Future.wait(seen)) {
       expect(amounts, [12]);
     }
+  });
+
+  /// Cancelled entries that fill the first page of a read up to its last row.
+  void fillFirstPage(Map<String, dynamic> like) {
+    for (var i = 0; i < 499; i++) {
+      server['old-$i'] = {
+        ...like,
+        'id': 'srv-old-$i',
+        'client_request_id': 'old-$i',
+        'updated_at': '2026-01-02T00:00:00.000Z',
+        'voided_at': '2026-01-02T00:00:00.000Z',
+        'replaces_entry_id': null,
+      };
+    }
+  }
+
+  /// Ours waits, and theirs closes the first page: the original it corrects
+  /// is alone on the second.
+  Future<(String, String)> correctedOnTwoPages() async {
+    final id = await sentEntry();
+    final ours = await amend(id, '15');
+    const at = '2026-01-03T00:00:00.000Z';
+    fillFirstPage(server[id]!);
+    server['theirs'] = {
+      ...server[id]!,
+      'id': 'srv-0',
+      'client_request_id': 'theirs',
+      'amount': 12,
+      'updated_at': at,
+      'replaces_entry_id': 'srv-$id',
+    };
+    server[id]!
+      ..['voided_at'] = at
+      ..['updated_at'] = at;
+    return (id, ours);
+  }
+
+  test('a read cut off between pages applies none of them', () async {
+    final (id, ours) = await correctedOnTwoPages();
+    onNextPage = () async => throw const SocketException('cut off');
+    await expectLater(repository.pull(_user, _biz, 'owner'), throwsA(anything));
+    // The client asks for a page again before it gives up.
+    expect(reads.last, contains('or'));
+    expect(await counted(), [15]);
+    expect(await repository.find(_user, 'theirs'), isNull);
+    expect(await repository.find(_user, 'old-0'), isNull);
+    expect((await entry(id)).amendPending, isTrue);
+    expect((await entry(ours)).status, CashEntryStatus.pending);
+    expect(
+      await AppDatabase.instance.getSyncStateValue(
+        'store_cash_cursor:owner:$_biz',
+      ),
+      isNull,
+    );
+  });
+
+  test('an original and its correction may come on different pages', () async {
+    final (id, ours) = await correctedOnTwoPages();
+    List<double>? between;
+    onNextPage = () async => between = await counted();
+    await repository.pull(_user, _biz, 'owner');
+    expect(reads.length, 2);
+    expect(between, [15]);
+    expect(await counted(), [12]);
+    expect((await entry('theirs')).replacesRequestId, id);
+    expect((await entry(id)).amended, isTrue);
+    expect((await entry(ours)).status, CashEntryStatus.refused);
+  });
+
+  test('our own correction on a later page is not refused', () async {
+    final id = await sentEntry();
+    final newId = await amend(id, '15');
+    cutOff = true;
+    await repository.flush(_user);
+    fillFirstPage(server[id]!);
+    server[id]!['updated_at'] = '2026-01-03T00:00:00.000Z';
+    server[newId]!['updated_at'] = '2026-01-04T00:00:00.000Z';
+    await repository.pull(_user, _biz, 'owner');
+    expect(reads.length, 2);
+    expect((await entry(newId)).status, CashEntryStatus.synced);
+    expect((await entry(newId)).error, isNull);
+    expect((await entry(id)).amended, isTrue);
+    expect(await counted(), [15]);
+  });
+
+  test(
+    'cancelling a correction the server refuses cancels the original',
+    () async {
+      final id = await sentEntry();
+      final newId = await amend(id, '15');
+      onWrite = (_) async => throw const SocketException('cut off');
+      await repository.flush(_user);
+      onWrite = null;
+      expect((await entry(newId)).dispatched, isTrue);
+      expect(await repository.cancel(_user, newId, 'مكررة'), isTrue);
+      expect(await counted(), isEmpty);
+
+      refusal = closed;
+      await repository.flush(_user);
+      final original = await entry(id);
+      expect(original.amendPending, isFalse);
+      expect(original.voidPending, isTrue);
+      expect(original.voidReason, 'مكررة');
+      final refused = await entry(newId);
+      expect(refused.status, CashEntryStatus.refused);
+      expect(refused.voidPending, isFalse);
+      expect(refused.error, contains('أُقفلت الفترة'));
+      expect(await counted(), isEmpty);
+
+      refusal = null;
+      calls.clear();
+      await repository.flush(_user);
+      await repository.flush(_user);
+      expect(calls, ['void_store_cash_entry']);
+      expect(bodies.last['p_client_request_id'], id);
+      expect(bodies.last['p_reason'], 'مكررة');
+      expect((await entry(id)).voided, isTrue);
+      expect(await counted(), isEmpty);
+    },
+  );
+
+  test(
+    'a cancellation is not moved to an original that is cancelled already',
+    () async {
+      final id = await sentEntry();
+      final newId = await amend(id, '15');
+      await repository.cancel(_user, newId, 'مكررة');
+      server[id]!['voided_at'] = '2026-12-28T00:00:00Z';
+      await repository.flush(_user);
+      expect((await entry(newId)).status, CashEntryStatus.refused);
+      expect((await entry(id)).voidPending, isFalse);
+      expect((await entry(id)).amendPending, isFalse);
+      await repository.syncQuietly(_user, _biz, 'owner');
+      expect(calls, isNot(contains('void_store_cash_entry')));
+      expect(await counted(), isEmpty);
+    },
+  );
+
+  test('cancelling says whether anything was cancelled', () async {
+    final id = await sentEntry();
+    offline = true;
+    final newId = await amend(id, '15');
+    expect(await repository.cancel(_user, id, ''), isFalse);
+    expect(await repository.cancel(_user, 'missing', ''), isFalse);
+    expect(await repository.cancel(_user, newId, ''), isTrue);
   });
 
   test('a read that overtakes the answer keeps the photo waiting', () async {
