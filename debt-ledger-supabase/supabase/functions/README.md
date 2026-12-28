@@ -33,7 +33,7 @@ Production-ready Edge Functions implemented under Deno runtime with full TypeScr
 
 4. **`finalize-document-upload`**
    - Verifies SHA-256 digest and actual byte size.
-   - Inserts file metadata into `public.files` and associates it with `ledger_entries` or `dispute_messages`.
+   - Inserts file metadata into `public.files` and associates it with a ledger entry, a dispute message, a payment notice or a store cash entry.
 
 5. **`generate-statement`**
    - Generates authoritative statement snapshots via `create_statement` RPC.

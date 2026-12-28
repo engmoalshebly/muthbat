@@ -2,6 +2,10 @@
 
 export const storeCashEntity = "store_cash_entry";
 
+/** The service client. It carries no database types, so none are claimed here. */
+// deno-lint-ignore no-explicit-any
+type AdminClient = any;
+
 export type StoreCashReceiptEntry = {
   created_by_user_id: string;
   voided_at: string | null;
@@ -21,6 +25,39 @@ export function mayAttachStoreCashReceipt(
   if (!member || member.status !== "active") return false;
   if (["owner", "admin", "accountant"].includes(member.role)) return true;
   return member.role === "cashier" && entry.created_by_user_id === userId;
+}
+
+/** Reads the entry and the caller's membership of its store, then decides. */
+export async function canAttachStoreCashReceipt(admin: AdminClient, userId: string, entryId: string): Promise<boolean> {
+  const { data: entry, error } = await admin.from("store_cash_entries")
+    .select("business_id,created_by_user_id,voided_at,receipt_file_id").eq("id", entryId).maybeSingle();
+  if (error || !entry) return false;
+  const { data: member, error: memberError } = await admin.from("business_members").select("role,status")
+    .eq("business_id", entry.business_id).eq("user_id", userId).maybeSingle();
+  return !memberError && mayAttachStoreCashReceipt(entry, member, userId);
+}
+
+/** Who the file belongs to: the entry's store, and no customer. */
+export async function storeCashFileOwner(
+  admin: AdminClient,
+  entryId: string,
+): Promise<{ businessId: string; customerId: null }> {
+  const { data: entry, error } = await admin.from("store_cash_entries").select("business_id").eq("id", entryId).single();
+  if (error || !entry) throw error ?? new Error("store_cash_entry_not_found");
+  return { businessId: entry.business_id, customerId: null };
+}
+
+/** Links the uploaded file while the entry is live and has none, else discards it. */
+export function linkStoreCashReceipt(
+  admin: AdminClient,
+  upload: { entryId: string; fileId: string; bucketId: string; objectPath: string },
+): Promise<boolean> {
+  return linkReceiptOrDiscard({
+    link: () => admin.from("store_cash_entries").update({ receipt_file_id: upload.fileId, has_receipt: true })
+      .eq("id", upload.entryId).is("receipt_file_id", null).is("voided_at", null).select("id").maybeSingle(),
+    deleteFile: () => admin.from("files").delete().eq("id", upload.fileId),
+    removeObject: () => admin.storage.from(upload.bucketId).remove([upload.objectPath]),
+  });
 }
 
 /**
@@ -47,17 +84,22 @@ export async function linkReceiptOrDiscard(steps: {
 
 /**
  * The row goes first: the database refuses to delete a file an entry points at,
- * and then its object must stay.
+ * and then its object must stay. Never throws, so the caller keeps the outcome
+ * of the link.
  */
 async function discard(
   deleteFile: () => PromiseLike<{ error: unknown }>,
   removeObject: () => PromiseLike<{ error: unknown }>,
 ): Promise<void> {
-  const { error: rowError } = await deleteFile();
-  if (rowError) {
-    console.error("[store-cash-receipt] could not delete the unlinked file row", rowError);
-    return;
+  try {
+    const { error: rowError } = await deleteFile();
+    if (rowError) {
+      console.error("[store-cash-receipt] could not delete the unlinked file row", rowError);
+      return;
+    }
+    const { error: objectError } = await removeObject();
+    if (objectError) console.error("[store-cash-receipt] could not remove the unlinked object", objectError);
+  } catch (error) {
+    console.error("[store-cash-receipt] could not discard the unlinked upload", error);
   }
-  const { error: objectError } = await removeObject();
-  if (objectError) console.error("[store-cash-receipt] could not remove the unlinked object", objectError);
 }

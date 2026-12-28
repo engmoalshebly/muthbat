@@ -4,7 +4,7 @@ import { safeFileName } from "../_shared/crypto.ts";
 import { errorResponse, json, readJson, requirePost } from "../_shared/http.ts";
 import { serviceClient } from "../_shared/supabase.ts";
 import { isPlanLimitError, planLimitResponse } from "../_shared/plan-limit.ts";
-import { mayAttachStoreCashReceipt, storeCashEntity } from "../_shared/store-cash-receipt.ts";
+import { canAttachStoreCashReceipt, storeCashEntity } from "../_shared/store-cash-receipt.ts";
 
 type UploadRequest = { entityType: "ledger_entry" | "dispute_message" | "payment_notice" | "store_cash_entry"; entityId: string; filename: string; mimeType: string; sizeBytes: number; sha256Hex?: string };
 const allowedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
@@ -69,14 +69,7 @@ async function canAttachToEntity(admin: AdminClient, userId: string, entityType:
     const account = (Array.isArray(related) ? related[0] : related) as { customer_id: string } | null;
     return Boolean(account) && isLinkedCustomerOwner(admin, notice.business_id, account!.customer_id, userId);
   }
-  if (entityType === storeCashEntity) {
-    const { data: entry, error } = await admin.from("store_cash_entries")
-      .select("business_id,created_by_user_id,voided_at,receipt_file_id").eq("id", entityId).maybeSingle();
-    if (error || !entry) return false;
-    const { data: member, error: memberError } = await admin.from("business_members").select("role,status")
-      .eq("business_id", entry.business_id).eq("user_id", userId).maybeSingle();
-    return !memberError && mayAttachStoreCashReceipt(entry, member, userId);
-  }
+  if (entityType === storeCashEntity) return canAttachStoreCashReceipt(admin, userId, entityId);
   const { data: message, error } = await admin.from("dispute_messages").select("disputes(business_id,customer_id)").eq("id", entityId).maybeSingle();
   const relatedDisputes = message?.disputes;
   const dispute = (Array.isArray(relatedDisputes) ? relatedDisputes[0] : relatedDisputes) as { business_id: string; customer_id: string } | null;
