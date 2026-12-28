@@ -295,17 +295,33 @@ class PaymentNoticeRepository {
     var rows = SavedPages.rows((await SavedPages.read(key))?['rows']);
     if (refresh) {
       try {
-        var query = (await _open())
-            .from('payment_notices')
-            .select()
-            .eq('customer_user_id', owner);
-        if (businessCustomerId != null) {
-          query = query.eq('business_customer_id', businessCustomerId);
+        final client = await _open();
+        PostgrestFilterBuilder<PostgrestList> query() {
+          final all = client
+              .from('payment_notices')
+              .select()
+              .eq('customer_user_id', owner);
+          return businessCustomerId == null
+              ? all
+              : all.eq('business_customer_id', businessCustomerId);
         }
-        rows = await query
-            .order('created_at', ascending: false)
-            .limit(businessCustomerId == null ? 50 : 20)
-            .timeout(_timeout);
+
+        // Those still waiting are read apart from the history, so an old one
+        // is never pushed out of sight by newer, settled notices.
+        final (waiting, latest) = await (
+          query()
+              .eq('status', 'pending')
+              .order('created_at', ascending: false)
+              .limit(200),
+          query()
+              .order('created_at', ascending: false)
+              .limit(businessCustomerId == null ? 50 : 20),
+        ).wait.timeout(_timeout);
+        final seen = <Object?>{};
+        rows = [
+          for (final row in [...waiting, ...latest])
+            if (seen.add(row['id'])) row,
+        ];
         await SavedPages.write(owner, key, {'rows': rows});
       } catch (_) {
         // The saved answer stays.
