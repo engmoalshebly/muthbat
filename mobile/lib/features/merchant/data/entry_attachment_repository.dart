@@ -44,27 +44,13 @@ class EntryAttachmentRepository {
       throw const AttachmentUnavailable();
     }
 
-    final client =
-        _injected ??
-        (SupabaseConfig.cloudReady ? Supabase.instance.client : null);
     final account = store.accountId;
-    if (client == null) throw const AttachmentUnavailable();
-    if (client.auth.currentSession?.isExpired == true) {
-      await client.auth.refreshSession().timeout(const Duration(seconds: 15));
-    }
-    requireCloudSession(client, account);
-    final rows = await client
-        .from('ledger_entry_files')
-        .select('files(bucket_id,object_path,mime_type)')
-        .eq('entry_id', serverId)
-        .limit(1)
-        .timeout(const Duration(seconds: 15));
-    if (rows.isEmpty) {
+    final client = await _signedIn(account);
+    final file = await _serverFile(client, serverId);
+    if (file == null) {
       if (path.isEmpty) return null;
       throw const AttachmentUnavailable();
     }
-    final file = rows.single['files'];
-    if (file is! Map) throw const AttachmentUnavailable();
     final objectPath = file['object_path'] as String;
     final bytes = await client.storage
         .from(file['bucket_id'] as String)
@@ -82,5 +68,44 @@ class EntryAttachmentRepository {
         _ => p.url.extension(objectPath).toLowerCase(),
       },
     );
+  }
+
+  /// A short-lived address of the document of an entry this device does not
+  /// keep (a customer reading a store's entry), or null when it has none.
+  /// Nothing is saved on the device.
+  Future<String?> remoteUrl(String entryId) async {
+    final client = await _signedIn(AppDatabase.instance.accountId);
+    final file = await _serverFile(client, entryId);
+    if (file == null) return null;
+    return client.storage
+        .from(file['bucket_id'] as String)
+        .createSignedUrl(file['object_path'] as String, 3600)
+        .timeout(const Duration(seconds: 15));
+  }
+
+  Future<SupabaseClient> _signedIn(String? account) async {
+    final client =
+        _injected ??
+        (SupabaseConfig.cloudReady ? Supabase.instance.client : null);
+    if (client == null) throw const AttachmentUnavailable();
+    if (client.auth.currentSession?.isExpired == true) {
+      await client.auth.refreshSession().timeout(const Duration(seconds: 15));
+    }
+    requireCloudSession(client, account);
+    return client;
+  }
+
+  /// The server's record of the entry's document, or null when it has none.
+  Future<Map?> _serverFile(SupabaseClient client, String entryId) async {
+    final rows = await client
+        .from('ledger_entry_files')
+        .select('files(bucket_id,object_path,mime_type)')
+        .eq('entry_id', entryId)
+        .limit(1)
+        .timeout(const Duration(seconds: 15));
+    if (rows.isEmpty) return null;
+    final file = rows.single['files'];
+    if (file is! Map) throw const AttachmentUnavailable();
+    return file;
   }
 }
