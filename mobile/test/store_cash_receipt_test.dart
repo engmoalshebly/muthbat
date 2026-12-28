@@ -1356,6 +1356,71 @@ void main() {
     expect((await entry(newId)).hasReceipt, isFalse);
   });
 
+  /// A refused correction that still holds its copy of a photo since given up
+  /// on the original, which the server has been told.
+  Future<(String, String, String)> staleCopy() async {
+    final (id, path) = await waitingPhoto();
+    final newId = await amend(id);
+    refusal = ('55000', 'Accounting period is closed');
+    sessionStatus = 500;
+    await flush();
+    await repository.dropReceipt(_user, id);
+    refusal = null;
+    await flush();
+    expect(count('clear_store_cash_receipt'), 1);
+    expect((await entry(id)).receiptClearPending, isFalse);
+    expect((await entry(newId)).status, CashEntryStatus.refused);
+    expect((await entry(newId)).receiptPath, path);
+    return (id, newId, path);
+  }
+
+  /// Tries the correction again. Only the next read tells that it was taken.
+  Future<void> retryUnanswered(String newId) async {
+    await repository.retry(_user, newId);
+    sessionStatus = 201;
+    calls.clear();
+    loseAmend = true;
+    await flush();
+    expect((await entry(newId)).status, CashEntryStatus.pending);
+    await pull();
+    loseAmend = false;
+    expect((await entry(newId)).status, CashEntryStatus.synced);
+  }
+
+  test('a photo given up stays so after the server was told', () async {
+    final (_, newId, path) = await staleCopy();
+    await retryUnanswered(newId);
+    expect((await entry(newId)).receiptState, ReceiptState.none);
+    expect((await entry(newId)).receiptPath, isNull);
+    await flush();
+    expect(uploads(), 0);
+    expect(server[newId]!['has_receipt'], isFalse);
+    expect((await entry(newId)).hasReceipt, isFalse);
+    expect(exists(path), isFalse);
+    expect(await repository.unsentCount(_user), 0);
+  });
+
+  test('a photo added in its place is the one uploaded', () async {
+    final (id, newId, path) = await staleCopy();
+    await attach(id);
+    final second = (await entry(id)).receiptPath!;
+    expect(second, isNot(path));
+    await retryUnanswered(newId);
+    expect((await entry(newId)).receiptPath, second);
+    expect((await entry(id)).receiptPath, isNull);
+    expect(exists(second), isTrue);
+    expect(exists(path), isFalse);
+    final bytes = File(second).readAsBytesSync();
+    await flush();
+    expect(uploads(), 1);
+    expect(uploading, 'srv-$newId');
+    expect(files[server[newId]!['receipt_file_id']], bytes);
+    expect((await entry(newId)).receiptState, ReceiptState.uploaded);
+    expect((await entry(newId)).receiptPath, second);
+    expect(exists(second), isTrue);
+    expect(await repository.unsentCount(_user), 0);
+  });
+
   test('a photo once too slow takes its turn again', () async {
     final slow = await add(receipt: await photo());
     onPut = () async => throw TimeoutException('slow');

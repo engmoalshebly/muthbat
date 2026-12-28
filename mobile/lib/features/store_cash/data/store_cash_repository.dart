@@ -591,8 +591,11 @@ class StoreCashRepository {
     // Those the server knew to have a receipt.
     final expected = <String>{};
     final cancelled = <String>{};
+    final copies = <String>[];
     for (final row in rows) {
       final id = row['client_request_id'] as String;
+      // The answer to a correction sent from here may have been lost.
+      copies.addAll([?await _takeKeptReceipt(txn, id)]);
       final found = await txn.query(
         table,
         where: 'request_id=?',
@@ -671,7 +674,7 @@ class StoreCashRepository {
       expected: expected,
       cancelled: cancelled,
     );
-    return (refused > 0 || rows.isNotEmpty, dropped);
+    return (refused > 0 || rows.isNotEmpty, [...copies, ...dropped]);
   }
 
   /// Done once everything is read: a correction and its original share a

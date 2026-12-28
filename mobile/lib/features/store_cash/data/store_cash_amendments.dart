@@ -269,6 +269,33 @@ Future<Object?> _sendAmendment(
     )
     .timeout(StoreCashRepository._timeout);
 
+/// Gives a correction that keeps the photo, and is now known to be taken, the
+/// photo as it stands on its original: it may have been uploaded, dropped or
+/// replaced since the correction was written. To be called before the
+/// correction is marked as synced. After that it keeps its own.
+///
+/// Returns the path of the copy it had, to be deleted with [_deleteUnused].
+Future<String?> _takeKeptReceipt(DatabaseExecutor db, String id) async {
+  final found = await db.query(
+    _table,
+    columns: ['replaces_request_id', 'receipt_path'],
+    where:
+        "request_id=? AND status<>'synced' AND receipt_change='keep' "
+        'AND replaces_request_id IS NOT NULL',
+    whereArgs: [id],
+  );
+  if (found.isEmpty) return null;
+  final kept = await db.query(
+    _table,
+    columns: _receiptColumns,
+    where: 'request_id=?',
+    whereArgs: [found.single['replaces_request_id']],
+  );
+  if (kept.isEmpty) return null;
+  await db.update(_table, kept.single, where: 'request_id=?', whereArgs: [id]);
+  return found.single['receipt_path'] as String?;
+}
+
 /// The server took a waiting entry or correction.
 Future<void> _accept(
   Database db,
@@ -278,32 +305,8 @@ Future<void> _accept(
   final dropped = await db.transaction((txn) async {
     final id = row['request_id'] as String;
     final original = row['replaces_request_id'] as String?;
-    // The server kept the photo as it stands on the original now, which may
-    // have been uploaded since the correction was written. A read that
-    // overtook this answer has settled both rows already: then the
-    // correction keeps its own.
-    // Its choice is read here: the photo may have been dropped, or one
-    // added, while it was sent.
-    final kept = original != null
-        ? await txn.query(
-            _table,
-            columns: _receiptColumns,
-            where:
-                'request_id=? AND EXISTS (SELECT 1 FROM $_table AS other '
-                "WHERE other.request_id=? AND other.status='pending' "
-                "AND other.receipt_change='keep')",
-            whereArgs: [original, id],
-          )
-        : const <Map<String, Object?>>[];
-    final own = kept.isEmpty
-        ? null
-        : (await txn.query(
-                _table,
-                columns: ['receipt_path'],
-                where: 'request_id=?',
-                whereArgs: [id],
-              )).single['receipt_path']
-              as String?;
+    // Does nothing when a read overtook this answer and settled both rows.
+    final own = await _takeKeptReceipt(txn, id);
     await txn.update(
       _table,
       {
@@ -311,7 +314,6 @@ Future<void> _accept(
         'error': null,
         'attempts': 0,
         if (serverId is String) 'server_id': serverId,
-        if (kept.isNotEmpty) ...kept.single,
       },
       where: 'request_id=?',
       whereArgs: [id],
