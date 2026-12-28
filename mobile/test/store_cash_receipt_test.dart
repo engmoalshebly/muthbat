@@ -1326,6 +1326,36 @@ void main() {
     expect(await repository.unsentCount(_user), 0);
   });
 
+  test('the same for a photo added after the correction was refused', () async {
+    final id = await add();
+    await flush();
+    final newId = await amend(id);
+    refusal = ('55000', 'Accounting period is closed');
+    await flush();
+    // The server hears of the photo, but the file does not arrive.
+    sessionStatus = 500;
+    await attach(id);
+    await flush();
+    server[id]!['has_receipt'] = true;
+    await repository.dropReceipt(_user, id);
+    await repository.retry(_user, newId);
+    expect(await column(newId, 'receipt_change'), 'keep');
+    expect((await entry(newId)).receiptState, ReceiptState.none);
+    refusal = null;
+    sessionStatus = 201;
+    calls.clear();
+    loseAmend = true;
+    await flush();
+    await pull();
+    loseAmend = false;
+    expect((await entry(newId)).status, CashEntryStatus.synced);
+    await flush();
+    expect(uploads(), 0);
+    expect(count('clear_store_cash_receipt'), 1);
+    expect(server[newId]!['has_receipt'], isFalse);
+    expect((await entry(newId)).hasReceipt, isFalse);
+  });
+
   test('a photo once too slow takes its turn again', () async {
     final slow = await add(receipt: await photo());
     onPut = () async => throw TimeoutException('slow');
