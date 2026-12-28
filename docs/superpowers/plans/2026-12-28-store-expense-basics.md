@@ -51,7 +51,7 @@
 - `public.record_store_cash_entry(p_business_id uuid, p_kind text, p_category text, p_amount numeric, p_currency_code text, p_payment_method text, p_note text, p_entry_date date, p_client_request_id uuid, p_payee text default null, p_has_receipt boolean default false) returns uuid`
 - `public.amend_store_cash_entry(p_business_id uuid, p_client_request_id uuid, p_new_client_request_id uuid, p_category text, p_amount numeric, p_currency_code text, p_payment_method text, p_note text, p_payee text, p_entry_date date, p_receipt text, p_reason text default null) returns uuid` (معرّف البديل). `p_receipt` ∈ `keep|replace|none`.
 - `public.clear_store_cash_receipt(p_business_id uuid, p_client_request_id uuid) returns void`
-- أخطاء: أصل ملغى أو معدَّل → `40001` برسالة `Entry is already cancelled`؛ غير مسؤول → `42501` `Not authorized`؛ غير موجود → `P0002`.
+- أخطاء: أصل ملغى أو معدَّل → `P0001` (الرمز الافتراضي، لا `40001` حتى لا يُعاد الطلب) برسالة `Entry is already cancelled`؛ غير مسؤول → `42501` `Not authorized`؛ غير موجود → `P0002`.
 - `upload_sessions_entity_type_check` يقبل `store_cash_entry`.
 
 - [ ] **Step 1:** اكتب `076_store_cash_basics.sql` على نمط `067` (المتجر والأدوار نفسها) بهذه التأكيدات:
@@ -60,7 +60,7 @@
   - التعديل من المالك: الأصل `voided_at` غير فارغ، البديل `replaces_entry_id = الأصل`، مجموع قيود المتجر في حساب المصروف = مبلغ البديل فقط، والبديل يحمل `created_by_user_id` و`created_by_name` للأصل.
   - التعديل بتغيير النوع من `rent` إلى `goods` ينقل المبلغ بين الحسابين 5200 و5000.
   - إعادة النداء بالمعرّف الجديد نفسه تعيد المعرّف نفسه ولا تزيد عدد الصفوف ولا القيود.
-  - تعديل أصل معدَّل أو ملغى → `40001`. الكاشير → `42501`. عضو أُزيل → `42501`.
+  - تعديل أصل معدَّل أو ملغى → `P0001`. الكاشير → `42501`. عضو أُزيل → `42501`.
   - أصل في فترة مقفلة مع تاريخ غير متغير → يُرفض برسالة تحوي `period is closed` ولا يتغير الأصل؛ مع تاريخ في فترة مفتوحة → ينجح والقيد العكسي بتاريخ اليوم.
   - `p_receipt='keep'` ينسخ `receipt_file_id`؛ `'replace'` يترك `has_receipt=true` والملف فارغًا؛ `'none'` يجعل `has_receipt=false`؛ قيمة أخرى → `22023`.
   - `clear_store_cash_receipt`: من المسجِّل ينجح حين الملف فارغ؛ لا يفعل شيئًا حين الملف موجود؛ من كاشير آخر → `42501`.
