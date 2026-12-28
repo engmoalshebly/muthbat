@@ -488,6 +488,16 @@ void main() {
     },
   );
 
+  test('a table is also upgraded from inside a transaction', () async {
+    final db = await oldTable();
+    await db.transaction(StoreCashRepository.createTable);
+    expect((await entry('old')).note, 'قديمة');
+    final columns = await db.rawQuery(
+      'PRAGMA table_info(${StoreCashRepository.table})',
+    );
+    expect(columns.map((c) => c['name']), contains('receipt_clear_pending'));
+  });
+
   test('an upgraded table reads everything again', () async {
     const key = 'store_cash_cursor:owner:$_biz';
     await oldTable();
