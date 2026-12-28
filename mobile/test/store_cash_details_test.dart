@@ -235,8 +235,12 @@ void main() {
     )).single,
   );
 
-  Future<void> show(WidgetTester tester, String role) async {
-    tester.view.physicalSize = const Size(390, 900);
+  Future<void> show(
+    WidgetTester tester,
+    String role, {
+    double width = 390,
+  }) async {
+    tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -305,6 +309,7 @@ void main() {
       '\u2068$before\u2069 ← \u2068$after\u2069';
 
   const thumbnail = Key('cash-receipt-photo');
+  const notArrived = 'صورة الفاتورة لم تصل بعد.';
   String shownPhoto(WidgetTester tester) =>
       (tester.widget<Image>(find.byKey(thumbnail)).image as FileImage)
           .file
@@ -561,6 +566,7 @@ void main() {
     await openDetails(tester, next);
     expect(sheetText('إزالة الصورة'), findsOneWidget);
     expect(sheetText('إعادة المحاولة'), findsNothing);
+    expect(sheetText('يمكن إعادة رفع الصورة بعد إرسال التعديل.'), findsOne);
   });
 
   testWidgets('a photo kept through a correction is not shown as changed', (
@@ -602,8 +608,8 @@ void main() {
       (mine, true),
       (theirs, true),
       (unsent, false),
-      // Its photo is still on the recorder's device.
-      (has, false),
+      // Promised and never arrived: the recorder's device may be gone.
+      (has, true),
     ]) {
       await openDetails(tester, id);
       expect(
@@ -611,12 +617,145 @@ void main() {
         offered ? findsOneWidget : findsNothing,
         reason: id,
       );
-      if (id == has) expect(sheetText('بانتظار الرفع'), findsOneWidget);
+      expect(sheetText(notArrived), id == has ? findsOneWidget : findsNothing);
+      if (id == has) expect(sheetText('بانتظار الرفع'), findsNothing);
       await close(tester);
     }
     await show(tester, 'cashier');
     await openDetails(tester, mine);
     expect(sheetText('إضافة صورة الفاتورة'), findsOneWidget);
+    await close(tester);
+    await openDetails(tester, has);
+    expect(sheetText(notArrived), findsOneWidget);
+    expect(sheetText('إضافة صورة الفاتورة'), findsOneWidget);
+  });
+
+  testWidgets('a photo that never arrived can be added again', (tester) async {
+    final id = await real(tester, () => sent({'has_receipt': 1}));
+    await show(tester, 'cashier');
+    await openDetails(tester, id);
+    expect(sheetText(notArrived), findsOneWidget);
+    await choosePhoto(tester);
+    await settleUntil(
+      tester,
+      () => find.byKey(thumbnail).evaluate().isNotEmpty,
+    );
+    expect((await row(tester, id))['receipt_state'], 'pending');
+    expect(storedPhotos().length, 1);
+    expect(sheetText(notArrived), findsNothing);
+    expect(sheetText('بانتظار الرفع'), findsOneWidget);
+  });
+
+  testWidgets('a photo failure is told after the details are closed', (
+    tester,
+  ) async {
+    final id = await real(tester, sent);
+    await show(tester, 'owner');
+    await openDetails(tester, id);
+    await real(tester, () => setRow(id, {'voided': 1}));
+    tester
+        .widget<AttachmentPickerWidget>(find.byType(AttachmentPickerWidget))
+        .onFileSelected(File(photo));
+    // Closed while the photo is still being saved.
+    await tester.tap(sheetText('إغلاق'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(FormSheet), findsNothing);
+    const message = 'دورك في المتجر لا يسمح بإضافة صورة لهذه العملية.';
+    expect(find.text(message), findsNothing);
+    await settleUntil(tester, () => find.text(message).evaluate().isNotEmpty);
+    expect(find.text(message), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('the details of an entry that is gone close', (tester) async {
+    final id = await real(tester, add);
+    await show(tester, 'owner');
+    await openDetails(tester, id);
+    await real(tester, () async {
+      await (await AppDatabase.instance.database).delete(
+        StoreCashRepository.table,
+        where: 'request_id=?',
+        whereArgs: [id],
+      );
+    });
+    StoreCashRepository.changes.value++;
+    await settle(tester);
+    expect(find.byType(FormSheet), findsNothing);
+    // Only the sheet: the page stays.
+    expect(find.byType(StoreCashView), findsOneWidget);
+  });
+
+  testWidgets('a refused correction does not call itself a replacement', (
+    tester,
+  ) async {
+    Future<(String, String)> refused() async {
+      final id = await sent();
+      final next = await correct(id);
+      await setRow(next, {'status': 'refused', 'error': 'سبب الرفض'});
+      await setRow(id, {'amend_pending': 0});
+      return (id, next);
+    }
+
+    final (standing, gone) = await real(tester, () async {
+      final (_, standing) = await refused();
+      final (cancelled, gone) = await refused();
+      await setRow(cancelled, {'voided': 1});
+      return (standing, gone);
+    });
+    await show(tester, 'owner');
+    await openDetails(tester, standing);
+    expect(
+      sheetText('تعديل لم يُقبل؛ العملية الأصلية ما زالت سارية.'),
+      findsOneWidget,
+    );
+    expect(sheetText('بديل عن عملية معدَّلة'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+    // Cancelled or corrected elsewhere: the original does not stand.
+    await openDetails(tester, gone);
+    expect(sheetText('تعديل لم يُقبل.'), findsOneWidget);
+    expect(inSheet(find.textContaining('ما زالت سارية')), findsNothing);
+    expect(sheetText('بديل عن عملية معدَّلة'), findsNothing);
+  });
+
+  testWidgets('the actions fit a narrow screen with large text', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final cases = await real(
+      tester,
+      () async => [
+        (await sent(), ['إلغاء العملية', 'تعديل', 'إغلاق']),
+        (await add(), ['تعديل', 'حذف', 'إغلاق']),
+        (
+          await add(extra: {'status': 'refused', 'error': 'سبب الرفض'}),
+          ['إعادة الإرسال', 'تعديل', 'حذف'],
+        ),
+        (await add(extra: {'dispatched': 1}), ['إلغاء العملية', 'إغلاق']),
+      ],
+    );
+    await show(tester, 'owner', width: 320);
+    for (final (id, labels) in cases) {
+      await openDetails(tester, id);
+      for (final label in labels) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          sheetText(label),
+        );
+        final lines = {
+          for (final box in paragraph.getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: label.length),
+          ))
+            box.top,
+        };
+        expect(lines.length, 1, reason: label);
+      }
+      expect(tester.takeException(), isNull, reason: '$labels');
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+    }
   });
 
   testWidgets('a photo added from the details is kept by the app', (
@@ -857,7 +996,12 @@ void main() {
     await real(tester, () => setRow(id, {'amended': 1, 'voided': 1}));
     await confirmCancel(tester);
     expect(find.textContaining('أُلغيت العملية'), findsNothing);
+    expect(
+      find.text('لم تُلغَ العملية؛ تغيّرت حالتها. راجعها من القائمة.'),
+      findsOneWidget,
+    );
     expect(find.text('عُدّلت'), findsOneWidget);
     expect((await row(tester, id))['void_pending'], 0);
+    await tester.pump(const Duration(seconds: 10));
   });
 }

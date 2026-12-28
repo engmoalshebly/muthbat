@@ -154,13 +154,15 @@ class _StoreCashViewState extends State<StoreCashView> {
     await _load();
   }
 
-  void _say(String text, {bool error = false}) =>
-      TopNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(text),
-          backgroundColor: error ? AppColors.error : null,
-        ),
-      );
+  void _say(String text, {bool error = false}) {
+    if (!mounted) return;
+    TopNotice.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        backgroundColor: error ? AppColors.error : null,
+      ),
+    );
+  }
 
   /// The form, for a new entry of [kind] or to correct [editing].
   Future<String?> _form({
@@ -280,6 +282,10 @@ class _StoreCashViewState extends State<StoreCashView> {
         if (cancelled) {
           await _tell(entry.requestId, done: 'أُلغيت العملية.');
         } else {
+          _say(
+            'لم تُلغَ العملية؛ تغيّرت حالتها. راجعها من القائمة.',
+            error: true,
+          );
           await _refresh();
         }
     }
@@ -658,7 +664,12 @@ class _EntryDetailsState extends State<_EntryDetails> {
     try {
       final repository = widget.repository;
       final id = widget.entry.requestId;
-      final entry = await repository.find(widget.owner, id) ?? _entry;
+      final entry = await repository.find(widget.owner, id);
+      if (!mounted || asked != _reads) return;
+      if (entry == null) {
+        if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
+        return;
+      }
       final original = entry.replacesRequestId == null
           ? null
           : await repository.originalOf(widget.owner, id);
@@ -686,12 +697,12 @@ class _EntryDetailsState extends State<_EntryDetails> {
       _entry.receiptPath != null ||
       (_entry.hasReceipt && !_entry.voided);
 
-  /// Not uploaded yet, from this device or from the recorder's.
-  bool get _photoWaits =>
-      _entry.receiptState == ReceiptState.pending ||
-      (_entry.receiptState == ReceiptState.none &&
-          _entry.receiptFileId == null &&
-          _entry.receiptPath == null);
+  /// The server was promised a photo, and neither it nor this device has one.
+  bool get _photoMissing =>
+      _entry.hasReceipt &&
+      _entry.receiptState == ReceiptState.none &&
+      _entry.receiptFileId == null &&
+      _entry.receiptPath == null;
 
   /// Asks for the photo again only when what it depends on has changed.
   void _loadPhoto() {
@@ -722,13 +733,14 @@ class _EntryDetailsState extends State<_EntryDetails> {
     } catch (_) {
       failure = _notSaved;
     }
+    // Before looking at this sheet: it may be closed, and the page is not.
+    if (failure != null) widget.say(failure, error: true);
     if (!mounted) return;
     setState(() {
       _busy = false;
       // A fresh picker: the one used still shows the photo not taken.
       if (failure != null) _picks++;
     });
-    if (failure != null) widget.say(failure, error: true);
     await _read();
   }
 
@@ -813,23 +825,34 @@ class _EntryDetailsState extends State<_EntryDetails> {
   List<Widget> _receipt() {
     final e = _entry;
     final live = !e.voided && !e.amended && !e.amendPending;
-    // What attachReceipt takes: a sent entry with no photo anywhere.
+    // What attachReceipt takes: a sent entry with no file on the server and
+    // nothing waiting here. A photo promised and lost with its device can be
+    // given again; of two devices, the second is refused with a reason.
     final mayAdd =
         e.status == CashEntryStatus.synced &&
         live &&
         !e.voidPending &&
-        !e.hasReceipt &&
         e.receiptFileId == null &&
         e.receiptState == ReceiptState.none &&
         (_keeper || e.createdBy == widget.owner);
     if (!_hasPhoto && !mayAdd) return const [];
     final refused = e.receiptState == ReceiptState.refused;
+    // On a correction not sent yet, the server's answer puts the original's
+    // photo back over a retry, so it waits till then.
+    final retriable =
+        e.status == CashEntryStatus.synced || e.replacesRequestId == null;
     return [
       const SizedBox(height: AppSpace.sm),
       if (_hasPhoto) ...[
         const SheetSectionLabel('صورة الفاتورة'),
-        _thumbnail(),
-        if (_photoWaits)
+        if (_photoMissing)
+          Text(
+            'صورة الفاتورة لم تصل بعد.',
+            style: AppTypography.bodySmall(color: AppColors.textSecondary),
+          )
+        else
+          _thumbnail(),
+        if (e.receiptState == ReceiptState.pending)
           const Padding(
             padding: EdgeInsets.only(top: 6),
             child: Align(
@@ -844,16 +867,20 @@ class _EntryDetailsState extends State<_EntryDetails> {
             color: AppColors.error,
             text: e.receiptError ?? 'لم يقبل الخادم الصورة.',
           ),
+          if (live && e.receiptFileId == null && !retriable)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'يمكن إعادة رفع الصورة بعد إرسال التعديل.',
+                style: AppTypography.bodySmall(color: AppColors.textSecondary),
+              ),
+            ),
           if (live)
             Wrap(
               spacing: AppSpace.sm,
               children: [
                 // With a file on the server, this photo has nowhere to go.
-                // On a correction not sent yet, the server's answer puts the
-                // original's photo back over a retry, so it waits till then.
-                if (e.receiptFileId == null &&
-                    (e.status == CashEntryStatus.synced ||
-                        e.replacesRequestId == null))
+                if (e.receiptFileId == null && retriable)
                   TextButton(
                     onPressed: _busy
                         ? null
@@ -902,6 +929,29 @@ class _EntryDetailsState extends State<_EntryDetails> {
     ];
   }
 
+  /// Side by side, the labels of two or three buttons break on a narrow
+  /// screen: the main one gets a row of its own, the others share the next.
+  List<Widget> _rows(List<Widget> actions) => actions.length < 2
+      ? actions
+      : [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              actions.first,
+              const SizedBox(height: AppSpace.sm),
+              Row(
+                children: [
+                  for (var i = 1; i < actions.length; i++) ...[
+                    if (i > 1) const SizedBox(width: 10),
+                    Expanded(child: actions[i]),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ];
+
   @override
   Widget build(BuildContext context) {
     final e = _entry;
@@ -919,39 +969,40 @@ class _EntryDetailsState extends State<_EntryDetails> {
     final cancellable = _keeper && live && !e.removable;
     final recorder = (e.createdByName ?? '').trim();
     final original = _original;
+    final actions = <Widget>[
+      if (e.status == CashEntryStatus.refused)
+        FilledButton(
+          onPressed: () => done(_EntryAction.retry),
+          child: const Text('إعادة الإرسال'),
+        ),
+      if (cancellable)
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+          onPressed: () => done(_EntryAction.cancel),
+          child: const Text('إلغاء العملية'),
+        ),
+      if (editable)
+        OutlinedButton(
+          onPressed: () => done(_EntryAction.edit),
+          child: const Text('تعديل'),
+        ),
+      if (e.removable)
+        OutlinedButton(
+          onPressed: () => done(_EntryAction.remove),
+          child: const Text('حذف'),
+        ),
+      if (e.status != CashEntryStatus.refused)
+        OutlinedButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إغلاق'),
+        ),
+    ];
     return FormSheet(
       title: e.categoryLabel,
       subtitle: e.isExpense ? 'مصروف' : 'دخل نقدي',
       icon: cashCategory(e.kind, e.category).$3,
       accent: color,
-      actions: [
-        if (e.status == CashEntryStatus.refused)
-          FilledButton(
-            onPressed: () => done(_EntryAction.retry),
-            child: const Text('إعادة الإرسال'),
-          ),
-        if (cancellable)
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () => done(_EntryAction.cancel),
-            child: const Text('إلغاء العملية'),
-          ),
-        if (editable)
-          OutlinedButton(
-            onPressed: () => done(_EntryAction.edit),
-            child: const Text('تعديل'),
-          ),
-        if (e.removable)
-          OutlinedButton(
-            onPressed: () => done(_EntryAction.remove),
-            child: const Text('حذف'),
-          ),
-        if (e.status != CashEntryStatus.refused)
-          OutlinedButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إغلاق'),
-          ),
-      ],
+      actions: _rows(actions),
       children: [
         Text(
           formatMoneyAmount(e.amount, e.currency),
@@ -995,7 +1046,14 @@ class _EntryDetailsState extends State<_EntryDetails> {
           ),
         if (e.replacesRequestId != null) ...[
           const SizedBox(height: AppSpace.sm),
-          const SheetSectionLabel('بديل عن عملية معدَّلة'),
+          SheetSectionLabel(
+            e.status != CashEntryStatus.refused
+                ? 'بديل عن عملية معدَّلة'
+                // Cancelled or corrected elsewhere, it no longer stands.
+                : original != null && (original.voided || original.voidPending)
+                ? 'تعديل لم يُقبل.'
+                : 'تعديل لم يُقبل؛ العملية الأصلية ما زالت سارية.',
+          ),
           if (original != null)
             for (final (label, change) in _changes(original, e))
               _line(label, change),
