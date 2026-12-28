@@ -4,7 +4,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   /// Covers the ledger while the app is not active, so the iOS app switcher
-  /// snapshot shows no names or balances (Android uses FLAG_SECURE).
+  /// snapshot shows no names or balances. Screenshots are allowed.
   private var privacyCover: UIView?
 
   override func application(

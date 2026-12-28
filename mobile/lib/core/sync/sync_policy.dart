@@ -21,6 +21,13 @@ const discardableSyncCommands = <String>{
   'generate_statement',
 };
 
+/// A member's reply in a dispute conversation. A refused one changes nothing
+/// on the server, so it can be dropped from the device.
+const disputeReplyCommand = 'add_dispute_message';
+
+/// Roles the server lets reply in a dispute as the store.
+const disputeReplyRoles = <String>{'owner', 'admin', 'accountant', 'collector'};
+
 /// Edits, archives or restores one customer. Discarding one needs its own
 /// steps: other work waits on it and the server's values must come back.
 const customerProfileCommand = 'mutate_customer_profile';

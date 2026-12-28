@@ -8,8 +8,10 @@ import { serviceClient } from "../_shared/supabase.ts";
 
 // Changes the signed-in caller's own password. The caller proves it is still
 // the account holder by entering the current password, so an unlocked phone
-// alone is not enough. Other sessions are signed out afterwards; the session
-// that made the change stays signed in.
+// alone is not enough. The password is set through the admin API, which ends
+// every session of the account, the caller's included (seen on production:
+// the caller's next refresh answers refresh_token_not_found). The app signs in
+// again with the new password right after a successful change.
 //
 // With `verify_only: true` it only proves the current password and changes
 // nothing; the app uses this to let the account holder reset a forgotten

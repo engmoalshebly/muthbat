@@ -366,6 +366,13 @@ class _RejectedOperationCard extends StatelessWidget {
               'رفض الخادم هذا التعديل، فبقي القيد الأصلي والرصيد كما كانا. '
               'سيُحذف التعديل من هذا الجهاز، ويمكنك تعديل القيد من جديد.',
         ),
+        disputeReplyCommand: (
+          action: 'حذف الرد',
+          title: 'حذف الرد المرفوض؟',
+          text:
+              'رفض الخادم هذا الرد، فلم يصل إلى العميل. سيُحذف من هذا الجهاز، '
+              'ولا يتغير بذلك أي قيد أو رصيد.',
+        ),
         disputeDecisionCommand: (
           action: 'حذف القرار',
           title: 'حذف القرار المرفوض؟',
@@ -488,6 +495,11 @@ String rejectionReason(String? serverError, {String? code, String? command}) {
   }
   if (isPlanLimitRejection(text, code: code)) {
     return 'وصلت إلى حد خطة المتجر الحالية. بعد ترقية الخطة من «خطتي» أعد المحاولة.';
+  }
+  if (command == disputeReplyCommand &&
+      text.contains('Not authorized as merchant')) {
+    return 'دورك في المتجر لا يسمح بالرد على الاعتراضات، أو لم تعد عضوًا '
+        'فيه. احذف الرد من هنا.';
   }
   if (text.isEmpty) return 'رفض الخادم العملية';
   const known = {

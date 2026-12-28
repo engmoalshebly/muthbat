@@ -17,7 +17,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../app/router/app_routes.dart';
-import '../../core/config/supabase_config.dart';
 import '../../core/services/push_notification_service.dart';
 import '../customer/presentation/screens/customer_account_ledger_screen.dart';
 import '../customer/presentation/screens/customer_entry_details_screen.dart';
@@ -57,7 +56,6 @@ class NotificationBell extends StatefulWidget {
 class _NotificationBellState extends State<NotificationBell>
     with WidgetsBindingObserver {
   int _count = 0;
-  RealtimeChannel? _channel;
   late final String? _owner = AppDatabase.instance.accountId;
   @override
   void initState() {
@@ -65,26 +63,8 @@ class _NotificationBellState extends State<NotificationBell>
     WidgetsBinding.instance.addObserver(this);
     PushNotificationService.instance.changes.addListener(_refresh);
     NotificationRepository.changes.addListener(_refresh);
-    if (SupabaseConfig.cloudReady) {
-      final client = Supabase.instance.client;
-      final user = client.auth.currentUser;
-      if (user != null) {
-        _channel = client
-            .channel('notice-bell-${identityHashCode(this)}')
-            .onPostgresChanges(
-              event: PostgresChangeEvent.all,
-              schema: 'public',
-              table: 'notifications',
-              filter: PostgresChangeFilter(
-                type: PostgresChangeFilterType.eq,
-                column: 'user_id',
-                value: user.id,
-              ),
-              callback: (_) => PushNotificationService.instance.changes.value++,
-            )
-            .subscribe();
-      }
-    }
+    // The account keeps the live connection (RealtimeWake) and reports
+    // through PushNotificationService.changes, on every screen.
     _refresh();
   }
 
@@ -114,7 +94,6 @@ class _NotificationBellState extends State<NotificationBell>
     WidgetsBinding.instance.removeObserver(this);
     PushNotificationService.instance.changes.removeListener(_refresh);
     NotificationRepository.changes.removeListener(_refresh);
-    if (_channel != null) Supabase.instance.client.removeChannel(_channel!);
     super.dispose();
   }
 
@@ -164,27 +143,12 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
   List<Map<String, dynamic>> _rows = [];
   String? _error;
   bool _loading = true, _more = true;
-  RealtimeChannel? _channel;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     PushNotificationService.instance.changes.addListener(_reload);
     NotificationRepository.changes.addListener(_reload);
-    _channel = _client
-        .channel('notice-inbox-${identityHashCode(this)}')
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'notifications',
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'user_id',
-            value: _owner ?? '',
-          ),
-          callback: (_) => PushNotificationService.instance.changes.value++,
-        )
-        .subscribe();
     _load().then((_) {
       if (widget.initialId != null && mounted) _openId(widget.initialId!);
     });
@@ -204,7 +168,6 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     WidgetsBinding.instance.removeObserver(this);
     PushNotificationService.instance.changes.removeListener(_reload);
     NotificationRepository.changes.removeListener(_reload);
-    if (_channel != null) _client.removeChannel(_channel!);
     super.dispose();
   }
 
