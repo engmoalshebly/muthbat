@@ -232,7 +232,10 @@ class _CreateLedgerEntrySheetState
     });
     final amount = money.toDouble();
     final desc = _descController.text.trim();
-    final dueDateStr = _dueDate?.toIso8601String().split('T')[0];
+    // A date picked before switching to a payment does not belong to it.
+    final dueDateStr = _entryType == 'debt'
+        ? _dueDate?.toIso8601String().split('T')[0]
+        : null;
     final referenceNumber = _refController.text.trim().isNotEmpty
         ? _refController.text.trim()
         : null;
@@ -508,43 +511,52 @@ class _CreateLedgerEntrySheetState
                     border: Border.all(color: AppColors.borderLight),
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: ExpansionTile(
-                    shape: const Border(),
-                    collapsedShape: const Border(),
-                    dense: true,
-                    visualDensity: VisualDensity.compact,
-                    tilePadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 2,
-                    ),
-                    leading: const Icon(Icons.tune_rounded, size: 19),
-                    title: const Text(
-                      'تفاصيل إضافية',
-                      style: TextStyle(
-                        fontSize: AppTypeSize.body,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    subtitle: Text(
-                      isDebt
-                          ? 'تاريخ الاستحقاق والمرفقات · اختياري'
-                          : 'المرفقات · اختياري',
-                      style: const TextStyle(
-                        fontSize: AppTypeSize.caption,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    maintainState: true,
+                  child: Column(
                     children: [
+                      // Quiet but in sight: without a date the customer gets
+                      // no reminder.
                       if (isDebt) ...[
                         _buildDueDatePicker(),
-                        const SizedBox(height: 12),
+                        const Divider(height: 1, color: AppColors.borderLight),
                       ],
-                      AttachmentPickerWidget(
-                        onFileSelected: (file) =>
-                            setState(() => _attachedFile = file),
-                        label: 'إرفاق فاتورة أو سند قبض',
+                      ExpansionTile(
+                        shape: const Border(),
+                        collapsedShape: const Border(),
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        tilePadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 2,
+                        ),
+                        leading: const Icon(Icons.tune_rounded, size: 19),
+                        title: const Text(
+                          'تفاصيل إضافية',
+                          style: TextStyle(
+                            fontSize: AppTypeSize.body,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        subtitle: const Text(
+                          'المرفقات · اختياري',
+                          style: TextStyle(
+                            fontSize: AppTypeSize.caption,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          16,
+                          0,
+                          16,
+                          16,
+                        ),
+                        maintainState: true,
+                        children: [
+                          AttachmentPickerWidget(
+                            onFileSelected: (file) =>
+                                setState(() => _attachedFile = file),
+                            label: 'إرفاق فاتورة أو سند قبض',
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -1052,66 +1064,53 @@ class _CreateLedgerEntrySheetState
 
   /// منتقي تاريخ الاستحقاق
   Widget _buildDueDatePicker() {
-    final dateText = _dueDate == null
-        ? 'تحديد تاريخ الاستحقاق (اختياري)'
-        : 'الاستحقاق: ${DateFormat('yyyy/MM/dd', 'ar').format(_dueDate!)}';
-
-    return GestureDetector(
-      onTap: () async {
-        final picked = await showDatePicker(
-          context: context,
-          initialDate: _dueDate ?? DateTime.now().add(const Duration(days: 30)),
-          firstDate: DateTime.now(),
-          lastDate: DateTime.now().add(const Duration(days: 730)),
-        );
-        if (picked != null) {
-          setState(() => _dueDate = picked);
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppColors.backgroundLight,
-          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
-          border: Border.all(color: AppColors.borderLight),
+    final dueDate = _dueDate;
+    return Material(
+      color: Colors.transparent,
+      child: ListTile(
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        minTileHeight: 48,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+        enabled: !_isSubmitting,
+        onTap: _pickDueDate,
+        leading: const Icon(Icons.event_outlined, size: 19),
+        title: Text(
+          dueDate == null
+              ? 'تاريخ الاستحقاق (اختياري)'
+              : 'يستحق في ${DateFormat('yyyy/MM/dd', 'ar').format(dueDate)}',
+          style: TextStyle(
+            fontSize: AppTypeSize.body,
+            fontWeight: FontWeight.w500,
+            color: dueDate == null ? AppColors.textSecondary : null,
+          ),
         ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.calendar_month_rounded,
-              size: 20,
-              color: _dueDate != null
-                  ? AppColors.primary
-                  : AppColors.textSecondary,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                dateText,
-                style: TextStyle(
-                  fontSize: AppTypeSize.label,
-                  fontWeight: _dueDate != null
-                      ? FontWeight.w500
-                      : FontWeight.w400,
-                  color: _dueDate != null
-                      ? AppColors.textPrimary
-                      : AppColors.textSecondary,
-                ),
-              ),
-            ),
-            if (_dueDate != null)
-              GestureDetector(
-                onTap: () => setState(() => _dueDate = null),
-                child: const Icon(
+        trailing: dueDate == null
+            ? null
+            : IconButton(
+                tooltip: 'إزالة تاريخ الاستحقاق',
+                onPressed: _isSubmitting
+                    ? null
+                    : () => setState(() => _dueDate = null),
+                icon: const Icon(
                   Icons.close_rounded,
                   size: 18,
                   color: AppColors.textMuted,
                 ),
               ),
-          ],
-        ),
       ),
     );
+  }
+
+  Future<void> _pickDueDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _dueDate ?? now.add(const Duration(days: 30)),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 730)),
+    );
+    if (picked != null && mounted) setState(() => _dueDate = picked);
   }
 }
 
