@@ -164,7 +164,7 @@ final _marks = RegExp('[\u064B-\u0652\u0670\u0640]');
 final _alefWithHamza = RegExp('[\u0623\u0625\u0622]');
 final _arabicDigit = RegExp('[\u0660-\u0669\u06F0-\u06F9]');
 final _amountSeparators = RegExp('[\\s,\u060C\u066C]');
-final _plainAmount = RegExp(r'^\d+(\.\d*)?$');
+final _plainAmount = RegExp(r'^(\d+\.?\d*|\.\d+)$');
 
 /// Text as it is compared: without case, marks or the hamza on alef, and with
 /// Latin digits.

@@ -213,6 +213,8 @@ void main() {
 
       expect(matchesQuery(e, '12.5'), isTrue);
       expect(matchesQuery(e, '12.50'), isTrue);
+      expect(matchesQuery(e, '.5'), isTrue);
+      expect(matchesQuery(e, '٫٥'), isTrue);
       expect(matchesQuery(e, '١٢٫٥'), isTrue);
       expect(matchesQuery(e, '125'), isFalse);
     });
