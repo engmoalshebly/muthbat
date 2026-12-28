@@ -46,7 +46,8 @@ enum ReceiptState {
   pending,
   uploaded,
 
-  /// The upload was refused; [StoreCashEntry.receiptError] says why.
+  /// The upload was refused; [StoreCashEntry.receiptError] says why. With a
+  /// [StoreCashEntry.receiptFileId] the entry has another photo, the server's.
   refused,
 }
 
@@ -82,6 +83,7 @@ class StoreCashEntry {
     this.receiptPath,
     this.receiptState = ReceiptState.none,
     this.receiptError,
+    this.receiptClearPending = false,
   });
 
   factory StoreCashEntry.fromRow(Map<String, Object?> row) => StoreCashEntry(
@@ -118,6 +120,7 @@ class StoreCashEntry {
       row['receipt_state'] as String? ?? 'none',
     ),
     receiptError: row['receipt_error'] as String?,
+    receiptClearPending: row['receipt_clear_pending'] == 1,
   );
 
   /// The id given on this device; the server never stores one twice.
@@ -172,6 +175,9 @@ class StoreCashEntry {
   final ReceiptState receiptState;
   final String? receiptError;
 
+  /// A photo was given up here; the server still expects it.
+  final bool receiptClearPending;
+
   double get amount => Money.fromMinorUnits(amountMinor).toDouble();
   bool get isExpense => kind == CashEntryKind.expense;
   String get categoryLabel => cashCategory(kind, category).$2;
@@ -190,7 +196,8 @@ class StoreCashEntry {
       voidError != null ||
       amendPending ||
       receiptState == ReceiptState.pending ||
-      receiptState == ReceiptState.refused;
+      receiptState == ReceiptState.refused ||
+      receiptClearPending;
 
   /// Can be dropped from this device without telling the server.
   bool get removable =>

@@ -251,6 +251,9 @@ void main() {
       }),
     );
     await client.auth.recoverSession(_session(_user));
+    // Uploads go on by themselves after a test's last step.
+    final photos = StoreCashRepository(client: client);
+    addTearDown(photos.photosDone);
     await AppDatabase.instance.bindAccount(_user);
     final db = await AppDatabase.instance.database;
     await StoreCashRepository.createTable(db);

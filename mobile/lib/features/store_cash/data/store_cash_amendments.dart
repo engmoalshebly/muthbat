@@ -165,6 +165,7 @@ const _receiptColumns = [
   'receipt_path',
   'receipt_state',
   'receipt_error',
+  'receipt_clear_pending',
 ];
 
 /// The receipt columns of an entry with a new photo, or with none.
@@ -172,6 +173,7 @@ Map<String, Object?> _receipt(String? path) => {
   'has_receipt': path == null ? 0 : 1,
   'receipt_file_id': null,
   'receipt_path': path,
+  'receipt_server_path': null,
   'receipt_state':
       (path == null ? ReceiptState.none : ReceiptState.pending).name,
   'receipt_error': null,
@@ -293,6 +295,15 @@ Future<void> _accept(
             whereArgs: [original, id],
           )
         : const <Map<String, Object?>>[];
+    final own = kept.isEmpty
+        ? null
+        : (await txn.query(
+                _table,
+                columns: ['receipt_path'],
+                where: 'request_id=?',
+                whereArgs: [id],
+              )).single['receipt_path']
+              as String?;
     await txn.update(
       _table,
       {
@@ -306,7 +317,7 @@ Future<void> _accept(
       whereArgs: [id],
     );
     if (original != null) await _markAmended(txn, original);
-    return _settleReceipts(txn);
+    return [?own, ...await _settleReceipts(txn)];
   });
   await _deleteUnused(db, dropped);
 }

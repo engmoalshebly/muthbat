@@ -12,7 +12,8 @@ import 'store_cash_entry.dart';
 import 'store_cash_repository.dart';
 
 /// Finds the photo of an entry's receipt: this device's copy, or the server's,
-/// which is then kept on the device.
+/// which is then kept on the device. A photo refused because the entry has
+/// another is not its receipt.
 class CashReceiptRepository {
   CashReceiptRepository({SupabaseClient? client}) : _injected = client;
 
@@ -32,23 +33,26 @@ class CashReceiptRepository {
     // The screen's copy of the entry can be older than a finished upload.
     final rows = await db.query(
       _table,
-      columns: ['receipt_path', 'receipt_file_id'],
+      columns: ['receipt_path', 'receipt_file_id', 'receipt_state'],
       where: 'request_id=?',
       whereArgs: [entry.requestId],
     );
     final row = rows.isEmpty ? const <String, Object?>{} : rows.single;
     final fileId = row['receipt_file_id'] as String? ?? entry.receiptFileId;
     final paths = [
-      row['receipt_path'] as String?,
+      if (fileId == null || row['receipt_state'] != ReceiptState.refused.name)
+        row['receipt_path'] as String?,
       // A correction that kept the photo shares it with its original.
       if (fileId != null)
         for (final other in await db.query(
           _table,
-          columns: ['receipt_path'],
+          columns: ['receipt_path', 'receipt_server_path', 'receipt_state'],
           where: 'receipt_file_id=?',
           whereArgs: [fileId],
-        ))
-          other['receipt_path'] as String?,
+        )) ...[
+          if (!_waits(other)) other['receipt_path'] as String?,
+          other['receipt_server_path'] as String?,
+        ],
     ];
     for (final path in paths.nonNulls) {
       final file = File(path);
@@ -84,13 +88,18 @@ class CashReceiptRepository {
       await store.saveDownloadedFile(
         bytes: answer.bodyBytes,
         fileExtension: p.url.extension(objectPath).toLowerCase(),
-        link: (db, path) => db.update(
-          _table,
-          {'receipt_path': path},
-          where: 'receipt_file_id=?',
-          whereArgs: [fileId],
+        // Beside a photo of this device that waits or was refused, not over it.
+        link: (db, path) => db.rawUpdate(
+          'UPDATE $_table SET receipt_server_path=?1, receipt_path=CASE '
+          "WHEN receipt_state IN ('pending','refused') THEN receipt_path "
+          'ELSE ?1 END WHERE receipt_file_id=?2',
+          [path, fileId],
         ),
       ),
     );
   }
+
+  static bool _waits(Map<String, Object?> row) =>
+      row['receipt_state'] == ReceiptState.pending.name ||
+      row['receipt_state'] == ReceiptState.refused.name;
 }

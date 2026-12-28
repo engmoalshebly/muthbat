@@ -3789,7 +3789,7 @@ class AppDatabase {
     // Neither may the store's cash table, or its column for the photo.
     final hasCashReceipts = (await db.rawQuery(
       'PRAGMA table_info(${StoreCashRepository.table})',
-    )).any((column) => column['name'] == 'receipt_path');
+    )).any((column) => column['name'] == 'receipt_server_path');
     var removed = 0;
     await for (final item in directory.list()) {
       if (item is! File || _attachmentsBeingSaved.contains(item.path)) continue;
@@ -3819,8 +3819,9 @@ class AppDatabase {
       if (hasCashReceipts &&
           (await db.rawQuery(
             'SELECT 1 FROM ${StoreCashRepository.table} '
-            'WHERE instr(receipt_path, ?) > 0 LIMIT 1',
-            [name],
+            'WHERE instr(receipt_path, ?) > 0 '
+            'OR instr(receipt_server_path, ?) > 0 LIMIT 1',
+            [name, name],
           )).isNotEmpty) {
         continue;
       }

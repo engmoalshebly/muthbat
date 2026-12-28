@@ -9,8 +9,20 @@ final _uploading = <String>{};
 /// this network does not keep the others from ever being tried.
 final _slow = <String>{};
 
+/// The run of photos in progress, and the one asked for meanwhile.
+Future<void>? _photos;
+Future<void> Function()? _nextPhotos;
+
+const _otherPhoto =
+    'لهذه العملية صورة مرفوعة من قبل، فلم تُرفع صورتك. '
+    'لتبديلها يعدّل المسؤول العملية.';
+
 /// The photo of an entry's receipt. It goes after the entry, to the row that
 /// is in force, and whatever becomes of it leaves the entry as it is.
+///
+/// An entry has one receipt, the file the server holds. A photo that waits
+/// here beside a receipt_file_id is not uploaded: it is compared with that
+/// file, and refused when it is another one.
 extension StoreCashReceipts on StoreCashRepository {
   /// Adds a photo to an entry without one. Keeps its own copy of [path].
   ///
@@ -60,7 +72,7 @@ extension StoreCashReceipts on StoreCashRepository {
   }
 
   /// Gives up a photo that was not uploaded. The server is told not to expect
-  /// it. One being uploaded at this moment may still arrive.
+  /// it, unless it has another. One being uploaded now may still arrive.
   Future<void> dropReceipt(String owner, String requestId) async {
     final db = await _db(owner);
     final path = await db.transaction((txn) async {
@@ -73,6 +85,21 @@ extension StoreCashReceipts on StoreCashRepository {
       );
       if (rows.isEmpty) return null;
       final row = rows.single;
+      final path = row['receipt_path'] as String?;
+      if (row['receipt_file_id'] != null) {
+        // A correction still to be sent shares both with its original.
+        await txn.update(
+          _table,
+          {
+            'receipt_state': ReceiptState.uploaded.name,
+            'receipt_error': null,
+            'receipt_path': null,
+          },
+          where: 'receipt_file_id=? AND receipt_path IS ? AND $_receiptWaits',
+          whereArgs: [row['receipt_file_id'], path],
+        );
+        return path;
+      }
       // Once a try was made the server may have the entry as it was.
       final known =
           row['status'] == 'synced' ||
@@ -87,23 +114,74 @@ extension StoreCashReceipts on StoreCashRepository {
         where: 'request_id=?',
         whereArgs: [requestId],
       );
-      return row['receipt_path'] as String?;
+      return path;
     });
     await _deleteUnused(db, [?path]);
     StoreCashRepository.changes.value++;
   }
 
-  /// Uploads a refused photo again with the next run.
+  /// Uploads a refused photo again with the next run. Does nothing when the
+  /// entry has another photo.
   Future<void> retryReceipt(String owner, String requestId) async {
     final waiting = await (await _db(owner)).update(
       _table,
       {'receipt_state': ReceiptState.pending.name, 'receipt_error': null},
       where:
           "request_id=? AND receipt_state='refused' AND voided=0 "
-          'AND amended=0 AND amend_pending=0',
+          'AND amended=0 AND amend_pending=0 AND receipt_file_id IS NULL',
       whereArgs: [requestId],
     );
     if (waiting > 0) StoreCashRepository.changes.value++;
+  }
+
+  /// Ends when no photo is being uploaded.
+  @visibleForTesting
+  Future<void> photosDone() async {
+    while (_photos != null) {
+      await _photos;
+    }
+  }
+
+  /// Starts sending the photos that wait. A run in progress is followed by
+  /// another, for what it may have missed. Never throws.
+  Future<void> _startPhotos(String owner) async {
+    try {
+      if (AppDatabase.instance.accountId != owner) return;
+      final waiting = await (await _db(
+        owner,
+      )).query(_table, columns: ['request_id'], where: _photoReady, limit: 1);
+      if (waiting.isEmpty) return;
+      _nextPhotos = () => _sendPhotos(owner);
+      _photos ??= _runPhotos();
+    } catch (e) {
+      debugPrint('[StoreCash] photos deferred: ${e.runtimeType}');
+    }
+  }
+
+  Future<void> _sendPhotos(String owner) async {
+    try {
+      if (_injected == null && !SupabaseConfig.cloudReady) return;
+      final client = _injected ?? Supabase.instance.client;
+      bool current() =>
+          AppDatabase.instance.accountId == owner &&
+          canUseCloudSession(client.auth.currentSession, owner);
+      if (!current() || !await NetworkStatus.isOnline()) return;
+      await _uploadPhotos(await _db(owner), client, owner, current);
+    } catch (e) {
+      debugPrint('[StoreCash] photos deferred: ${e.runtimeType}');
+    }
+  }
+}
+
+Future<void> _runPhotos() async {
+  try {
+    while (_nextPhotos != null) {
+      final next = _nextPhotos!;
+      _nextPhotos = null;
+      await next();
+    }
+  } finally {
+    _photos = null;
   }
 }
 
@@ -124,8 +202,8 @@ Future<void> _deleteUnused(DatabaseExecutor db, Iterable<String> paths) async {
       final used = await db.query(
         _table,
         columns: ['request_id'],
-        where: 'receipt_path=?',
-        whereArgs: [path],
+        where: 'receipt_path=? OR receipt_server_path=?',
+        whereArgs: [path, path],
         limit: 1,
       );
       if (used.isEmpty) await AppDatabase.instance.deleteStoredAttachment(path);
@@ -146,19 +224,13 @@ Future<List<String>> _settleReceipts(
   Set<String> expected = const {},
   Set<String> cancelled = const {},
 }) async {
-  // A file on the server is the photo of the entry, however it got there.
-  await db.update(
-    _table,
-    {
-      'has_receipt': 1,
-      'receipt_state': ReceiptState.uploaded.name,
-      'receipt_error': null,
-      'receipt_clear_pending': 0,
-    },
-    where:
-        'receipt_file_id IS NOT NULL '
-        'AND ($_receiptWaits OR receipt_clear_pending=1)',
-  );
+  // A photo given up here had arrived after all, or another one has.
+  await db.update(_table, {
+    'has_receipt': 1,
+    'receipt_state': ReceiptState.uploaded.name,
+    'receipt_error': null,
+    'receipt_clear_pending': 0,
+  }, where: 'receipt_file_id IS NOT NULL AND receipt_clear_pending=1');
   final dropped = <String>[];
   while (true) {
     // One at a time: a replacement may itself have been corrected.
@@ -173,6 +245,28 @@ Future<List<String>> _settleReceipts(
   // Nothing can be attached to a cancelled entry. Its photo can still be seen
   // on this device. Only a read tells it from one corrected elsewhere.
   for (final id in cancelled) {
+    final other = await db.query(
+      _table,
+      columns: ['receipt_path'],
+      where:
+          'request_id=? AND amended=0 AND receipt_file_id IS NOT NULL '
+          'AND $_receiptWaits',
+      whereArgs: [id],
+    );
+    if (other.isNotEmpty) {
+      // What it shows is the server's photo.
+      dropped.addAll([?other.single['receipt_path'] as String?]);
+      await db.update(
+        _table,
+        {
+          'receipt_state': ReceiptState.uploaded.name,
+          'receipt_error': null,
+          'receipt_path': null,
+        },
+        where: 'request_id=?',
+        whereArgs: [id],
+      );
+    }
     await db.update(
       _table,
       {
@@ -205,6 +299,7 @@ Future<void> _passReceiptOn(
     limit: 1,
   );
   final path = original['receipt_path'] as String?;
+  final fileId = original['receipt_file_id'];
   final waits = original['receipt_clear_pending'] != 1 && path != null;
   if (found.isNotEmpty) {
     final replacement = found.single;
@@ -215,8 +310,10 @@ Future<void> _passReceiptOn(
       null => replacement['has_receipt'] == 1 || !expected.contains(id),
       _ => false,
     };
+    // What was found out about the photo holds for the same file only.
+    final sameFile = replacement['receipt_file_id'] == fileId;
     if (wanted &&
-        replacement['receipt_file_id'] == null &&
+        (waits || replacement['receipt_file_id'] == null) &&
         replacement['receipt_state'] == 'none' &&
         replacement['receipt_clear_pending'] != 1) {
       await db.update(
@@ -225,8 +322,10 @@ Future<void> _passReceiptOn(
             ? {
                 'has_receipt': 1,
                 'receipt_path': path,
-                'receipt_state': original['receipt_state'],
-                'receipt_error': original['receipt_error'],
+                'receipt_state': sameFile
+                    ? original['receipt_state']
+                    : ReceiptState.pending.name,
+                'receipt_error': sameFile ? original['receipt_error'] : null,
               }
             // Given up here before the server was told.
             : {
@@ -237,37 +336,40 @@ Future<void> _passReceiptOn(
         whereArgs: [replacement['request_id']],
       );
     }
-    if (path != null) dropped.add(path);
   }
+  // Its own photo, if it has one, is the server's.
+  final leaves = found.isNotEmpty || fileId != null;
+  if (leaves && path != null) dropped.add(path);
   await db.update(
     _table,
     {
-      'receipt_state': ReceiptState.none.name,
+      'receipt_state':
+          (fileId == null ? ReceiptState.none : ReceiptState.uploaded).name,
       'receipt_error': null,
       'receipt_clear_pending': 0,
-      if (found.isNotEmpty) 'receipt_path': null,
+      if (leaves) 'receipt_path': null,
     },
     where: 'request_id=?',
     whereArgs: [id],
   );
 }
 
-/// Uploads the photos that wait, and tells the server of those given up. Runs
-/// after the entries, so a slow photo holds none of them back.
-Future<void> _sendReceipts(
+const _receiptReady =
+    "status='synced' AND server_id IS NOT NULL AND voided=0 "
+    'AND void_pending=0 AND amended=0 AND amend_pending=0';
+const _photoReady = "$_receiptReady AND receipt_state='pending'";
+
+/// Uploads the photos that wait.
+Future<void> _uploadPhotos(
   Database db,
   SupabaseClient client,
   String owner,
   bool Function() current,
 ) async {
-  const ready =
-      "status='synced' AND server_id IS NOT NULL AND voided=0 "
-      'AND void_pending=0 AND amended=0 AND amend_pending=0 '
-      "AND (receipt_state='pending' OR receipt_clear_pending=1)";
   final waiting = await db.query(
     _table,
     columns: ['request_id'],
-    where: ready,
+    where: _photoReady,
     orderBy: 'created_at',
   );
   bool slow(Map<String, Object?> row) => _slow.contains(row['request_id']);
@@ -276,27 +378,52 @@ Future<void> _sendReceipts(
     ...waiting.where(slow),
   ]) {
     if (!current()) return;
+    final id = row['request_id'] as String;
     // Read again: it may have changed while the others were sent.
     final now = await db.query(
       _table,
-      where: '$ready AND request_id=?',
-      whereArgs: [row['request_id']],
+      where: '$_photoReady AND request_id=?',
+      whereArgs: [id],
     );
     if (now.isEmpty) continue;
     try {
-      if (now.single['receipt_clear_pending'] == 1) {
-        await _clearReceipt(db, client, owner, now.single);
+      if (now.single['receipt_file_id'] case final String fileId) {
+        await _compareReceipt(db, client, owner, now.single, fileId);
       } else {
         await _uploadReceipt(db, client, owner, now.single);
       }
+      _slow.remove(id);
     } catch (e) {
       // It waits for the next run, without counting this one.
       debugPrint('[StoreCash] receipt: $e');
-      if (e is TimeoutException) _slow.add(row['request_id'] as String);
+      if (e is TimeoutException) _slow.add(id);
       // An HttpException is the storage's answer about this photo alone.
       if (isWaitingForConnection(e) && e is! HttpException) return;
     }
     if (AppDatabase.instance.accountId != owner) return;
+  }
+}
+
+/// Tells the server of the photos given up here.
+Future<void> _sendClears(
+  Database db,
+  SupabaseClient client,
+  String owner,
+  bool Function() current,
+) async {
+  final given = await db.query(
+    _table,
+    where: '$_receiptReady AND receipt_clear_pending=1',
+    orderBy: 'created_at',
+  );
+  for (final row in given) {
+    if (!current()) return;
+    try {
+      await _clearReceipt(db, client, owner, row);
+    } catch (e) {
+      debugPrint('[StoreCash] receipt: $e');
+      if (isWaitingForConnection(e)) return;
+    }
   }
 }
 
@@ -330,24 +457,22 @@ Future<void> _uploadReceipt(
       final there = await _onServer(client, serverId);
       if (AppDatabase.instance.accountId != owner) return;
       fileId = there?['receipt_file_id'] as String?;
-      if (fileId == null) {
-        // Cancelled or corrected elsewhere: the next read says which, and
-        // takes the photo to the replacement.
-        if (refusal == null || there?['voided_at'] != null) return;
-        await db.update(
-          _table,
-          {
-            'receipt_state': ReceiptState.refused.name,
-            'receipt_error': refusal,
-          },
-          // Unless it was dropped or moved meanwhile.
-          where:
-              "request_id=? AND receipt_state='pending' AND receipt_path IS ?",
-          whereArgs: [id, row['receipt_path']],
-        );
-        StoreCashRepository.changes.value++;
-        return;
+      if (fileId != null) {
+        await _receiptFound(db, id, fileId);
+        return _compareReceipt(db, client, owner, row, fileId);
       }
+      // Cancelled or corrected elsewhere: the next read says which, and
+      // takes the photo to the replacement.
+      if (refusal == null || there?['voided_at'] != null) return;
+      await db.update(
+        _table,
+        {'receipt_state': ReceiptState.refused.name, 'receipt_error': refusal},
+        // Unless it was dropped or moved meanwhile.
+        where: "request_id=? AND receipt_state='pending' AND receipt_path IS ?",
+        whereArgs: [id, row['receipt_path']],
+      );
+      StoreCashRepository.changes.value++;
+      return;
     }
     await _receiptArrived(db, id, fileId);
   } finally {
@@ -382,7 +507,7 @@ Future<void> _clearReceipt(
   }
   if (AppDatabase.instance.accountId != owner) return;
   if (there?['receipt_file_id'] case final String fileId) {
-    return _receiptArrived(db, id, fileId);
+    return _receiptFound(db, id, fileId);
   }
   // Perhaps corrected elsewhere: the next read passes this on.
   if (there?['voided_at'] != null) return;
@@ -396,6 +521,65 @@ Future<void> _clearReceipt(
   StoreCashRepository.changes.value++;
 }
 
+/// The server has a file for the entry, and this device cannot tell whose. A
+/// photo that waits here goes on waiting, to be compared with it.
+Future<void> _receiptFound(Database db, String id, String fileId) async {
+  await db.rawUpdate(
+    'UPDATE $_table SET has_receipt=1, receipt_file_id=?, '
+    'receipt_clear_pending=0, receipt_error=NULL, receipt_state=CASE '
+    "WHEN $_receiptWaits THEN 'pending' ELSE 'uploaded' END "
+    'WHERE request_id=?',
+    [fileId, id],
+  );
+  StoreCashRepository.changes.value++;
+}
+
+/// Whether the photo waiting on [row] is the file the server holds. Throws
+/// when the server cannot be asked now.
+Future<void> _compareReceipt(
+  Database db,
+  SupabaseClient client,
+  String owner,
+  Map<String, Object?> row,
+  String fileId,
+) async {
+  final path = row['receipt_path'] as String?;
+  var same = false;
+  try {
+    final file = await client
+        .from('files')
+        .select('sha256_hex')
+        .eq('id', fileId)
+        .maybeSingle()
+        .timeout(StoreCashRepository._timeout);
+    same =
+        path != null &&
+        file?['sha256_hex'] == documentSha256(await File(path).readAsBytes());
+  } catch (e) {
+    if (isWaitingForConnection(e) ||
+        classifySyncError(e).kind == SyncErrorClass.transient) {
+      rethrow;
+    }
+    debugPrint('[StoreCash] receipt not compared: ${e.runtimeType}');
+  }
+  if (AppDatabase.instance.accountId != owner) return;
+  await db.update(
+    _table,
+    {
+      'receipt_state':
+          (same ? ReceiptState.uploaded : ReceiptState.refused).name,
+      'receipt_error': same ? null : _otherPhoto,
+    },
+    // Unless it was dropped or moved meanwhile.
+    where:
+        "request_id=? AND receipt_state='pending' AND receipt_path IS ? "
+        'AND receipt_file_id=?',
+    whereArgs: [row['request_id'], path, fileId],
+  );
+  StoreCashRepository.changes.value++;
+}
+
+/// The photo of this device was uploaded.
 Future<void> _receiptArrived(Database db, String id, String fileId) async {
   await db.update(
     _table,

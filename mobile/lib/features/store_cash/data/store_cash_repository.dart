@@ -52,6 +52,8 @@ class StoreCashRepository {
     'receipt_clear_pending': 'INTEGER NOT NULL DEFAULT 0',
     // On a correction made here: what it does with the photo (ReceiptChange).
     'receipt_change': 'TEXT',
+    // The server's photo, while receipt_path holds a refused one.
+    'receipt_server_path': 'TEXT',
   };
 
   /// Safe to call again, and inside a transaction.
@@ -296,7 +298,8 @@ class StoreCashRepository {
   static Future<void>? _running;
 
   /// Sends what waits. Never throws; joins a run in progress, then sends
-  /// what that one missed.
+  /// what that one missed. Photos follow in a run of their own, which nothing
+  /// waits for: see [StoreCashReceipts.photosDone].
   Future<void> flush(String owner) async {
     while (_running != null) {
       await _running;
@@ -308,6 +311,7 @@ class StoreCashRepository {
     } finally {
       if (identical(_running, run)) _running = null;
     }
+    await _startPhotos(owner);
   }
 
   /// Saves were made on this device; gives the server a moment to answer so
@@ -340,7 +344,7 @@ class StoreCashRepository {
         if (!await _send(db, client, owner, row, current)) return;
       }
       if (!current()) return;
-      await _sendReceipts(db, client, owner, current);
+      await _sendClears(db, client, owner, current);
     } catch (e) {
       debugPrint('[StoreCash] deferred: ${e.runtimeType}');
     }
@@ -608,6 +612,11 @@ class StoreCashRepository {
           local?['receipt_state'] == ReceiptState.pending.name ||
           local?['receipt_state'] == ReceiptState.refused.name ||
           local?['receipt_clear_pending'] == 1;
+      // Whose photo it is, the next photo run finds out.
+      final unknown =
+          fileId != null &&
+          local?['receipt_file_id'] == null &&
+          local?['receipt_state'] == ReceiptState.refused.name;
       final hasReceipt = receiptWaits
           ? local!['has_receipt']
           : read('has_receipt');
@@ -646,8 +655,11 @@ class StoreCashRepository {
         'amended': local?['amended'] ?? 0,
         'amend_pending': !voided && local?['amend_pending'] == 1 ? 1 : 0,
         'receipt_path': local?['receipt_path'],
-        'receipt_state': local?['receipt_state'] ?? ReceiptState.none.name,
-        'receipt_error': local?['receipt_error'],
+        'receipt_server_path': local?['receipt_server_path'],
+        'receipt_state': unknown
+            ? ReceiptState.pending.name
+            : local?['receipt_state'] ?? ReceiptState.none.name,
+        'receipt_error': unknown ? null : local?['receipt_error'],
         'receipt_clear_pending': local?['receipt_clear_pending'] ?? 0,
         'receipt_change': local?['receipt_change'],
       }, conflictAlgorithm: ConflictAlgorithm.replace);
