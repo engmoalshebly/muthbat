@@ -161,6 +161,7 @@ class _StoreCashViewState extends State<StoreCashView> {
         owner: widget.owner,
         businessId: widget.businessId,
         currencies: widget.currencies,
+        role: widget.role,
         initialKind: kind,
       ),
     );
