@@ -111,6 +111,28 @@ class CustomerLocalStore {
           );
   }
 
+  /// Whether the ledger stored for [summary]'s account is the one the server
+  /// now describes: same number of entries, balance and last entry.
+  Future<bool> ledgerMatches(
+    String owner,
+    CustomerBusinessSummary summary,
+  ) async {
+    final rows = await (await _db(owner)).query(
+      'customer_local_ledgers',
+      columns: ['summary'],
+      where: 'relationship=? AND currency=?',
+      whereArgs: [summary.businessCustomerId, summary.currencyCode],
+      limit: 1,
+    );
+    if (rows.isEmpty) return false;
+    final stored = CustomerBusinessSummary.fromMap(
+      jsonDecode(rows.single['summary'] as String) as Map<String, dynamic>,
+    );
+    return stored.entryCount == summary.entryCount &&
+        stored.currentBalance == summary.currentBalance &&
+        stored.lastEntryAt == summary.lastEntryAt;
+  }
+
   Future<({int ready, int total})> coverage(String owner) async {
     final db = await _db(owner);
     final rows = await db.rawQuery(

@@ -47,32 +47,69 @@ class CustomerRepository {
   final _outbox = CustomerOutbox();
   bool _flushing = false;
 
+  /// How long one queued action may take to send. A slow connection needs
+  /// more than a few seconds, and each action carries its own id, so a late
+  /// answer after giving up is harmless: the same request is sent again.
+  static const _sendTimeout = Duration(seconds: 20);
+
   /// Payment notices on their way, across every instance: several parts of the
   /// app send the same outbox, and two at once would each store the photo.
   static final _sendingNotices = <String>{};
   final local = CustomerLocalStore();
 
   /// Sync all relationships sequentially; navigation never waits for this.
-  Future<void> syncLocalLedgers(CustomerReadSnapshot home) async {
+  ///
+  /// Ledgers the server describes differently from the stored copy come
+  /// first, so on a connection that fails part-way what changed is already in.
+  /// With [changedOnly] the others are not downloaded at all: the routine
+  /// refresh then costs one small request while nothing has happened. A
+  /// confirmation or a dispute decision changes no count or balance, so the
+  /// caller still asks for everything when the server reports an event, and
+  /// every so often.
+  ///
+  /// A ledger that fails does not hold back the others, unless the connection
+  /// itself is gone; the first failure is thrown once the rest are done.
+  Future<void> syncLocalLedgers(
+    CustomerReadSnapshot home, {
+    bool changedOnly = false,
+  }) async {
     final owner = userId;
     if (owner == null) return;
     await local.saveHome(owner, home);
+    final changed = <CustomerBusinessSummary>[];
+    final same = <CustomerBusinessSummary>[];
     for (final summary in home.summaries) {
-      if (userId != owner) return;
-      // Each completed ledger is atomic. Refresh on every new home generation,
-      // including confirmations/dispute changes that don't change entry counts.
-      final snapshot = await fetchCompleteLedger(
-        businessCustomerId: summary.businessCustomerId,
-        currency: summary.currencyCode,
-      );
-      if (userId != owner) return;
-      await local.saveLedger(
-        owner,
-        snapshot,
-        relationship: summary.businessCustomerId,
-        currency: summary.currencyCode,
-      );
+      (await local.ledgerMatches(owner, summary) ? same : changed).add(summary);
     }
+    Object? firstError;
+    StackTrace? firstStack;
+    for (final summary in [...changed, if (!changedOnly) ...same]) {
+      if (userId != owner) return;
+      try {
+        // Each completed ledger is atomic.
+        final snapshot = await fetchCompleteLedger(
+          businessCustomerId: summary.businessCustomerId,
+          currency: summary.currencyCode,
+        );
+        if (userId != owner) return;
+        await local.saveLedger(
+          owner,
+          snapshot,
+          relationship: summary.businessCustomerId,
+          currency: summary.currencyCode,
+        );
+      } catch (error, stack) {
+        if (userId != owner ||
+            error is CloudSessionRequired ||
+            isNetworkError(error)) {
+          rethrow;
+        }
+        debugPrint('[CustomerRead] ledger skipped: ${error.runtimeType}');
+        firstError ??= error;
+        firstStack ??= stack;
+      }
+    }
+    if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
   }
 
   Future<List<Map<String, dynamic>>> pendingActions() async =>
@@ -188,7 +225,7 @@ class CustomerRepository {
                   'submit_customer_action',
                   params: {'p_request_id': action['id'], 'p_payload': payload},
                 )
-                .timeout(const Duration(seconds: 8));
+                .timeout(_sendTimeout);
             if (result is! Map || result['completed'] != true) {
               throw StateError('لم يؤكد الخادم اكتمال الطلب');
             }
@@ -264,7 +301,7 @@ class CustomerRepository {
           'p_entry_id': (payload['entry'] as Map?)?['id'],
         },
       )
-      .timeout(const Duration(seconds: 8));
+      .timeout(_sendTimeout);
 
   Future<void> discardShopRequest(String requestId) async {
     if (userId != null) await _outbox.discardShopRequest(userId!, requestId);
