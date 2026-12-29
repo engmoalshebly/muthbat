@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:muthbat/app/router/app_routes.dart';
+import 'package:muthbat/app/theme/app_colors.dart';
 import 'package:muthbat/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:muthbat/features/auth/presentation/widgets/workspace_switcher.dart';
 import 'package:muthbat/features/auth/presentation/workspace_navigation.dart';
@@ -255,4 +256,57 @@ void main() {
       await (await store.database).close();
     },
   );
+
+  testWidgets('every account wears the same brand green', (tester) async {
+    for (final kind in ['merchant', 'customer', 'local']) {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: WorkspaceSwitcherButton(currentKind: kind, name: 'محمد'),
+            ),
+          ),
+        ),
+      );
+      final avatar = tester.widget<CircleAvatar>(find.byType(CircleAvatar));
+      expect(avatar.backgroundColor, AppColors.primary, reason: kind);
+      final pill = tester.widget<Container>(
+        find
+            .ancestor(
+              of: find.text('عرض الحسابات'),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      expect((pill.decoration! as BoxDecoration).color, AppColors.primary);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WorkspaceChoiceList(
+            choices: const [
+              WorkspaceChoice('merchant', 'تاجر', ''),
+              WorkspaceChoice('customer', 'زبون', ''),
+              WorkspaceChoice('local', 'دفتر', ''),
+            ],
+            currentKind: 'merchant',
+            onSelect: (_) {},
+          ),
+        ),
+      ),
+    );
+    for (final icon in [
+      Icons.storefront_outlined,
+      Icons.person_outline_rounded,
+      Icons.menu_book_outlined,
+    ]) {
+      final box = tester.widget<Container>(
+        find
+            .ancestor(of: find.byIcon(icon), matching: find.byType(Container))
+            .first,
+      );
+      expect((box.decoration! as BoxDecoration).color, AppColors.primary);
+    }
+  });
 }

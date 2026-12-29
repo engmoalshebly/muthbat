@@ -16,7 +16,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:muthbat/core/security/cloud_session.dart';
 import 'package:muthbat/shared/widgets/offline_note.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../../app/router/app_routes.dart';
@@ -43,11 +42,14 @@ import '../controllers/customer_controller.dart';
 import 'customer_account_ledger_screen.dart';
 import 'customer_balance_overview.dart';
 import '../widgets/customer_offline_coverage.dart';
+import '../widgets/customer_recent_entries.dart';
 import '../widgets/customer_dispute_button.dart';
 import 'customer_entry_details_screen.dart';
 import 'customer_disputes_screen.dart';
 import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import '../../../profiles/presentation/profile_sharing_card.dart';
+import '../../../payment_notices/my_payments_screen.dart';
+import 'customer_requests_screen.dart';
 
 /// شاشة العميل الرئيسية — بيانات حقيقية من الخادم (customer_business_summary /
 /// customer_link_requests / ledger_timeline) بلا أي أرقام وهمية.
@@ -113,37 +115,6 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
     final diff = DateTime.now().difference(dt);
     if (diff.inDays < 30) return arabicSince(diff);
     return DateFormat('yyyy/MM/dd').format(dt);
-  }
-
-  Future<void> _respondLinkRequest(
-    CustomerLinkRequestModel request,
-    bool accept,
-  ) async {
-    if (_busyActions.contains(request.id)) return;
-    setState(() => _busyActions.add(request.id));
-
-    final success = await ref
-        .read(customerControllerProvider.notifier)
-        .respondToLinkRequest(request.id, accept);
-
-    if (mounted) {
-      setState(() => _busyActions.remove(request.id));
-      final error = ref.read(customerControllerProvider).errorMessage;
-      TopNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            success
-                ? 'حُفظ ردك على طلب الربط. راجع حالة الإرسال؛ الحفظ المحلي لا يعني اكتمال الربط.'
-                : (error ?? 'تعذر تنفيذ العملية — حاول مرة أخرى'),
-          ),
-          backgroundColor: success ? AppColors.success : AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      if (success || error != null) {
-        ref.read(customerControllerProvider.notifier).clearError();
-      }
-    }
   }
 
   Future<void> _openDispute(CustomerPendingEntry entry) async {
@@ -739,15 +710,12 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
           const SizedBox(height: 8),
           Text(
             state.linkRequests.isNotEmpty
-                ? 'راجع طلبات الربط أدناه. يظهر حسابك لدى المتجر بعد قبول الطلب، فترى عملياتك المسجلة وتستطيع الاعتراض عليها.'
+                ? 'راجع طلبات الربط من الشريط أدناه. يظهر حسابك لدى المتجر بعد قبول الطلب، فترى عملياتك المسجلة وتستطيع الاعتراض عليها.'
                 : 'عندما يضيفك متجر برقم هاتفك المتحقق منه، يصلك هنا طلب ربط. يظهر حسابك لديه بعد قبوله، فترى عملياتك المسجلة وتستطيع الاعتراض عليها.',
             style: AppTypography.bodySmall(color: AppColors.textSecondary),
             textAlign: TextAlign.center,
           ),
-          if (state.linkRequests.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            _buildLinkRequestsSection(state),
-          ],
+          const CustomerRequestsStrip(padding: EdgeInsets.only(top: 16)),
         ],
       );
     }
@@ -767,11 +735,24 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             child: _savedDataNote(state),
           ),
         if (_selectedTab == 0) ...[
+          const CustomerRequestsStrip(),
           _buildHomeShortcuts(state),
-          if (authState.userId != null)
+          if (authState.userId != null) ...[
             CustomerOfflineCoverage(owner: authState.userId!),
-          if (state.linkRequests.isNotEmpty) _buildLinkRequestsSection(state),
-          if (state.summaries.isNotEmpty) const ProfileSharingCard(),
+            CustomerRecentEntries(
+              owner: authState.userId!,
+              summaries: state.summaries,
+              onOpen: (store, entry) => Navigator.push(
+                context,
+                AppRoutes.accountPage(
+                  builder: (_) => CustomerAccountLedgerScreen(
+                    summary: store,
+                    focusEntryId: '${entry['id']}',
+                  ),
+                ),
+              ),
+            ),
+          ],
           _buildHomeBusinesses(state),
         ] else if (_selectedTab == 1) ...[
           _buildBusinessesSection(state),
@@ -835,10 +816,11 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
 
   Widget _buildHomeShortcuts(CustomerHomeState state) {
     final pending = state.pendingEntries.length;
+    final payments = ref.watch(openPaymentNoticesProvider).valueOrNull ?? 0;
     return Padding(
       padding: const EdgeInsets.only(top: 16, bottom: 4),
       child: ServiceGrid(
-        columns: 4,
+        columns: 5,
         items: [
           ServiceItem(
             label: 'بقالاتي',
@@ -854,9 +836,20 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
             onTap: () => setState(() => _selectedTab = 2),
           ),
           ServiceItem(
+            label: 'سداداتي',
+            icon: AppIcons.payment,
+            accent: AppColors.paymentGreen,
+            badge: payments > 0 ? '$payments' : null,
+            onTap: () => MyPaymentsScreen.open(
+              context,
+              summaries: state.summaries,
+              actions: ref.read(customerRepositoryProvider),
+            ),
+          ),
+          ServiceItem(
             label: 'مراسلة المحل',
             icon: Icons.forum_outlined,
-            accent: AppColors.paymentGreen,
+            accent: AppColors.info,
             onTap: () => ShopRequestsScreen.openCustomer(
               context,
               targets: _shopTargets(state),
@@ -1412,30 +1405,6 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen>
       ],
     ),
   );
-
-  /// طلبات الربط الحقيقية مع زري قبول/رفض
-  Widget _buildLinkRequestsSection(CustomerHomeState state) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'طلبات ربط بانتظار ردك (${state.linkRequests.length})',
-            style: AppTypography.titleMedium(color: AppColors.textPrimary),
-          ),
-          const SizedBox(height: 10),
-          for (final request in state.linkRequests)
-            LinkRequestCard(
-              key: ValueKey(request.id),
-              request: request,
-              busy: _busyActions.contains(request.id),
-              onAnswer: (accept) => _respondLinkRequest(request, accept),
-            ).animate().fadeIn(duration: 200.ms),
-        ],
-      ),
-    );
-  }
 
   /// قائمة المحلات المرتبطة الحقيقية
   Widget _buildBusinessesSection(CustomerHomeState state) {

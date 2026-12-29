@@ -8,6 +8,8 @@ import 'package:muthbat/features/auth/presentation/controllers/auth_controller.d
 import 'package:muthbat/features/customer/data/models/customer_summary_model.dart';
 import 'package:muthbat/features/customer/presentation/controllers/customer_controller.dart';
 import 'package:muthbat/features/customer/presentation/screens/customer_home_screen.dart';
+import 'package:muthbat/features/customer/presentation/screens/customer_requests_screen.dart';
+import 'package:muthbat/features/payment_notices/my_payments_screen.dart';
 import 'package:muthbat/features/profiles/data/profile_sharing.dart';
 import 'package:muthbat/features/profiles/presentation/profile_sharing_card.dart';
 
@@ -66,6 +68,13 @@ class _Customer extends StateNotifier<CustomerHomeState>
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
 }
 
+class _Pushes extends NavigatorObserver {
+  final names = <String?>[];
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      names.add(route.settings.name);
+}
+
 const _summary = CustomerBusinessSummary(
   businessCustomerId: 'c1',
   businessId: 'b1',
@@ -88,7 +97,11 @@ const _no = ProfileSharing(answered: true, shared: false);
 
 void main() {
   late List<String> log;
-  setUp(() => log = []);
+  late _Pushes pushes;
+  setUp(() {
+    log = [];
+    pushes = _Pushes();
+  });
 
   Future<_Access> open(
     WidgetTester tester,
@@ -96,9 +109,11 @@ void main() {
     bool linked = true,
     bool requested = false,
     int tab = 0,
+    bool page = true,
+    Size size = const Size(400, 2400),
   }) async {
     tester.view
-      ..physicalSize = const Size(400, 2400)
+      ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final access = _Access(sharing, log: log);
@@ -106,6 +121,7 @@ void main() {
       ProviderScope(
         overrides: [
           profileSharingAccessProvider.overrideWithValue(access),
+          openPaymentNoticesProvider.overrideWith((_) => 2),
           authControllerProvider.overrideWith((_) => _Auth()),
           customerControllerProvider.overrideWith(
             (_) => _Customer(
@@ -123,13 +139,68 @@ void main() {
           theme: AppTheme.lightTheme,
           builder: (_, child) =>
               Directionality(textDirection: TextDirection.rtl, child: child!),
-          home: CustomerHomeScreen(initialTab: tab),
+          navigatorObservers: [pushes],
+          // Requests are answered on their own page, one tap from the home
+          // page; that tap is guarded by the account, so the page is opened
+          // here directly.
+          home: page && tab == 0
+              ? const CustomerRequestsScreen()
+              : CustomerHomeScreen(initialTab: tab),
         ),
       ),
     );
     await tester.pumpAndSettle();
     return access;
   }
+
+  testWidgets('the home page shows one line, not the requests themselves', (
+    tester,
+  ) async {
+    await open(tester, _unanswered, requested: true, page: false);
+    expect(find.text('طلبان بانتظار ردك'), findsOneWidget);
+    expect(
+      find.text('ربط من بقالة الأمانة • سؤال عن ظهور بياناتك'),
+      findsOneWidget,
+    );
+    expect(find.text('قبول الربط'), findsNothing);
+    expect(find.text(_question), findsNothing);
+    await tester.tap(find.text('طلبان بانتظار ردك'));
+    await tester.pumpAndSettle();
+    expect(pushes.names.last, '/account-screen');
+  });
+
+  testWidgets('the payments button shows how many are not settled', (
+    tester,
+  ) async {
+    await open(tester, _yes, page: false);
+    expect(find.text('سداداتي'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+  });
+
+  testWidgets('the home page fits a narrow phone', (tester) async {
+    await open(
+      tester,
+      _unanswered,
+      requested: true,
+      page: false,
+      size: const Size(320, 2400),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('طلبان بانتظار ردك'), findsOneWidget);
+  });
+
+  testWidgets('the line takes no room when nothing waits', (tester) async {
+    await open(tester, _yes, page: false);
+    expect(find.textContaining('بانتظار ردك'), findsNothing);
+    expect(find.byIcon(Icons.inbox_outlined), findsNothing);
+  });
+
+  testWidgets('the page says so once everything was answered', (tester) async {
+    await open(tester, _unanswered);
+    await tester.tap(find.text('موافق'));
+    await tester.pumpAndSettle();
+    expect(find.text('لا توجد طلبات بانتظار ردك'), findsOneWidget);
+  });
 
   testWidgets('the card asks once: «ليس الآن» saves a no and hides it', (
     tester,

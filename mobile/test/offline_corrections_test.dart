@@ -787,7 +787,7 @@ void main() {
     await store.lockAccount();
     await store.bindAccount(account);
     expect((await store.database).path, path);
-    expect(await (await store.database).getVersion(), 15);
+    expect(await (await store.database).getVersion(), 16);
     expect(await balance(), 100);
     await amend(70);
     expect(await balance(), 70);

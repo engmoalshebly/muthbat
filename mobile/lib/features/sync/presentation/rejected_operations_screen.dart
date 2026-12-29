@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_decorations.dart';
 import '../../../app/theme/app_icons.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/sync/sync_engine.dart';
@@ -160,7 +161,16 @@ class _RejectedOperationCard extends StatelessWidget {
     final isPlanLimit = isPlanLimitRejection(rawError, code: code);
     final error = rejectionReason(rawError, code: code, command: command);
     final name = operation['customer_name'] as String?;
+    final storeName = (operation['store_name'] as String?)?.trim() ?? '';
     final dependents = operation['dependent_count'] as num? ?? 0;
+    // The code only helps when the reason is not put in words.
+    final explained =
+        error != rawError?.trim() && error != _unexplainedRejection;
+    // Sending it again cannot succeed, so removing it is the only way on.
+    final neverAccepted = isReplyRefusedByRole(command, rawError);
+    final reply = command == disputeReplyCommand
+        ? (payload['p_message'] as String?)?.trim() ?? ''
+        : '';
     return Card(
       color: AppColors.errorLight,
       child: Padding(
@@ -183,14 +193,50 @@ class _RejectedOperationCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
+            // The list holds the work of every store, not only the open one.
+            if (storeName.isNotEmpty || neverAccepted) ...[
+              Text(
+                storeName.isNotEmpty
+                    ? 'المتجر: $storeName'
+                    : 'المتجر: متجر غادرته أو لم تعد بياناته على هذا الهاتف',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 6),
+            ],
             if (name != null)
               Text(name, style: const TextStyle(fontWeight: FontWeight.w500)),
+            if (reply.isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(AppSpace.md),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(
+                    AppDecorations.radiusControl,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'نص الرد',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 2),
+                    // Whole and selectable: it may be worth copying before
+                    // it is removed.
+                    SelectableText(reply),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             Text(error, maxLines: 4, overflow: TextOverflow.ellipsis),
             if (dependents > 0)
               Text(
                 '$dependents عمليات تابعة محفوظة محليًا تنتظر نجاح هذه العملية.',
               ),
-            if (code != null) ...[
+            if (code != null && !explained) ...[
               const SizedBox(height: 4),
               Text(
                 'رمز الخطأ: $code',
@@ -236,13 +282,11 @@ class _RejectedOperationCard extends StatelessWidget {
                     )
                   else if (_correctionDialogs.containsKey(command) &&
                       code != 'dependency_failed')
-                    TextButton(
-                      onPressed: () => _confirmDiscardCorrection(
-                        context,
-                        requestId,
-                        _correctionDialogs[command]!,
-                      ),
-                      child: Text(_correctionDialogs[command]!.action),
+                    _correctionButton(
+                      context,
+                      requestId,
+                      _correctionDialogs[command]!,
+                      primary: neverAccepted,
                     )
                   else if (isFinancialSyncCommand(command) &&
                       code != 'dependency_failed')
@@ -266,15 +310,16 @@ class _RejectedOperationCard extends StatelessWidget {
                       ),
                       child: const Text('تجاهل التعديل'),
                     ),
-                  FilledButton.icon(
-                    onPressed: () => onRetry(requestId),
-                    icon: const Icon(AppIcons.sync),
-                    label: Text(
-                      code == 'dependency_failed'
-                          ? 'إعادة محاولة العملية الأصلية'
-                          : 'إعادة المحاولة',
+                  if (!neverAccepted)
+                    FilledButton.icon(
+                      onPressed: () => onRetry(requestId),
+                      icon: const Icon(AppIcons.sync),
+                      label: Text(
+                        code == 'dependency_failed'
+                            ? 'إعادة محاولة العملية الأصلية'
+                            : 'إعادة المحاولة',
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -366,6 +411,13 @@ class _RejectedOperationCard extends StatelessWidget {
               'رفض الخادم هذا التعديل، فبقي القيد الأصلي والرصيد كما كانا. '
               'سيُحذف التعديل من هذا الجهاز، ويمكنك تعديل القيد من جديد.',
         ),
+        disputeReplyCommand: (
+          action: 'حذف الرد',
+          title: 'حذف الرد المرفوض؟',
+          text:
+              'رفض الخادم هذا الرد، فلم يصل إلى العميل. سيُحذف من هذا الجهاز، '
+              'ولا يتغير بذلك أي قيد أو رصيد.',
+        ),
         disputeDecisionCommand: (
           action: 'حذف القرار',
           title: 'حذف القرار المرفوض؟',
@@ -374,6 +426,18 @@ class _RejectedOperationCard extends StatelessWidget {
               'من هذا الجهاز، ويمكنك اتخاذ قرار جديد ما دام الاعتراض مفتوحًا.',
         ),
       };
+
+  Widget _correctionButton(
+    BuildContext context,
+    String requestId,
+    ({String action, String title, String text}) dialog, {
+    required bool primary,
+  }) {
+    void confirm() => _confirmDiscardCorrection(context, requestId, dialog);
+    return primary
+        ? FilledButton(onPressed: confirm, child: Text(dialog.action))
+        : TextButton(onPressed: confirm, child: Text(dialog.action));
+  }
 
   Future<void> _confirmDiscardCorrection(
     BuildContext context,
@@ -448,7 +512,7 @@ class _RejectedOperationCard extends StatelessWidget {
 
   static String _label(String command, Map<String, dynamic> payload) =>
       switch (command) {
-        'add_dispute_message' => 'رد على اعتراض بانتظار الإرسال',
+        'add_dispute_message' => 'رد على اعتراض مرفوض',
         'update_business_profile' => 'تحديث بيانات المؤسسة',
         customerProfileCommand => switch (payload['p_action']) {
           'archive' => 'أرشفة عميل مرفوضة',
@@ -477,6 +541,14 @@ bool isPlanLimitRejection(String? serverError, {String? code}) =>
     (serverError ?? '').contains('plan_limit_reached') ||
     (serverError ?? '').contains('plan_feature_unavailable');
 
+/// Whether the server refused a dispute reply because of the sender's role in
+/// the store, or because they left it.
+bool isReplyRefusedByRole(String? command, String? serverError) =>
+    command == disputeReplyCommand &&
+    (serverError ?? '').contains('Not authorized as merchant');
+
+const _unexplainedRejection = 'رفض الخادم العملية';
+
 /// The server's reason for refusing an operation, in words the merchant can
 /// act on. Unknown reasons are shown as the server sent them.
 String rejectionReason(String? serverError, {String? code, String? command}) {
@@ -489,7 +561,11 @@ String rejectionReason(String? serverError, {String? code, String? command}) {
   if (isPlanLimitRejection(text, code: code)) {
     return 'وصلت إلى حد خطة المتجر الحالية. بعد ترقية الخطة من «خطتي» أعد المحاولة.';
   }
-  if (text.isEmpty) return 'رفض الخادم العملية';
+  if (isReplyRefusedByRole(command, text)) {
+    return 'دورك في المتجر لا يسمح بالرد على الاعتراضات، أو لم تعد عضوًا '
+        'فيه. احذف الرد من هنا.';
+  }
+  if (text.isEmpty) return _unexplainedRejection;
   const known = {
     'Accounting period is closed':
         'تاريخ العملية يقع في فترة محاسبية مقفلة، فلا يقبلها الخادم. سجّلها من جديد بتاريخ اليوم.',

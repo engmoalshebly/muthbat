@@ -10,7 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../widgets/customer_dispute_button.dart';
 import '../../../../shared/widgets/ledger_entry_items_section.dart';
+import '../../../merchant/data/entry_attachment_repository.dart';
 import '../../../merchant/presentation/widgets/amend_entry_sheet.dart';
+import '../../../merchant/presentation/widgets/entry_attachment_section.dart';
 
 /// Read-only customer receipt. No merchant mutation controls are exposed.
 class CustomerEntryDetailsScreen extends ConsumerWidget {
@@ -19,10 +21,14 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
     required this.businessName,
     required this.entry,
     this.ownerId,
+    this.loadAttachment,
   });
   final String businessName;
   final Map<String, dynamic> entry;
   final String? ownerId;
+
+  /// Replaces [EntryAttachmentRepository.remoteUrl] in tests.
+  final Future<String?> Function(String entryId)? loadAttachment;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -57,6 +63,7 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
     );
     final accent = AppColors.transactionColor(entryType);
     final reference = entry['id']?.toString() ?? '';
+    final dueDate = formatDueDate(entry['due_date']) ?? '';
     return Scaffold(
       backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
@@ -175,6 +182,51 @@ class CustomerEntryDetailsScreen extends ConsumerWidget {
               ),
             ),
           ),
+          if (dueDate.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _card(
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.event_outlined,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'تاريخ الاستحقاق',
+                      style: TextStyle(
+                        fontSize: AppTypeSize.label,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    dueDate,
+                    textDirection: TextDirection.ltr,
+                    style: const TextStyle(
+                      fontSize: AppTypeSize.label,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (reference.isNotEmpty)
+            EntryAttachmentSection.whenPresent(
+              key: ValueKey('attachment-$reference'),
+              find: () =>
+                  (loadAttachment ?? EntryAttachmentRepository().remoteUrl)(
+                    reference,
+                  ),
+              header: Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: _sectionLabel('المرفق'),
+              ),
+            ),
           if (note.isNotEmpty || resolvedAt != null) ...[
             const SizedBox(height: 12),
             _sectionLabel('رد المتجر على الاعتراض'),

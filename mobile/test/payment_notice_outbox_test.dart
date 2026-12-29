@@ -28,6 +28,7 @@ void main() {
   var uploadStatus = 201;
   Map<String, Object?>? submitError;
   Completer<void>? actionGate, actionStarted;
+  List<Map<String, dynamic>> Function(Uri)? noticeRows;
 
   Future<http.Response> server(http.Request request) async {
     http.Response respond(Object? data, [int status = 200]) => http.Response(
@@ -72,6 +73,7 @@ void main() {
         }
         return respond({'completed': true});
       case 'payment_notices':
+        if (noticeRows case final rows?) return respond(rows(request.url));
         return respond([
           {'receipt_file_id': receiptThere ? 'file' : null},
         ]);
@@ -170,6 +172,35 @@ void main() {
     expect(calls, contains('finalize-document-upload'));
     expect(await customer.pendingActions(), isEmpty);
     expect(kept.existsSync(), isFalse, reason: 'sent, so not kept');
+  });
+
+  test('an old notice still waiting is not lost behind newer ones', () async {
+    Map<String, dynamic> row(String id, String status, int day) => {
+      'id': id,
+      'client_request_id': id,
+      'business_customer_id': account,
+      'amount': 100,
+      'currency_code': 'YER',
+      'created_at': DateTime.utc(2026, 12, day).toIso8601String(),
+      'status': status,
+    };
+    // The history page is full of newer notices; the waiting one is older.
+    noticeRows = (url) => url.query.contains('status=eq.pending')
+        ? [row('old-waiting', 'pending', 1), row('new-waiting', 'pending', 20)]
+        : [row('new-waiting', 'pending', 20), row('settled', 'confirmed', 19)];
+    addTearDown(() => noticeRows = null);
+    for (final read in [notices.mineAll(), notices.mine(account)]) {
+      expect((await read).map((n) => n.id), [
+        'new-waiting',
+        'settled',
+        'old-waiting',
+      ]);
+    }
+    // And it is still there from what was saved, without a connection.
+    expect(
+      (await notices.mineAll(refresh: false)).where((n) => n.isPending),
+      hasLength(2),
+    );
   });
 
   test('two parts of the app sending at once deliver the photo once', () async {

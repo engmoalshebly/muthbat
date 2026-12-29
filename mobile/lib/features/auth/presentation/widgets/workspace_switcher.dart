@@ -18,7 +18,6 @@ class WorkspaceChoice {
     'customer' => Icons.person_outline_rounded,
     _ => Icons.menu_book_outlined,
   };
-  Color get accent => AppColors.workspace(kind);
   bool get cloud => kind != 'local';
   bool matches(String current, String? notebookId) =>
       kind == current && (kind != 'local' || notebook?['id'] == notebookId);
@@ -77,7 +76,9 @@ class WorkspaceSwitcherButton extends StatelessWidget {
         : (display.isEmpty || display == 'حساب العميل' || display == 'التاجر'
               ? 'أهلًا وسهلًا'
               : 'أهلًا وسهلًا، ${display.split(RegExp(r'\s+')).first}');
-    final accent = AppColors.workspace(currentKind);
+    // Every account wears the app's own green; the page itself and the
+    // icons in the list tell them apart.
+    const accent = AppColors.primary;
     return Tooltip(
       message: 'تبديل الحساب',
       child: Material(
@@ -525,7 +526,7 @@ class WorkspaceChoiceList extends StatelessWidget {
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: choice.accent,
+                    color: AppColors.primary,
                     borderRadius: BorderRadius.circular(
                       AppDecorations.radiusControl,
                     ),

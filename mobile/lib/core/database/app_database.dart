@@ -234,6 +234,7 @@ class AppDatabase {
         return;
       }
       await StoreCashRepository.createTable(txn);
+      await _dropQueuedWorkOfBusiness(txn, businessId);
       await txn.rawDelete(
         'DELETE FROM local_dispute_messages WHERE dispute_id IN '
         '(SELECT id FROM local_disputes WHERE business_id=?)',
@@ -273,6 +274,62 @@ class AppDatabase {
     });
   }
 
+  /// Removes what is still queued for a store the account no longer belongs
+  /// to. The server refuses every one of these commands, and with the store's
+  /// data gone from the device they could be neither corrected nor explained:
+  /// they would stay in the rejected list of whatever store is opened next.
+  Future<void> _dropQueuedWorkOfBusiness(
+    Transaction txn,
+    String businessId,
+  ) async {
+    final ids = <String>{businessId};
+    for (final table in const [
+      'local_business_customers',
+      'local_ledger_entries',
+      'local_disputes',
+    ]) {
+      final rows = await txn.query(
+        table,
+        columns: ['id'],
+        where: 'business_id=?',
+        whereArgs: [businessId],
+      );
+      ids.addAll(rows.map((row) => row['id'] as String));
+    }
+    final queue = await txn.query(
+      'offline_mutations_queue',
+      columns: ['client_request_id', 'local_ref_id', 'payload_json'],
+    );
+    final requests = <String>{};
+    for (final row in queue) {
+      var named = ids.contains(row['local_ref_id']);
+      if (!named) {
+        try {
+          final payload = jsonDecode(row['payload_json'] as String);
+          named =
+              payload is Map &&
+              payload.values.any(
+                (value) => value is String && ids.contains(value),
+              );
+        } on FormatException {
+          named = false;
+        }
+      }
+      if (!named) continue;
+      final request = row['client_request_id'] as String;
+      requests
+        ..add(request)
+        ..addAll(await _mutationDescendants(txn, request));
+    }
+    for (final request in requests) {
+      await txn.delete(
+        'offline_mutations_queue',
+        where: 'client_request_id=?',
+        whereArgs: [request],
+      );
+    }
+  }
+
   /// Whether a currency change recorded before queue row [queueId] has not
   /// reached the server yet. An entry in a newly enabled currency must not
   /// overtake it, or the server refuses the entry for good.
@@ -292,7 +349,7 @@ class AppDatabase {
   static final AppDatabase instance = AppDatabase._();
 
   static const String _dbName = 'muthbat_offline_ledger.db';
-  static const int _dbVersion = 15;
+  static const int _dbVersion = 16;
 
   static const _uuid = Uuid();
   final DbEncryptionKeyStore _keyStore = DbEncryptionKeyStore();
@@ -683,6 +740,22 @@ class AppDatabase {
     if (oldVersion < 13) await _migrateToV13(db, existingQueue: true);
     if (oldVersion < 14) await _migrateToV14(db);
     if (oldVersion < 15) await _migrateToV15(db);
+    if (oldVersion < 16) await _migrateToV16(db);
+  }
+
+  /// v16: entries are found by customer and by store, newest first, without
+  /// reading the whole table or sorting it.
+  Future<void> _migrateToV16(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_local_entries_customer_time '
+      'ON local_ledger_entries'
+      '(business_customer_id, occurred_at DESC, created_at DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_local_entries_business_time '
+      'ON local_ledger_entries'
+      '(business_id, occurred_at DESC, created_at DESC)',
+    );
   }
 
   /// v15: amendments of entries, both those waiting to be sent and a copy of
@@ -1325,6 +1398,7 @@ class AppDatabase {
     await _migrateToV10(db);
     await _migrateToV14(db);
     await _migrateToV15(db);
+    await _migrateToV16(db);
   }
 
   Future<void> saveLedgerEntryItems(
@@ -4139,7 +4213,7 @@ class AppDatabase {
 
   Future<List<Map<String, dynamic>>> getDeadLetterMutations() async {
     final db = await database;
-    return db.rawQuery(
+    final rows = await db.rawQuery(
       '''SELECT q.*,
       (SELECT local_display_name FROM local_business_customers
         WHERE id=COALESCE(${_commandCustomerSql('q')},q.local_ref_id)) AS customer_name,
@@ -4148,6 +4222,42 @@ class AppDatabase {
         WHERE e.business_customer_id=q.local_ref_id AND e.sync_status != 'synced') AS customer_entry_count
       FROM offline_mutations_queue q WHERE q.status='dead_letter' ORDER BY q.id ASC''',
     );
+    return [
+      for (final row in rows) {...row, 'store_name': await _storeName(db, row)},
+    ];
+  }
+
+  /// The store a queued command was meant for. The list covers every store of
+  /// the account, not only the open one. Null once the store's data has left
+  /// this device, as happens after leaving it.
+  Future<String?> _storeName(Database db, Map<String, dynamic> command) async {
+    Object? payload;
+    try {
+      payload = jsonDecode(command['payload_json'] as String);
+    } on FormatException {
+      payload = null;
+    }
+    final named = payload is Map ? payload : const {};
+    final ref = command['local_ref_id'];
+    final rows = await db.rawQuery(
+      '''SELECT name FROM local_businesses WHERE id=COALESCE(
+        (SELECT id FROM local_businesses WHERE id IN (?,?)),
+        (SELECT business_id FROM local_disputes WHERE id IN (?,?)),
+        (SELECT business_id FROM local_ledger_entries
+          WHERE id=? OR client_request_id=?),
+        (SELECT business_id FROM local_business_customers WHERE id IN (?,?)))''',
+      [
+        named['p_business_id'] ?? '',
+        ref ?? '',
+        named['p_dispute_id'] ?? '',
+        ref ?? '',
+        ref ?? '',
+        command['client_request_id'],
+        named['p_business_customer_id'] ?? '',
+        ref ?? '',
+      ],
+    );
+    return rows.isEmpty ? null : rows.first['name'] as String?;
   }
 
   Future<Map<String, dynamic>?> getMutationByClientRequestId(
@@ -4262,6 +4372,7 @@ class AppDatabase {
       if (!isFinancialSyncCommand(command) &&
           !isCustomerCreationCommand(command) &&
           command != disputeDecisionCommand &&
+          command != disputeReplyCommand &&
           command != customerProfileCommand) {
         throw StateError('نوع العملية غير معروف ولا يمكن حذفه بأمان.');
       }

@@ -111,6 +111,28 @@ class CustomerLocalStore {
           );
   }
 
+  /// Whether the ledger stored for [summary]'s account is the one the server
+  /// now describes: same number of entries, balance and last entry.
+  Future<bool> ledgerMatches(
+    String owner,
+    CustomerBusinessSummary summary,
+  ) async {
+    final rows = await (await _db(owner)).query(
+      'customer_local_ledgers',
+      columns: ['summary'],
+      where: 'relationship=? AND currency=?',
+      whereArgs: [summary.businessCustomerId, summary.currencyCode],
+      limit: 1,
+    );
+    if (rows.isEmpty) return false;
+    final stored = CustomerBusinessSummary.fromMap(
+      jsonDecode(rows.single['summary'] as String) as Map<String, dynamic>,
+    );
+    return stored.entryCount == summary.entryCount &&
+        stored.currentBalance == summary.currentBalance &&
+        stored.lastEntryAt == summary.lastEntryAt;
+  }
+
   Future<({int ready, int total})> coverage(String owner) async {
     final db = await _db(owner);
     final rows = await db.rawQuery(
@@ -240,6 +262,23 @@ class CustomerLocalStore {
             .toList(),
       );
     });
+  }
+
+  /// The newest saved entries across every store, newest first.
+  Future<List<Map<String, dynamic>>> recent(
+    String owner, {
+    int limit = 5,
+  }) async {
+    final rows = await (await _db(owner)).query(
+      'customer_local_entries',
+      columns: ['document'],
+      orderBy: 'occurred_at DESC,id DESC',
+      limit: limit,
+    );
+    return [
+      for (final row in rows)
+        Map<String, dynamic>.from(jsonDecode(row['document'] as String)),
+    ];
   }
 
   Future<Map<String, dynamic>?> entry(String owner, String id) async {

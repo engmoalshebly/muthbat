@@ -19,6 +19,8 @@ class SyncStatusBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return StreamBuilder<SyncProgress>(
       stream: SyncEngine.instance.progressStream,
+      // The stream does not repeat its last event to a new screen.
+      initialData: SyncEngine.instance.latestProgress,
       builder: (context, snapshot) {
         final progress = snapshot.data;
 

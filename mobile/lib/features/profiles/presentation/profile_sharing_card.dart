@@ -6,8 +6,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_decorations.dart';
-import '../../../app/theme/app_icons.dart';
-import '../../../app/theme/app_scale.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/config/supabase_config.dart';
 import '../../../core/database/pending_settings.dart';
@@ -92,7 +90,8 @@ class ProfileSharingNotifier extends StateNotifier<ProfileSharing?> {
   }
 }
 
-/// Asks a linked customer once whether stores may see their profile.
+/// Asks a linked customer once whether stores may see their profile; one of
+/// the rows on the requests page.
 class ProfileSharingCard extends ConsumerStatefulWidget {
   const ProfileSharingCard({super.key});
 
@@ -113,45 +112,89 @@ class _ProfileSharingCardState extends ConsumerState<ProfileSharingCard> {
   Widget build(BuildContext context) {
     final sharing = ref.watch(profileSharingProvider);
     if (sharing == null || sharing.answered) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Container(
-        padding: const EdgeInsets.all(AppSpace.lg),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceLight,
-          borderRadius: AppDecorations.roundedMedium,
-          border: Border.all(color: AppColors.borderLight),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('هل تريد أن تعرفك متاجرك؟', style: AppTypography.titleSmall()),
-            const SizedBox(height: 4),
-            Text(
-              'عند الموافقة ترى المتاجر المربوطة بك اسمك وصورتك ومدينتك. '
-              'يمكنك إيقاف ذلك في أي وقت من الإعدادات.',
-              style: AppTypography.bodySmall(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                FilledButton(
-                  onPressed: _saving ? null : () => _answer(true),
-                  child: const Text('موافق'),
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: _requestSurface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _RequestIcon(Icons.badge_outlined),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'هل تريد أن تعرفك متاجرك؟',
+                      style: AppTypography.titleSmall(),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'عند الموافقة ترى المتاجر المربوطة بك اسمك وصورتك ومدينتك. '
+                      'يمكنك إيقاف ذلك في أي وقت من الإعدادات.',
+                      style: AppTypography.caption(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
-                TextButton(
-                  onPressed: _saving ? null : () => _answer(false),
-                  child: const Text('ليس الآن'),
-                ),
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              FilledButton(
+                style: _compactButton,
+                onPressed: _saving ? null : () => _answer(true),
+                child: const Text('موافق'),
+              ),
+              TextButton(
+                style: _compactButton,
+                onPressed: _saving ? null : () => _answer(false),
+                child: const Text('ليس الآن'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
+}
+
+/// The quiet white surface every waiting request sits on.
+final _requestSurface = BoxDecoration(
+  color: AppColors.white,
+  borderRadius: AppDecorations.roundedMedium,
+  border: Border.all(color: AppColors.borderLight),
+);
+
+const _compactButton = ButtonStyle(
+  minimumSize: WidgetStatePropertyAll(Size(0, 36)),
+  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18)),
+  visualDensity: VisualDensity.compact,
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
+class _RequestIcon extends StatelessWidget {
+  const _RequestIcon(this.icon);
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 40,
+    height: 40,
+    decoration: BoxDecoration(
+      color: AppColors.primary.withValues(alpha: .08),
+      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
+    ),
+    child: Icon(icon, size: 20, color: AppColors.primary),
+  );
 }
 
 /// The same choice in the settings, where it can be changed at any time.
@@ -229,17 +272,10 @@ class _LinkRequestCardState extends ConsumerState<LinkRequestCard> {
       request.businessType,
       request.businessCity,
     ].map((v) => v?.trim() ?? '').where((v) => v.isNotEmpty).join(' • ');
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-    );
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(AppSpace.lg),
-      decoration: BoxDecoration(
-        color: AppColors.accentGold.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(AppDecorations.radiusSheet),
-        border: Border.all(color: AppColors.accentGold.withValues(alpha: 0.3)),
-      ),
+      padding: const EdgeInsets.all(12),
+      decoration: _requestSurface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -248,7 +284,7 @@ class _LinkRequestCardState extends ConsumerState<LinkRequestCard> {
               BusinessLogoAvatar(
                 name: request.businessName,
                 path: request.businessLogoPath ?? '',
-                size: 48,
+                size: 40,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -258,7 +294,7 @@ class _LinkRequestCardState extends ConsumerState<LinkRequestCard> {
                     Text(
                       request.businessName,
                       style: AppTypography.titleSmall(
-                        color: AppColors.primaryDark,
+                        color: AppColors.textPrimary,
                       ),
                     ),
                     if (about.isNotEmpty)
@@ -275,13 +311,13 @@ class _LinkRequestCardState extends ConsumerState<LinkRequestCard> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Text(
             'يرغب هذا المتجر بربط حسابك لعرض الحركات والديون. الربط لا يعني الإقرار بصحة العمليات.',
             style: AppTypography.caption(color: AppColors.textSecondary),
           ),
           // Not known yet whether they were asked before: nothing is guessed,
-          // and the card on the home page asks later.
+          // and the question is asked later on its own.
           if (sharing != null)
             CheckboxListTile(
               value: _choice(sharing),
@@ -291,6 +327,7 @@ class _LinkRequestCardState extends ConsumerState<LinkRequestCard> {
               controlAffinity: ListTileControlAffinity.leading,
               contentPadding: EdgeInsets.zero,
               dense: true,
+              visualDensity: VisualDensity.compact,
               title: Text(
                 'سيرى المتجر اسمك وصورتك ومدينتك',
                 style: AppTypography.bodySmall(color: AppColors.textPrimary),
@@ -300,33 +337,27 @@ class _LinkRequestCardState extends ConsumerState<LinkRequestCard> {
                 style: AppTypography.caption(color: AppColors.textMuted),
               ),
             ),
-          const SizedBox(height: 10),
-          Row(
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
             children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: busy ? null : _accept,
-                  icon: const Icon(AppIcons.check, size: 16),
-                  label: const Text('قبول الربط'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.paymentGreen,
-                    foregroundColor: AppColors.white,
-                    shape: shape,
-                  ),
-                ),
+              FilledButton(
+                style: _compactButton,
+                onPressed: busy ? null : _accept,
+                child: const Text('قبول الربط'),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: busy ? null : () => widget.onAnswer(false),
-                  icon: const Icon(AppIcons.close, size: 16),
-                  label: const Text('رفض'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.debtRed,
-                    side: const BorderSide(color: AppColors.debtRed),
-                    shape: shape,
+              OutlinedButton(
+                style: _compactButton.copyWith(
+                  foregroundColor: const WidgetStatePropertyAll(
+                    AppColors.textSecondary,
+                  ),
+                  side: const WidgetStatePropertyAll(
+                    BorderSide(color: AppColors.borderLight),
                   ),
                 ),
+                onPressed: busy ? null : () => widget.onAnswer(false),
+                child: const Text('رفض'),
               ),
             ],
           ),

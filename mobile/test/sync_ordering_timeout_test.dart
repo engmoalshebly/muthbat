@@ -17,10 +17,13 @@ void main() {
   const business = 'f2000000-0000-0000-0000-000000000002';
   const customerA = 'f2000000-0000-0000-0000-000000000003';
   const customerB = 'f2000000-0000-0000-0000-000000000004';
+  const customerC = 'f2000000-0000-0000-0000-000000000005';
 
   late SupabaseClient client;
   late SyncEngine engine;
   final sentEntries = <String>[];
+  var entryRequests = 0;
+  var pullRequests = 0;
   var failFirstEntry = false;
   Map<String, Object?>? entryFailure;
   Completer<void>? hangEntry;
@@ -32,7 +35,7 @@ void main() {
     final folder = await Directory.systemTemp.createTemp('sync-ordering-');
     await databaseFactoryFfi.setDatabasesPath(folder.path);
     await AppDatabase.instance.bindAccount(owner);
-    for (final id in [customerA, customerB]) {
+    for (final id in [customerA, customerB, customerC]) {
       await AppDatabase.instance.upsertBusinessCustomer({
         'id': id,
         'business_id': business,
@@ -81,6 +84,7 @@ void main() {
         if (name == 'create_ledger_entry') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           final requestId = body['p_client_request_id'] as String;
+          entryRequests++;
           if (hangEntry != null) await hangEntry!.future;
           if (entryFailure != null) {
             final code = entryFailure!['code'] as String;
@@ -94,6 +98,7 @@ void main() {
           return respond(requestId);
         }
         // Pull: nothing to download for this account.
+        pullRequests++;
         return respond([]);
       }),
     );
@@ -115,6 +120,8 @@ void main() {
 
   setUp(() async {
     sentEntries.clear();
+    entryRequests = 0;
+    pullRequests = 0;
     failFirstEntry = false;
     entryFailure = null;
     hangEntry = null;
@@ -242,6 +249,51 @@ void main() {
     },
   );
 
+  test('two outages in a row leave the rest of the round for later', () async {
+    const first = 'f2000000-0000-0000-0000-0000000000c2';
+    const second = 'f2000000-0000-0000-0000-0000000000c3';
+    const third = 'f2000000-0000-0000-0000-0000000000c4';
+    await record(first, customerA, 'debt');
+    await record(second, customerB, 'debt');
+    await record(third, customerC, 'debt');
+    engine = await makeEngine();
+    entryFailure = {'code': '503', 'message': 'unavailable'};
+    pullRequests = 0;
+
+    expect(await engine.triggerSync(), isFalse);
+
+    // The third command was not made to wait out its own time limit, and
+    // nothing was downloaded from a server that is not answering.
+    expect(entryRequests, SyncEngine.kOutagesBeforeStop);
+    expect(pullRequests, 0);
+    expect(await statusOf(first), 'failed');
+    expect(await statusOf(second), 'failed');
+    expect(await statusOf(third), 'pending');
+    expect(engine.latestProgress?.state, SyncState.offline);
+    expect(engine.latestProgress?.pendingCount, 3);
+
+    // Once the server answers, everything goes out and is downloaded again.
+    entryFailure = null;
+    expect(await engine.triggerSync(retryNow: true), isTrue);
+    expect(sentEntries, [first, second, third]);
+    expect(pullRequests, greaterThan(0));
+  });
+
+  test('refusals in a row do not stop the round', () async {
+    const first = 'f2000000-0000-0000-0000-0000000000c5';
+    const second = 'f2000000-0000-0000-0000-0000000000c6';
+    const third = 'f2000000-0000-0000-0000-0000000000c7';
+    await record(first, customerA, 'debt');
+    await record(second, customerB, 'debt');
+    await record(third, customerC, 'debt');
+    engine = await makeEngine();
+    entryFailure = {'code': '23503', 'message': 'missing reference'};
+
+    await engine.triggerSync();
+
+    expect(entryRequests, 3);
+  });
+
   test(
     'a temporary failure does not mark a dispute reply as rejected',
     () async {
@@ -298,6 +350,24 @@ void main() {
       }
       expect(
         classifySyncError(FunctionException(status: 408)).kind,
+        SyncErrorClass.transient,
+      );
+    });
+
+    test('a session the server did not accept is not a refusal', () {
+      for (final code in ['401', 'PGRST301', 'PGRST303']) {
+        expect(kindOf(code), SyncErrorClass.transient, reason: code);
+        // No attempt limit: the command waits for a renewed session.
+        expect(
+          syncAttemptLimit(
+            classifySyncError(PostgrestException(message: 'JWT', code: code)),
+          ),
+          isNull,
+          reason: code,
+        );
+      }
+      expect(
+        classifySyncError(FunctionException(status: 401)).kind,
         SyncErrorClass.transient,
       );
     });

@@ -124,6 +124,12 @@ void main() {
               },
           ]);
         }
+        if (path.contains('/object/sign/')) {
+          return respond({
+            'signedURL':
+                '/object/sign/ledger-documents/ledger_entry/$serverId/photo.png?token=t',
+          });
+        }
         return http.Response.bytes([9, 8, 7], 200, request: request);
       }),
     );
@@ -216,6 +222,23 @@ void main() {
       repository.load(await entry()),
       throwsA(isA<AttachmentUnavailable>()),
     );
+  });
+
+  test('a customer reads the document by a temporary address', () async {
+    final url = await repository.remoteUrl(serverId);
+    expect(url, startsWith('https://example.test/storage/v1/object/sign/'));
+    expect(Uri.parse(url!).path, endsWith('/photo.png'));
+    // Nothing is written on the device for an entry it does not hold.
+    expect(
+      calls.any((path) => path.contains('/object/ledger-documents/')),
+      isFalse,
+    );
+
+    linked = false;
+    expect(await repository.remoteUrl(serverId), isNull);
+
+    online = false;
+    await expectLater(repository.remoteUrl(serverId), throwsA(anything));
   });
 
   testWidgets('a failed check offers another try, not "no document"', (

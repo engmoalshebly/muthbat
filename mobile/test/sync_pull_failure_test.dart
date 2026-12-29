@@ -15,6 +15,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const owner = 'f1900000-0000-0000-0000-000000000001';
   const business = 'f1900000-0000-0000-0000-000000000002';
+  const otherBusiness = 'f1900000-0000-0000-0000-000000000003';
   late SupabaseClient client;
   late SyncEngine engine;
   String? failingTable;
@@ -30,6 +31,9 @@ void main() {
   Map<String, dynamic>? snapshotParams;
   List<Map<String, dynamic>> snapshotItems = [];
   bool largeSnapshot = false, failSnapshotTail = false;
+  bool slowLargePages = false, secondStore = false, firstStoreRefused = false;
+  final pageLimits = <int>[];
+  final snapshotStores = <String>[];
   final profileRequests = <Map<String, dynamic>>[];
   bool withDispute = false;
   Map<String, dynamic>? resolutionRequest;
@@ -65,6 +69,11 @@ void main() {
     sentDebt = null;
     largeSnapshot = false;
     failSnapshotTail = false;
+    slowLargePages = false;
+    secondStore = false;
+    firstStoreRefused = false;
+    pageLimits.clear();
+    snapshotStores.clear();
     profileRequests.clear();
     withDispute = false;
     resolutionRequest = null;
@@ -176,9 +185,26 @@ void main() {
                 'created_at': '2026-01-01T00:00:00Z',
               },
             },
+            if (secondStore)
+              {
+                'businesses': {
+                  'id': otherBusiness,
+                  'owner_user_id': 'someone-else',
+                  'name': 'Second shop',
+                  'business_type': 'grocery',
+                  'currency_code': 'YER',
+                  'created_at': '2026-01-02T00:00:00Z',
+                },
+              },
           ]);
         }
         if (table == 'begin_merchant_sync_snapshot') {
+          final store =
+              (jsonDecode(request.body) as Map)['p_business_id'] as String;
+          snapshotStores.add(store);
+          if (firstStoreRefused && store == business) {
+            return respond({'code': '42501', 'message': 'Not authorized'}, 403);
+          }
           if (releasePull != null) {
             if (!pullEntered!.isCompleted) pullEntered!.complete();
             await releasePull!.future;
@@ -232,6 +258,11 @@ void main() {
         }
         if (table == 'read_merchant_sync_snapshot') {
           final after = (jsonDecode(request.body) as Map)['p_after'] as int;
+          final limit = (jsonDecode(request.body) as Map)['p_limit'] as int;
+          pageLimits.add(limit);
+          if (slowLargePages && limit > 150) {
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+          }
           if (failSnapshotTail && after >= 500) {
             return respond({
               'code': '503',
@@ -241,7 +272,7 @@ void main() {
           return respond(
             snapshotItems
                 .where((r) => (r['ordinal'] as int) > after)
-                .take(500)
+                .take(limit)
                 .toList(),
           );
         }
@@ -979,6 +1010,58 @@ void main() {
       );
     },
   );
+  test('a page too slow to arrive is read again in smaller pieces', () async {
+    final slow = SyncEngine.forTesting(
+      client: client,
+      isOnline: () async => true,
+      now: () => now,
+      snapshotPageTimeout: const Duration(milliseconds: 100),
+    );
+    addTearDown(slow.dispose);
+    largeSnapshot = true;
+    slowLargePages = true;
+    expect(await slow.triggerSync(), isTrue);
+    // One attempt at the full size, then the size that worked for every
+    // page: the download is not started over and 500 is not tried again.
+    expect(pageLimits.first, 500);
+    expect(pageLimits.skip(1).toSet(), {150});
+    expect(pageLimits.length, 1 + (502 / 150).ceil());
+    expect(snapshotStores, [business]);
+  });
+
+  test('one store refusing its download does not skip the next', () async {
+    addTearDown(
+      () async => (await AppDatabase.instance.database).delete(
+        'local_businesses',
+        where: 'id=?',
+        whereArgs: [otherBusiness],
+      ),
+    );
+    secondStore = true;
+    firstStoreRefused = true;
+    expect(await engine.triggerSync(), isFalse);
+    expect(snapshotStores, [business, otherBusiness]);
+    await pumpEventQueue();
+    expect(events.last.state, SyncState.error);
+  });
+
+  test('a command that never reached the server is retried soon', () {
+    final at = DateTime.utc(2026, 12, 28);
+    for (final attempt in [3, 6, 12]) {
+      final wait = SyncEngine.computeNextRetryAt(
+        attempt,
+        now: at,
+        maxMinutes: SyncEngine.kOutageRetryMinutes,
+      ).difference(at);
+      expect(wait, lessThanOrEqualTo(const Duration(seconds: 144)));
+    }
+    // An error the server answered with keeps the long wait.
+    expect(
+      SyncEngine.computeNextRetryAt(12, now: at).difference(at),
+      greaterThan(const Duration(minutes: 20)),
+    );
+  });
+
   test(
     'offline profile edit and archive dispatch in order with fixed request ids',
     () async {

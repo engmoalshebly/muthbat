@@ -81,6 +81,13 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       Navigator.of(context).pop(true);
       return;
     }
+    if (result == AccountPasswordResult.signInAgain) {
+      TopNotice.of(context).showSnackBar(
+        SnackBar(content: Text(AccountPasswordService.message(result))),
+      );
+      Navigator.of(context).pop(true);
+      return;
+    }
     if (result == AccountPasswordResult.offline) {
       showNeedsInternet(context);
       return;
