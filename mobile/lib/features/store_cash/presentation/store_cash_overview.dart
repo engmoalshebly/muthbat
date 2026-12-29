@@ -195,6 +195,8 @@ class CashFilterBar extends StatelessWidget {
           key: const Key('cash-search'),
           controller: search,
           onChanged: onQueryChanged,
+          // Else the keyboard comes back when a form opened from here closes.
+          onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
           textInputAction: TextInputAction.search,
           decoration: _field(
             hint: 'ابحث في العمليات',

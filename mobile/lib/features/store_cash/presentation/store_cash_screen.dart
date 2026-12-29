@@ -389,6 +389,8 @@ class _StoreCashViewState extends State<StoreCashView> {
     _search.clear();
   }
 
+  bool get _isSearching => _filter.query.trim().isNotEmpty;
+
   void _clearSearch() {
     _dropSearchText();
     setState(() => _filter = _filter.copyWith(query: ''));
@@ -485,7 +487,9 @@ class _StoreCashViewState extends State<StoreCashView> {
       foregroundColor: AppColors.textPrimary,
       title: const Text('المصروفات والدخل'),
     ),
-    floatingActionButton: _entries == null
+    // Over the keyboard it would cover the search results.
+    floatingActionButton:
+        _entries == null || MediaQuery.viewInsetsOf(context).bottom > 0
         ? null
         : FloatingActionButton.extended(
             onPressed: _add,
@@ -631,15 +635,18 @@ class _StoreCashViewState extends State<StoreCashView> {
           ),
         ],
         const SizedBox(height: 12),
-        CashSummaryCards(
-          summary: month.summary,
-          currency: _filter.currency,
-          previousMonth: DateFormat(
-            'MMMM',
-            'ar',
-          ).format(DateTime(shown.year, shown.month - 1)),
-          ownOnly: !_keeper,
-        ),
+        // The month's totals are not those of the search, and with the keyboard
+        // open they would leave no room for its results.
+        if (!_isSearching)
+          CashSummaryCards(
+            summary: month.summary,
+            currency: _filter.currency,
+            previousMonth: DateFormat(
+              'MMMM',
+              'ar',
+            ).format(DateTime(shown.year, shown.month - 1)),
+            ownOnly: !_keeper,
+          ),
         const SizedBox(height: 14),
         // Keyed: a note appearing above must not take the field's focus.
         CashFilterBar(
@@ -682,7 +689,7 @@ class _StoreCashViewState extends State<StoreCashView> {
             ),
           ),
         const SizedBox(height: 14),
-        if (categories.isNotEmpty) ...[
+        if (categories.isNotEmpty && !_isSearching) ...[
           CashCategoryCard(
             categories: categories,
             currency: _filter.currency,
@@ -719,12 +726,11 @@ class _StoreCashViewState extends State<StoreCashView> {
             : 'لا توجد عمليات في هذا الشهر',
       );
     }
-    final searching = _filter.query.trim().isNotEmpty;
     final filtering =
         _filter.kind != null ||
         _filter.category != null ||
         _filter.paymentMethod != null;
-    if (!searching && !filtering) {
+    if (!_isSearching && !filtering) {
       return const EmptyState(
         icon: Icons.receipt_long_outlined,
         title: 'كل عمليات هذا الشهر ملغاة أو معدَّلة',
@@ -734,8 +740,8 @@ class _StoreCashViewState extends State<StoreCashView> {
       icon: Icons.search_off_rounded,
       title: 'لا توجد عمليات مطابقة',
       action: TextButton(
-        onPressed: searching ? _clearSearch : _clearFilters,
-        child: Text(searching ? 'مسح البحث' : 'مسح التصفية'),
+        onPressed: _isSearching ? _clearSearch : _clearFilters,
+        child: Text(_isSearching ? 'مسح البحث' : 'مسح التصفية'),
       ),
     );
   }
