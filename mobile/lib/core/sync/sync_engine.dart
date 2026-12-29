@@ -12,6 +12,7 @@ import '../database/app_database.dart';
 import '../security/cloud_session.dart';
 import '../services/app_version_gate.dart';
 import '../services/cloud_error_text.dart';
+import 'routine_download.dart';
 import 'sync_policy.dart';
 export 'sync_policy.dart' show overpaymentPolicyKey;
 import 'business_logo_upload.dart';
@@ -362,12 +363,15 @@ class SyncEngine with WidgetsBindingObserver {
 
   Future<void> pauseAndDrain() async {
     _paused = true;
+    // Asked for during the sync being stopped; it is not run again after it.
+    final wanted = _syncRequested;
     _syncRequested = false;
     _retryNowRequested = false;
     await _drained?.future;
     _latestProgress = null;
-    // The next account must not inherit this account's pull schedule.
-    _lastPullAttemptAt = null;
+    // The schedule belongs to its account, so the next one starts afresh. The
+    // same account comes through here every few minutes and keeps its own.
+    _routinePull.interrupted(wanted: wanted);
   }
 
   void resume() {
@@ -385,6 +389,13 @@ class SyncEngine with WidgetsBindingObserver {
   /// at once; only the background refresh while the app sits open waits.
   static const Duration kPeriodicPullInterval = Duration(minutes: 3);
 
+  /// The same while the server announces every ledger change as it happens.
+  static const Duration kLivePullInterval = Duration(minutes: 10);
+
+  /// Since when the server announces an account's changes to this phone, or
+  /// null while it does not. Set by whoever holds the live connection.
+  DateTime? Function(String owner)? liveSince;
+
   /// The currency catalog rarely changes, so it is refreshed this often.
   static const Duration kCurrencyCatalogRefresh = Duration(hours: 6);
   static const String _currencyCatalogPulledAtKey =
@@ -393,9 +404,12 @@ class SyncEngine with WidgetsBindingObserver {
   /// Dispute ids per conversation request, kept short enough for the URL.
   static const int _disputeMessageBatch = 50;
 
-  /// When the last download was started, successful or not, so a failing
+  /// Counts downloads from their start, successful or not, so a failing
   /// server is not asked again on every periodic tick.
-  DateTime? _lastPullAttemptAt;
+  final _routinePull = RoutineDownload(
+    usual: kPeriodicPullInterval,
+    whileLive: kLivePullInterval,
+  );
 
   /// Periodic work runs only while the app is on screen.
   bool _inForeground = true;
@@ -423,13 +437,15 @@ class SyncEngine with WidgetsBindingObserver {
   }
 
   /// One periodic tick: sends due commands, and downloads updates only when
-  /// the last download is older than [kPeriodicPullInterval].
+  /// the last download is older than [kPeriodicPullInterval], or than
+  /// [kLivePullInterval] while the server announces changes.
   @visibleForTesting
   Future<bool> runPeriodicTick() async {
     if (!_inForeground) return false;
-    final last = _lastPullAttemptAt;
+    final owner = AppDatabase.instance.accountId;
     final pullDue =
-        last == null || _now().difference(last) >= kPeriodicPullInterval;
+        owner == null ||
+        _routinePull.due(owner, _now(), liveSince: liveSince?.call(owner));
     return triggerSync(pull: pullDue);
   }
 
@@ -501,6 +517,9 @@ class SyncEngine with WidgetsBindingObserver {
   /// too. Used when the merchant asks for a sync and when the network returns:
   /// a wait of up to half an hour makes no sense then.
   Future<bool> triggerSync({bool pull = true, bool retryNow = false}) async {
+    // Whoever asks may know of a change that is not announced again. Should
+    // this request end early, the next periodic download must not wait long.
+    if (pull) _routinePull.outdated();
     if (_paused) return false;
     if (_isProcessing) {
       // A save during a pull must not wait for the next periodic timer.
@@ -523,7 +542,7 @@ class SyncEngine with WidgetsBindingObserver {
       // reads), so a build refused by mistake is let through without a restart.
       unawaited(AppVersionGate.instance.refresh());
       if (pull || retryNow) {
-        _lastPullAttemptAt = _now();
+        _routinePull.started(AppDatabase.instance.accountId!, _now());
         await _notify(SyncState.error, AppVersionGate.syncBlockedMessage);
       }
       return false;
@@ -604,9 +623,10 @@ class SyncEngine with WidgetsBindingObserver {
           expected: syncAccountId,
           current: AppDatabase.instance.accountId,
         );
-        _lastPullAttemptAt = _now();
+        _routinePull.started(syncAccountId, _now());
         await _pullRemoteUpdates(syncAccountId);
         if (_paused) return false;
+        _routinePull.completed();
       }
 
       final remaining = await AppDatabase.instance.getPendingMutationsCount();

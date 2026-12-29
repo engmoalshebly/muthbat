@@ -9,22 +9,60 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// [notice] comes with [inbox] when a notification is new, and not when one
 /// only changed (marked read). Some of what the other party does reaches the
 /// merchant as a notification alone, such as a payment notice.
-enum WakeSource { inbox, ledger, notice }
+/// [merchantNotice] takes its place when the notification is for the merchant
+/// workspace, and so says nothing about what the account owes others.
+enum WakeSource { inbox, ledger, notice, merchantNotice }
+
+/// What a change to the account's own notifications means.
+///
+/// Delivering a push updates its notification more than once while it is
+/// still unread. The phone shows none of that, so it is no reason to ask.
+Set<WakeSource> notificationWake({
+  required bool isNew,
+  required Map<String, dynamic> record,
+}) {
+  if (!isNew) {
+    final onlyDelivery =
+        record.containsKey('read_at') && record['read_at'] == null;
+    return onlyDelivery ? const {} : const {WakeSource.inbox};
+  }
+  final data = record['data'];
+  final forMerchant = data is Map && data['workspace'] == 'merchant';
+  return {
+    WakeSource.inbox,
+    forMerchant ? WakeSource.merchantNotice : WakeSource.notice,
+  };
+}
 
 /// Whether the merchant's ledger is downloaded for this burst of changes.
 bool wakeDownloadsLedger(Set<WakeSource> sources) =>
-    sources.contains(WakeSource.ledger) || sources.contains(WakeSource.notice);
+    sources.contains(WakeSource.ledger) ||
+    sources.contains(WakeSource.notice) ||
+    sources.contains(WakeSource.merchantNotice);
+
+/// Whether what the account owes other stores is downloaded for it. Ledger
+/// changes seen while a store is open are taken for that store's own;
+/// [AccountSyncHost] keeps the usual interval for an account with both.
+bool wakeDownloadsCustomerSide(
+  Set<WakeSource> sources, {
+  required bool storeOpen,
+}) =>
+    sources.contains(WakeSource.notice) ||
+    (!storeOpen && sources.contains(WakeSource.ledger));
 
 /// Closes what [RealtimeWake.open] opened.
 typedef WakeClose = Future<void> Function();
 
 /// Opens the live connection for [owner]. [onEvent] is called for every
-/// change, and [onStatus] with whether the connection is up.
+/// change, [onStatus] with whether the connection is up, and [onReady] once
+/// the server confirms that it is announcing changes on it. The connection is
+/// up a little before that, and a change in between is not announced.
 typedef WakeOpen =
     WakeClose Function(
       String owner,
       void Function(WakeSource source) onEvent,
       void Function(bool up) onStatus,
+      void Function() onReady,
     );
 
 /// Keeps one live connection for the signed-in account and asks for a sync
@@ -40,7 +78,9 @@ class RealtimeWake {
     required this.onWake,
     this.delay = const Duration(milliseconds: 900),
     WakeOpen? open,
-  }) : _open = open ?? _openChannel;
+    DateTime Function()? now,
+  }) : _open = open ?? _openChannel,
+       _now = now ?? DateTime.now;
 
   /// Called once per burst with everything that changed in it.
   final void Function(Set<WakeSource> sources) onWake;
@@ -48,12 +88,18 @@ class RealtimeWake {
   /// A burst of events (one entry touches several tables) is one request.
   final Duration delay;
   final WakeOpen _open;
+  final DateTime Function() _now;
 
   String? _owner;
   WakeClose? _close;
   Timer? _timer;
   final _pending = <WakeSource>{};
   bool _wasDown = false;
+  DateTime? _liveSince;
+
+  /// Since when [owner]'s changes are announced without a gap; null while
+  /// they are not.
+  DateTime? liveSince(String owner) => owner == _owner ? _liveSince : null;
 
   /// Follows [owner]'s changes; null (signed out) closes the connection.
   void follow(String? owner) {
@@ -70,11 +116,15 @@ class RealtimeWake {
         if (_owner != owner) return;
         if (!up) {
           _wasDown = true;
+          _liveSince = null;
         } else if (_wasDown) {
           // Whatever changed while the connection was down sent no event.
           _wasDown = false;
           WakeSource.values.forEach(_event);
         }
+      },
+      () {
+        if (_owner == owner) _liveSince ??= _now();
       },
     );
   }
@@ -94,6 +144,7 @@ class RealtimeWake {
     _timer = null;
     _pending.clear();
     _wasDown = false;
+    _liveSince = null;
     final close = _close;
     _close = null;
     if (close != null) unawaited(close().catchError((Object _) {}));
@@ -117,6 +168,7 @@ class RealtimeWake {
     String owner,
     void Function(WakeSource source) onEvent,
     void Function(bool up) onStatus,
+    void Function() onReady,
   ) {
     final client = Supabase.instance.client;
     var channel = client
@@ -130,12 +182,10 @@ class RealtimeWake {
             column: 'user_id',
             value: owner,
           ),
-          callback: (change) {
-            onEvent(WakeSource.inbox);
-            if (change.eventType == PostgresChangeEvent.insert) {
-              onEvent(WakeSource.notice);
-            }
-          },
+          callback: (change) => notificationWake(
+            isNew: change.eventType == PostgresChangeEvent.insert,
+            record: change.newRecord,
+          ).forEach(onEvent),
         );
     for (final table in _ledgerTables) {
       channel = channel.onPostgresChanges(
@@ -145,6 +195,13 @@ class RealtimeWake {
         callback: (_) => onEvent(WakeSource.ledger),
       );
     }
+    channel = channel.onSystemEvents((payload) {
+      if (payload is Map &&
+          payload['extension'] == 'postgres_changes' &&
+          payload['status'] == 'ok') {
+        onReady();
+      }
+    });
     channel.subscribe((status, error) {
       if (error != null) debugPrint('[RealtimeWake] ${status.name}');
       onStatus(status == RealtimeSubscribeStatus.subscribed);

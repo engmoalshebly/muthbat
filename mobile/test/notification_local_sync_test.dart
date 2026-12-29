@@ -38,6 +38,7 @@ void main() {
         },
       );
       final queries = <Uri>[];
+      final sent = <String>[];
       final preferenceGate = Completer<void>();
       final preferenceRequest = Completer<void>();
       var pausePreference = false;
@@ -67,6 +68,7 @@ void main() {
               },
             });
           }
+          sent.add(request.method);
           expect(
             request.url.queryParameters['user_id'] ?? 'eq.$owner',
             'eq.$owner',
@@ -137,6 +139,15 @@ void main() {
             ),
         isTrue,
       );
+      // The timer only sends: nothing waiting means nothing goes out.
+      sent.clear();
+      await repository.sync(owner, client, sendOnly: true);
+      expect(sent, isEmpty);
+      await repository.markRead(owner, 'customer', id: '0002');
+      await repository.savePreference(owner, 'push_enabled', true);
+      await repository.sync(owner, client, sendOnly: true);
+      expect(sent, ['PATCH', 'POST']);
+      expect(server[2]['read_at'], isNotNull);
       pausePreference = true;
       final sync = repository.sync(owner, client);
       await preferenceRequest.future;

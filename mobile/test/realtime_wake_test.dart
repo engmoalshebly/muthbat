@@ -6,19 +6,24 @@ void main() {
   late List<String> opened, closed;
   late void Function(WakeSource) event;
   late void Function(bool) status;
+  late void Function() ready;
+  late DateTime now;
   late RealtimeWake wake;
 
   setUp(() {
     wakes = [];
     opened = [];
     closed = [];
+    now = DateTime.utc(2026, 12, 29, 10);
     wake = RealtimeWake(
       onWake: wakes.add,
       delay: const Duration(seconds: 1),
-      open: (owner, onEvent, onStatus) {
+      now: () => now,
+      open: (owner, onEvent, onStatus, onReady) {
         opened.add(owner);
         event = onEvent;
         status = onStatus;
+        ready = onReady;
         return () async => closed.add(owner);
       },
     );
@@ -89,5 +94,83 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(closed, ['a']);
     expect(wakes, isEmpty);
+  });
+
+  test('it is live from the server\'s confirmation until it drops', () {
+    wake.follow('a');
+    status(true);
+    expect(wake.liveSince('a'), isNull);
+    ready();
+    expect(wake.liveSince('a'), now);
+    expect(wake.liveSince('b'), isNull);
+    status(false);
+    expect(wake.liveSince('a'), isNull);
+    status(true);
+    now = now.add(const Duration(minutes: 1));
+    ready();
+    expect(wake.liveSince('a'), now);
+    wake.follow('b');
+    expect(wake.liveSince('a'), isNull);
+    expect(wake.liveSince('b'), isNull);
+    wake.dispose();
+  });
+
+  test('a confirmation for the account before does not count', () {
+    wake.follow('a');
+    final old = ready;
+    wake.follow('b');
+    old();
+    expect(wake.liveSince('b'), isNull);
+  });
+
+  group('a change to a notification', () {
+    test('that only records its delivery wakes nothing', () {
+      expect(
+        notificationWake(
+          isNew: false,
+          record: {'delivery_status': 'sent', 'read_at': null},
+        ),
+        isEmpty,
+      );
+    });
+    test('that marks it read refreshes the inbox alone', () {
+      final sources = notificationWake(
+        isNew: false,
+        record: {'read_at': '2026-12-29T10:00:00Z'},
+      );
+      expect(sources, {WakeSource.inbox});
+      expect(wakeDownloadsLedger(sources), isFalse);
+      expect(wakeDownloadsCustomerSide(sources, storeOpen: false), isFalse);
+    });
+    test('that arrives without its contents still refreshes the inbox', () {
+      expect(notificationWake(isNew: false, record: {}), {WakeSource.inbox});
+    });
+  });
+
+  test('a new notification refreshes the side it is for', () {
+    final merchant = notificationWake(
+      isNew: true,
+      record: {
+        'data': {'workspace': 'merchant'},
+      },
+    );
+    expect(wakeDownloadsLedger(merchant), isTrue);
+    expect(wakeDownloadsCustomerSide(merchant, storeOpen: true), isFalse);
+    for (final record in <Map<String, dynamic>>[
+      {
+        'data': {'workspace': 'customer'},
+      },
+      {},
+    ]) {
+      final sources = notificationWake(isNew: true, record: record);
+      expect(sources, contains(WakeSource.inbox));
+      expect(wakeDownloadsCustomerSide(sources, storeOpen: true), isTrue);
+    }
+  });
+
+  test('a ledger change refreshes the customer side with no store open', () {
+    const ledger = {WakeSource.ledger};
+    expect(wakeDownloadsCustomerSide(ledger, storeOpen: false), isTrue);
+    expect(wakeDownloadsCustomerSide(ledger, storeOpen: true), isFalse);
   });
 }
