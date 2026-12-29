@@ -2,7 +2,7 @@
 -- Payee, recorder's name, receipt and amendment of a store's cash entries. An
 -- amendment is a reversing journal and a replacement, together or not at all.
 begin;
-select plan(70);
+select plan(72);
 
 insert into auth.users(instance_id,id,aud,role,email,phone,phone_confirmed_at,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 select '00000000-0000-0000-0000-000000000000', ('76' || n || '11111-1111-4111-8111-111111111111')::uuid, 'authenticated', 'authenticated',
@@ -150,16 +150,17 @@ reset role;
 select lives_ok($$insert into public.upload_sessions(user_id,entity_type,entity_id,object_path,original_filename,mime_type,expected_size_bytes)
   values('76311111-1111-4111-8111-111111111111','store_cash_entry',gen_random_uuid(),'store_cash_entry/x76','x.jpg','image/jpeg',10)$$, 'CB-43: a receipt can be uploaded for an entry');
 insert into public.files(id,business_id,bucket_id,object_path,original_filename,mime_type,size_bytes,uploaded_by_user_id)
-select ('76f00000-0000-4000-8000-00000000000' || n)::uuid, pg_temp.b(), 'ledger-documents', 'r76/' || n, 'r.jpg', 'image/jpeg', 10, '76111111-1111-4111-8111-111111111111'
-  from generate_series(1, 3) n;
-insert into storage.objects(bucket_id,name) select 'ledger-documents', 'r76/' || n from generate_series(1, 3) n;
--- 1 belongs to the first cashier's entry, 2 to the second's, 3 to a debt.
+select ('76f00000-0000-4000-8000-00000000000' || n)::uuid, pg_temp.b(), 'ledger-documents', case n when 4 then 'store_cash_entry/' else '' end || 'r76/' || n, 'r.jpg', 'image/jpeg', 10, '76111111-1111-4111-8111-111111111111'
+  from generate_series(1, 4) n;
+insert into storage.objects(bucket_id,name) select bucket_id, object_path from public.files where object_path like '%r76/%';
+-- 1 belongs to the first cashier's entry, 2 to the second's, 3 to a debt. 4 is
+-- a receipt saved but not linked to its entry yet: nobody reads it.
 update public.store_cash_entries set receipt_file_id = '76f00000-0000-4000-8000-000000000001', has_receipt = true where client_request_id = pg_temp.req(30);
 update public.store_cash_entries set receipt_file_id = '76f00000-0000-4000-8000-000000000002', has_receipt = true where client_request_id = pg_temp.req(40);
 create function pg_temp.seen_files() returns text language sql as $$
-  select string_agg(right(id::text, 1), ',' order by id) from public.files where object_path like 'r76/%' $$;
+  select string_agg(right(id::text, 1), ',' order by id) from public.files where object_path like '%r76/%' $$;
 create function pg_temp.seen_objects() returns text language sql as $$
-  select string_agg(right(name, 1), ',' order by name) from storage.objects where bucket_id = 'ledger-documents' and name like 'r76/%' $$;
+  select string_agg(right(name, 1), ',' order by name) from storage.objects where bucket_id = 'ledger-documents' and name like '%r76/%' $$;
 set local role authenticated;
 select pg_temp.act_as(3);
 select is(pg_temp.seen_files(), '1,3', 'CB-44: a cashier reads their own receipt and the debt''s file, not another''s');
@@ -203,6 +204,13 @@ select throws_ok($$select public.clear_store_cash_receipt(pg_temp.b(), pg_temp.r
 select pg_temp.act_as(5);
 select throws_ok($$select public.clear_store_cash_receipt(pg_temp.b(), pg_temp.req(34))$$, '42501', 'Not authorized', 'CB-64: and someone removed cannot');
 
+reset role;
+update public.store_cash_entries set receipt_file_id = '76f00000-0000-4000-8000-000000000004', has_receipt = true where client_request_id = pg_temp.req(31);
+set local role authenticated;
+select pg_temp.act_as(3);
+select matches(pg_temp.seen_files(), '4$', 'CB-71: a receipt is read by its recorder once linked');
+select pg_temp.act_as(4);
+select doesnt_match(pg_temp.seen_files(), '4', 'CB-72: and still not by another cashier');
 reset role;
 select is((select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace
     and proname in ('record_store_cash_entry','amend_store_cash_entry','clear_store_cash_receipt')
