@@ -289,6 +289,8 @@ class _StoreCashViewState extends State<StoreCashView> {
             'لم تُلغَ العملية؛ تغيّرت حالتها. راجعها من القائمة.',
             error: true,
           );
+          // It may be among the hidden rows the notice sends the person to.
+          setState(() => _filter = _filter.copyWith(showCancelled: true));
           await _refresh();
         }
     }
@@ -328,11 +330,12 @@ class _StoreCashViewState extends State<StoreCashView> {
   /// hide it.
   void _reveal(StoreCashEntry saved) {
     var next = _at(DateTime(saved.date.year, saved.date.month), saved.currency);
-    if (next.kind != null && next.kind != saved.kind) {
-      next = next.copyWith(kind: saved.kind, clearCategory: true);
+    if (next.category != null && next.category != saved.category ||
+        next.kind != null && next.kind != saved.kind) {
+      next = _withoutCategory(next);
     }
-    if (next.category != null && next.category != saved.category) {
-      next = next.copyWith(clearCategory: true);
+    if (next.kind != null && next.kind != saved.kind) {
+      next = next.copyWith(kind: saved.kind);
     }
     if (next.paymentMethod != null &&
         next.paymentMethod != saved.paymentMethod) {
@@ -345,9 +348,9 @@ class _StoreCashViewState extends State<StoreCashView> {
     setState(() => _filter = next);
   }
 
-  CashFilter _withoutCategory() => _filter.category == null
-      ? _filter
-      : _filter.copyWith(
+  CashFilter _withoutCategory(CashFilter filter) => filter.category == null
+      ? filter
+      : filter.copyWith(
           kind: _kindBefore,
           clearKind: _kindBefore == null,
           clearCategory: true,
@@ -357,7 +360,7 @@ class _StoreCashViewState extends State<StoreCashView> {
   CashFilter _at(DateTime month, String currency) =>
       (month == _filter.month && currency == _filter.currency
               ? _filter
-              : _withoutCategory())
+              : _withoutCategory(_filter))
           .copyWith(month: month, currency: currency);
 
   void _moveMonth(int by) => setState(
@@ -422,7 +425,7 @@ class _StoreCashViewState extends State<StoreCashView> {
 
   void _chooseCategory((CashEntryKind, String)? chosen) {
     if (chosen == null) {
-      setState(() => _filter = _withoutCategory());
+      setState(() => _filter = _withoutCategory(_filter));
     } else {
       // «other» alone would take both kinds.
       _selectCategory(chosen.$2 == 'other' ? chosen.$1 : null, chosen.$2);
@@ -694,14 +697,21 @@ class _StoreCashViewState extends State<StoreCashView> {
     if (all.isEmpty) {
       return const EmptyState(
         icon: Icons.receipt_long_outlined,
-        title: 'لم تُسجَّل أي عملية بعد',
+        // Only what this device has: a read may not have happened yet, and
+        // a cashier gets their own entries alone.
+        title: 'لا توجد عمليات على هذا الجهاز بعد',
         subtitle: 'سجّل ما يصرفه المتجر وما يقبضه نقدًا، لتعرف ربحك التقديري.',
       );
     }
     if (month.isEmpty) {
-      return const EmptyState(
+      final currencies =
+          widget.currencies.length > 1 ||
+          all.any((e) => e.currency != _filter.currency);
+      return EmptyState(
         icon: Icons.receipt_long_outlined,
-        title: 'لا توجد عمليات في هذا الشهر',
+        title: currencies
+            ? 'لا توجد عمليات بهذه العملة في هذا الشهر'
+            : 'لا توجد عمليات في هذا الشهر',
       );
     }
     final searching = _filter.query.trim().isNotEmpty;

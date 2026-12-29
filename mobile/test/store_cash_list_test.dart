@@ -427,6 +427,13 @@ void main() {
       currency: 'SAR',
     );
     await show(tester, currencies: ['YER', 'SAR']);
+    // Another month has nothing in either currency; say which was looked at.
+    await press(tester, find.byTooltip('الشهر السابق'));
+    expect(
+      find.text('لا توجد عمليات بهذه العملة في هذا الشهر'),
+      findsOneWidget,
+    );
+    await press(tester, find.byTooltip('الشهر التالي'));
     await press(tester, categoryRow('rent'));
     await press(tester, find.text(CurrencyCatalog.nameOf('SAR')));
     expect(row(dollars), findsOneWidget);
@@ -434,6 +441,49 @@ void main() {
       within('cash-summary-expenses', find.text(money('7', 'SAR'))),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a saved entry is shown whatever was filtered', (tester) async {
+    final power = await add(
+      tester,
+      '200',
+      category: 'utilities',
+      payee: 'المؤسسة',
+      date: today,
+    );
+    final sale = await add(
+      tester,
+      '300',
+      kind: CashEntryKind.income,
+      category: 'sales',
+      date: today,
+    );
+    await show(tester, previousMonth: false);
+    await press(tester, categoryRow('utilities'));
+    await type(tester, 'المؤسسة');
+    await tester.tap(find.text('عملية جديدة'));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('cash-entry-amount')), '41');
+    await press(tester, find.text('حفظ'));
+    await settle(tester);
+    expect(
+      find.descendant(
+        of: find.byType(ListTile),
+        matching: find.text(money('41')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('cash-search')))
+          .controller!
+          .text,
+      isEmpty,
+    );
+    // The kind the category had set goes back with it.
+    expect(row(sale), findsOneWidget);
+    expect(row(power), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testWidgets('each day shows its total', (tester) async {
@@ -554,13 +604,13 @@ void main() {
     tester,
   ) async {
     await show(tester, previousMonth: false);
-    expect(find.text('لم تُسجَّل أي عملية بعد'), findsOneWidget);
+    expect(find.text('لا توجد عمليات على هذا الجهاز بعد'), findsOneWidget);
     expect(find.text('أين ذهبت المصروفات'), findsNothing);
     await add(tester, '100', date: day(5, before));
     StoreCashRepository.changes.value++;
     await settle(tester);
     expect(find.text('لا توجد عمليات في هذا الشهر'), findsOneWidget);
-    expect(find.text('لم تُسجَّل أي عملية بعد'), findsNothing);
+    expect(find.text('لا توجد عمليات على هذا الجهاز بعد'), findsNothing);
   });
 
   testWidgets('entries that need attention stay under search and filters', (

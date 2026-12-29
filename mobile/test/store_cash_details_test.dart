@@ -1008,7 +1008,6 @@ void main() {
       find.text('لم تُلغَ العملية؛ تغيّرت حالتها. راجعها من القائمة.'),
       findsOneWidget,
     );
-    await showCancelled(tester);
     expect(find.text('عُدّلت'), findsOneWidget);
     expect((await row(tester, id))['void_pending'], 0);
     await tester.pump(const Duration(seconds: 10));
