@@ -26,6 +26,7 @@ import '../../data/models/ledger_entry_model.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import '../controllers/merchant_controller.dart';
 import '../widgets/create_ledger_entry_sheet.dart';
+import '../widgets/partial_ledger_note.dart';
 import '../widgets/discount_entry_sheet.dart';
 import '../widgets/edit_customer_dialog.dart';
 import '../widgets/entry_attachment_section.dart';
@@ -924,7 +925,12 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: _buildBalanceCarousel(),
+                child: Column(
+                  children: [
+                    _buildBalanceCarousel(),
+                    PartialLedgerNote(businessId: _customer.businessId),
+                  ],
+                ),
               ),
             ),
             SliverToBoxAdapter(

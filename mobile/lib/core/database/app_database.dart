@@ -4836,6 +4836,14 @@ class AppDatabase {
     });
   }
 
+  static String _partialLedgerKey(String businessId) =>
+      'ledger_partial:$businessId';
+
+  /// Whether only the newest entries of this store have been downloaded so
+  /// far. Balances are complete even then; sums over entries are not.
+  Future<bool> isLedgerPartial(String businessId) async =>
+      await getSyncStateValue(_partialLedgerKey(businessId)) != null;
+
   Future<void> applyMerchantSnapshot(
     String businessId,
     List<Map<String, dynamic>> items, {
@@ -4843,6 +4851,8 @@ class AppDatabase {
     // False when the server left out customers and balances that did not
     // change since this device's last snapshot.
     bool complete = true,
+    // True when older entries of this store are still on the server.
+    bool hasMore = false,
   }) async {
     final db = await database;
     await db.transaction((txn) async {
@@ -4962,6 +4972,18 @@ class AppDatabase {
           'key': 'snapshot:$businessId',
           'value': snapshotId,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      if (hasMore) {
+        await txn.insert('local_sync_state', {
+          'key': _partialLedgerKey(businessId),
+          'value': '1',
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      } else {
+        await txn.delete(
+          'local_sync_state',
+          where: 'key=?',
+          whereArgs: [_partialLedgerKey(businessId)],
+        );
       }
     });
   }

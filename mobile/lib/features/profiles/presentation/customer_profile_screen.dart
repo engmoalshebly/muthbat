@@ -43,6 +43,9 @@ class CustomerProfileScreen extends ConsumerStatefulWidget {
 class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
   late BusinessCustomerModel _customer = widget.customer;
   CustomerProfileFacts? _facts;
+
+  /// Older entries are still being downloaded: what is overdue is not known.
+  bool _partial = false;
   SharedCustomerProfile? _shared;
   Uint8List? _photo;
   StreamSubscription<SyncProgress>? _sync;
@@ -106,8 +109,12 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
       final customer = await repository.getCustomer(id) ?? _customer;
       final entries = await repository.getLedgerEntries(id);
       final disputes = await repository.getCachedDisputes(customer.businessId);
+      final partial = await AppDatabase.instance.isLedgerPartial(
+        customer.businessId,
+      );
       if (!mounted || read != _localRead) return;
       setState(() {
+        _partial = partial;
         _customer = customer;
         _facts = CustomerProfileFacts.from(
           entries: entries,
@@ -170,8 +177,9 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
       balances.keys.where((code) => balances[code]!.abs() >= 0.005),
     );
     final overdue = {
-      for (final e in (_facts?.overdue ?? const {}).entries)
-        e.key.toUpperCase(): e.value.toDouble(),
+      if (!_partial)
+        for (final e in (_facts?.overdue ?? const {}).entries)
+          e.key.toUpperCase(): e.value.toDouble(),
     };
     final limit = _customer.creditLimit;
     return [
