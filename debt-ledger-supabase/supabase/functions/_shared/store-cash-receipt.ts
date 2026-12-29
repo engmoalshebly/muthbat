@@ -31,10 +31,13 @@ export function mayAttachStoreCashReceipt(
 export async function canAttachStoreCashReceipt(admin: AdminClient, userId: string, entryId: string): Promise<boolean> {
   const { data: entry, error } = await admin.from("store_cash_entries")
     .select("business_id,created_by_user_id,voided_at,receipt_file_id").eq("id", entryId).maybeSingle();
-  if (error || !entry) return false;
+  // A failed read says nothing about the caller: the upload may be tried again.
+  if (error) throw error;
+  if (!entry) return false;
   const { data: member, error: memberError } = await admin.from("business_members").select("role,status")
     .eq("business_id", entry.business_id).eq("user_id", userId).maybeSingle();
-  return !memberError && mayAttachStoreCashReceipt(entry, member, userId);
+  if (memberError) throw memberError;
+  return mayAttachStoreCashReceipt(entry, member, userId);
 }
 
 /** Who the file belongs to: the entry's store, and no customer. */

@@ -179,16 +179,17 @@ Deno.test("permission is read from the entry and the caller's membership of its 
   ]);
 });
 
-Deno.test("a missing entry or a failed read refuses", async () => {
+Deno.test("a missing entry refuses, and a failed read is an error, not a refusal", async () => {
   const owner = { data: member("owner") };
+  const missing = fakeClient({ "select business_members": owner });
+  assertEquals(await canAttachStoreCashReceipt(missing, recorder, "entry-id"), false);
   for (
     const answers of [
-      { "select business_members": owner },
       { "select store_cash_entries": { data: entryRow, error: new Error("read") }, "select business_members": owner },
       { "select store_cash_entries": { data: entryRow }, "select business_members": { ...owner, error: new Error("read") } },
     ] as Record<string, Answer>[]
   ) {
-    assertEquals(await canAttachStoreCashReceipt(fakeClient(answers), recorder, "entry-id"), false);
+    await assertRejects(() => canAttachStoreCashReceipt(fakeClient(answers), recorder, "entry-id"), Error, "read");
   }
 });
 
