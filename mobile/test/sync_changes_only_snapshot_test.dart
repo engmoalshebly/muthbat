@@ -387,14 +387,14 @@ void main() {
     now = now.add(const Duration(minutes: 5));
 
     expect(await engine.triggerSync(), isTrue);
-    // One rejected changes-only request, then the plain one.
-    expect(snapshotRequests, hasLength(3));
+    // Rejected with parts, then with changes only; the plain one is served.
+    expect(snapshotRequests, hasLength(4));
     expect(snapshotRequests.last.containsKey('p_changes_only'), isFalse);
     expect(await balances(), {one: 125, two: 40});
 
     now = now.add(const Duration(minutes: 5));
     await engine.triggerSync();
-    expect(snapshotRequests, hasLength(4));
+    expect(snapshotRequests, hasLength(5));
     expect(snapshotRequests.last.containsKey('p_changes_only'), isFalse);
   });
 }
