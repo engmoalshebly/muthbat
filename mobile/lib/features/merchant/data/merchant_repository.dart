@@ -1483,6 +1483,18 @@ class MerchantRepository {
     );
   }
 
+  /// Statements and reports add up entries, so they wait until the older ones
+  /// of a large store have been downloaded.
+  Future<void> requireWholeLedger(String businessId) async {
+    if (await AppDatabase.instance.isLedgerPartial(businessId)) {
+      throw const MerchantApiException(
+        code: 'ledger_downloading',
+        message:
+            'ما زالت عمليات المتجر الأقدم تُنزَّل. أبقِ الاتصال بالإنترنت وحاول بعد اكتمال المزامنة.',
+      );
+    }
+  }
+
   /// يبني ملخص الكشف من دفتر SQLite فوراً، ثم يضع طلب إنشاء PDF الموثق
   /// في طابور المزامنة. لا تُجمع العملات حسابياً؛ لكل عملة طلب مستقل.
   Future<StatementModel> _generateLocalStatement({
@@ -1494,6 +1506,16 @@ class MerchantRepository {
     final code = (currencyCode ?? 'YER').toUpperCase();
     final from = DateTime.parse(periodFrom);
     final to = DateTime.parse(periodTo);
+    final customer = await (await AppDatabase.instance.database).query(
+      'local_business_customers',
+      columns: ['business_id'],
+      where: 'id=?',
+      whereArgs: [businessCustomerId],
+      limit: 1,
+    );
+    if (customer.isNotEmpty) {
+      await requireWholeLedger(customer.single['business_id'] as String);
+    }
     final rows = await AppDatabase.instance.getLedgerEntries(
       businessCustomerId,
       currencyCode: code,

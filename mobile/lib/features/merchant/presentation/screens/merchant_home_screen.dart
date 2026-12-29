@@ -41,6 +41,7 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/sync/sync_engine.dart';
 import '../../../../core/finance/currency_info.dart';
 import '../../../../core/finance/money.dart';
+import '../../data/merchant_api_exception.dart';
 import '../../data/period_activity.dart';
 import '../../../../shared/widgets/muthbat_bottom_nav.dart';
 import '../../../../shared/widgets/legal_consent_gate.dart';
@@ -59,6 +60,7 @@ import '../../../shop_requests/presentation/shop_requests_screen.dart';
 import '../../data/models/business_customer_model.dart';
 import '../controllers/merchant_controller.dart';
 import '../widgets/create_ledger_entry_sheet.dart';
+import '../widgets/partial_ledger_note.dart';
 import 'add_customer_screen.dart';
 import '../widgets/business_logo_avatar.dart';
 
@@ -1714,13 +1716,13 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
     // The dashboard keeps only a few customers; a report needs all of them.
     Future<void> exportReport() async {
       try {
-        final customers = await ref
-            .read(merchantRepositoryProvider)
-            .getReportCustomers(
-              state.businessId,
-              currency: currency,
-              baseCurrency: state.currencyCode,
-            );
+        final repository = ref.read(merchantRepositoryProvider);
+        await repository.requireWholeLedger(state.businessId);
+        final customers = await repository.getReportCustomers(
+          state.businessId,
+          currency: currency,
+          baseCurrency: state.currencyCode,
+        );
         if (!mounted) return;
         await ReportExportSheet.show(
           context,
@@ -1741,8 +1743,12 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
         debugPrint('[MerchantHomeScreen] Report export failed: $error');
         if (!mounted) return;
         TopNotice.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تعذر تحميل أرصدة العملاء للتقرير. حاول مرة أخرى.'),
+          SnackBar(
+            content: Text(
+              error is MerchantApiException
+                  ? error.message
+                  : 'تعذر تحميل أرصدة العملاء للتقرير. حاول مرة أخرى.',
+            ),
             backgroundColor: AppColors.error,
           ),
         );
@@ -1787,6 +1793,7 @@ class _MerchantHomeScreenState extends ConsumerState<MerchantHomeScreen> {
                 ),
               ],
             ),
+            PartialLedgerNote(businessId: state.businessId),
             const SizedBox(height: 14),
             // Filters: one card, each row labelled.
             Container(

@@ -1417,6 +1417,9 @@ class SyncEngine with WidgetsBindingObserver {
   /// server turns out not to support it.
   bool _serverSendsChangesOnly = true;
 
+  /// Whether the server can send a large store in parts. Turned off the same way.
+  bool _serverSendsParts = true;
+
   /// Changes-only snapshots trust the cached customers and balances, so a
   /// complete set is still requested this often to correct any drift.
   static const Duration kFullSnapshotRefresh = Duration(hours: 24);
@@ -1471,6 +1474,28 @@ class SyncEngine with WidgetsBindingObserver {
     String businessId,
     String accountId,
   ) async {
+    // A large store arrives in parts, the newest entries first. Each part is
+    // saved before the next is asked for, so a download that stops halfway
+    // continues from there.
+    var first = true;
+    while (await _pullMerchantSnapshotPart(
+      client,
+      businessId,
+      accountId,
+      first: first,
+    )) {
+      if (_paused) return;
+      first = false;
+    }
+  }
+
+  /// Downloads and saves one part; true when the server has more waiting.
+  Future<bool> _pullMerchantSnapshotPart(
+    SupabaseClient client,
+    String businessId,
+    String accountId, {
+    required bool first,
+  }) async {
     final db = AppDatabase.instance;
     final local = await db.database;
     final pending = await local.query(
@@ -1486,7 +1511,9 @@ class SyncEngine with WidgetsBindingObserver {
     final params = <String, dynamic>{
       'p_business_id': businessId,
       'p_cursor': await db.getLocalCheckpoint(businessId),
-      'p_pending_requests': requestIds,
+      // These are repeated even when this device already has them. Asking once
+      // leaves every later part to entries it does not have.
+      'p_pending_requests': first ? requestIds : const <String>[],
       'p_device_id': await _getOrCreateDeviceId(db),
       'p_previous_snapshot_id': await db.getSyncStateValue(
         'snapshot:$businessId',
@@ -1501,10 +1528,18 @@ class SyncEngine with WidgetsBindingObserver {
         .timeout(const Duration(seconds: 30));
     dynamic result;
     try {
-      result = await begin({
-        ...params,
-        if (changesOnly) 'p_changes_only': true,
-      });
+      final request = {...params, if (changesOnly) 'p_changes_only': true};
+      try {
+        result = await begin({
+          ...request,
+          if (_serverSendsParts) 'p_in_parts': true,
+        });
+      } on PostgrestException catch (error) {
+        // A server without parts sends the whole store at once.
+        if (!_serverSendsParts || error.code != 'PGRST202') rethrow;
+        _serverSendsParts = false;
+        result = await begin(request);
+      }
     } on PostgrestException catch (error) {
       // A server without the changes-only option does not know the extra
       // parameter; it still serves the complete snapshot.
@@ -1520,12 +1555,14 @@ class SyncEngine with WidgetsBindingObserver {
     // Older servers always send every customer and balance and say nothing.
     final complete = result['complete'] != false;
     final count = (result['item_count'] as num).toInt();
+    // A part with nothing in it cannot move the download forward.
+    final hasMore = result['has_more'] == true && count > 0;
     final items = <Map<String, dynamic>>[];
     var after = 0;
     var size = 0;
     final pageTimeout = _snapshotPageTimeoutOverride ?? kSnapshotPageTimeout;
     while (items.length < count) {
-      if (_paused) return;
+      if (_paused) return false;
       dynamic page;
       while (true) {
         try {
@@ -1563,7 +1600,7 @@ class SyncEngine with WidgetsBindingObserver {
       }
     }
     if (items.length != count) throw StateError('Invalid snapshot size');
-    if (_paused) return;
+    if (_paused) return false;
     requireCloudSession(client, accountId);
     assertSyncAccount(expected: accountId, current: db.accountId);
     await db.applyMerchantSnapshot(
@@ -1571,6 +1608,7 @@ class SyncEngine with WidgetsBindingObserver {
       items,
       snapshotId: result['snapshot_id'] as String,
       complete: complete,
+      hasMore: hasMore,
     );
     if (complete) {
       await db.setSyncStateValue(fullKey, _now().toUtc().toIso8601String());
@@ -1593,6 +1631,7 @@ class SyncEngine with WidgetsBindingObserver {
         // An expired/disposable server copy never invalidates an applied snapshot.
       }
     }());
+    return hasMore;
   }
 
   Future<void> _pullDisputes(SupabaseClient client, String businessId) async {
