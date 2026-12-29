@@ -13,6 +13,9 @@ String documentMimeType(String path) =>
       _ => 'image/jpeg',
     };
 
+/// The hash the server keeps of a file it holds (`files.sha256_hex`).
+String documentSha256(List<int> bytes) => sha256.convert(bytes).toString();
+
 /// Sends the file at [path] to the server and attaches it to [entityId].
 /// Returns the server's file id.
 Future<String?> uploadDocument(
@@ -35,7 +38,7 @@ Future<String?> uploadDocument(
       'filename': filename ?? p.basename(path),
       'mimeType': type,
       'sizeBytes': bytes.length,
-      'sha256Hex': sha256.convert(bytes).toString(),
+      'sha256Hex': documentSha256(bytes),
     },
   );
   final session = sessionResponse.data as Map;

@@ -4,8 +4,9 @@ import { safeFileName } from "../_shared/crypto.ts";
 import { errorResponse, json, readJson, requirePost } from "../_shared/http.ts";
 import { serviceClient } from "../_shared/supabase.ts";
 import { isPlanLimitError, planLimitResponse } from "../_shared/plan-limit.ts";
+import { canAttachStoreCashReceipt, storeCashEntity } from "../_shared/store-cash-receipt.ts";
 
-type UploadRequest = { entityType: "ledger_entry" | "dispute_message" | "payment_notice"; entityId: string; filename: string; mimeType: string; sizeBytes: number; sha256Hex?: string };
+type UploadRequest = { entityType: "ledger_entry" | "dispute_message" | "payment_notice" | "store_cash_entry"; entityId: string; filename: string; mimeType: string; sizeBytes: number; sha256Hex?: string };
 const allowedMimeTypes = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 // Write-capable roles, matching the ledger-entry creation matrix (202608140010).
 const writeRoles = ["owner", "admin", "accountant", "cashier"];
@@ -42,6 +43,10 @@ async function entityBusinessId(admin: AdminClient, entityType: string, entityId
     const { data } = await admin.from("payment_notices").select("business_id").eq("id", entityId).maybeSingle();
     return data?.business_id ?? null;
   }
+  if (entityType === storeCashEntity) {
+    const { data } = await admin.from("store_cash_entries").select("business_id").eq("id", entityId).maybeSingle();
+    return data?.business_id ?? null;
+  }
   const { data } = await admin.from("dispute_messages").select("disputes(business_id)").eq("id", entityId).maybeSingle();
   const related = data?.disputes;
   const dispute = (Array.isArray(related) ? related[0] : related) as { business_id: string } | null;
@@ -64,6 +69,7 @@ async function canAttachToEntity(admin: AdminClient, userId: string, entityType:
     const account = (Array.isArray(related) ? related[0] : related) as { customer_id: string } | null;
     return Boolean(account) && isLinkedCustomerOwner(admin, notice.business_id, account!.customer_id, userId);
   }
+  if (entityType === storeCashEntity) return canAttachStoreCashReceipt(admin, userId, entityId);
   const { data: message, error } = await admin.from("dispute_messages").select("disputes(business_id,customer_id)").eq("id", entityId).maybeSingle();
   const relatedDisputes = message?.disputes;
   const dispute = (Array.isArray(relatedDisputes) ? relatedDisputes[0] : relatedDisputes) as { business_id: string; customer_id: string } | null;
@@ -80,7 +86,7 @@ Deno.serve(async (request) => {
   try {
     const auth = await requireUser(request);
     const input = await readJson<UploadRequest>(request);
-    if (!input.entityId || !["ledger_entry", "dispute_message", "payment_notice"].includes(input.entityType) || !allowedMimeTypes.has(input.mimeType) || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > 10_485_760) {
+    if (!input.entityId || !["ledger_entry", "dispute_message", "payment_notice", storeCashEntity].includes(input.entityType) || !allowedMimeTypes.has(input.mimeType) || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > 10_485_760) {
       return errorResponse(request, 422, "invalid_upload", "The document metadata is invalid.");
     }
     if (input.sha256Hex !== undefined && !/^[0-9a-f]{64}$/i.test(input.sha256Hex)) {

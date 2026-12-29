@@ -251,6 +251,7 @@ bool _isPermanentGuardMessage(String message) {
     'Credit limit exceeded',
     'Payment exceeds current balance',
     'Entry already reversed',
+    'Entry is already cancelled',
     'Discount cannot exceed the outstanding debit balance',
     'would push the customer balance below zero',
     'Not authorized',

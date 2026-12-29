@@ -3,6 +3,7 @@ import { requireUser } from "../_shared/auth.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
 import { errorResponse, json, readJson, requirePost } from "../_shared/http.ts";
 import { serviceClient } from "../_shared/supabase.ts";
+import { canAttachStoreCashReceipt, linkStoreCashReceipt, storeCashEntity, storeCashFileOwner } from "../_shared/store-cash-receipt.ts";
 
 type FinalizeRequest = { uploadSessionId: string };
 
@@ -55,6 +56,7 @@ async function canAttachToEntity(admin: AdminClient, userId: string, entityType:
     const account = (Array.isArray(related) ? related[0] : related) as { customer_id: string } | null;
     return Boolean(account) && isLinkedCustomerOwner(admin, notice.business_id, account!.customer_id, userId);
   }
+  if (entityType === storeCashEntity) return canAttachStoreCashReceipt(admin, userId, entityId);
   const { data: message, error } = await admin.from("dispute_messages").select("disputes(business_id,customer_id)").eq("id", entityId).maybeSingle();
   const relatedDisputes = message?.disputes;
   const dispute = (Array.isArray(relatedDisputes) ? relatedDisputes[0] : relatedDisputes) as { business_id: string; customer_id: string } | null;
@@ -111,6 +113,8 @@ Deno.serve(async (request) => {
       const account = (Array.isArray(related) ? related[0] : related) as { customer_id: string } | null;
       if (error || !notice || !account) throw error ?? new Error("payment_notice_not_found");
       businessId = notice.business_id; customerId = account.customer_id;
+    } else if (session.entity_type === storeCashEntity) {
+      ({ businessId, customerId } = await storeCashFileOwner(admin, session.entity_id));
     } else {
       const { data: message, error } = await admin.from("dispute_messages").select("disputes(business_id,customer_id)").eq("id", session.entity_id).single();
       const relatedDisputes = message?.disputes;
@@ -128,6 +132,11 @@ Deno.serve(async (request) => {
       const { error: linkError } = await admin.from("payment_notices").update({ receipt_file_id: file.id })
         .eq("id", session.entity_id).is("receipt_file_id", null);
       if (linkError) throw linkError;
+    } else if (session.entity_type === storeCashEntity) {
+      const linked = await linkStoreCashReceipt(admin, {
+        entryId: session.entity_id, fileId: file.id, bucketId: session.bucket_id, objectPath: session.object_path,
+      });
+      if (!linked) return errorResponse(request, 403, "forbidden", "You cannot finalize this document.");
     } else {
       const linkTable = session.entity_type === "ledger_entry" ? "ledger_entry_files" : "dispute_message_files";
       const linkColumn = session.entity_type === "ledger_entry" ? "entry_id" : "message_id";

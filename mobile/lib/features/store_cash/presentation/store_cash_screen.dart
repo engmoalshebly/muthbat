@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -8,21 +11,25 @@ import '../../../app/theme/app_scale.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/finance/currency_info.dart';
-import '../../../core/finance/money.dart';
+import '../../../core/formatting/code_point_limit.dart';
 import '../../../core/security/cloud_session.dart';
 import '../../../core/services/cloud_error_text.dart';
-import '../../../shared/widgets/account_components.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/form_sheet_components.dart';
 import '../../../shared/widgets/home_components.dart';
 import '../../../shared/widgets/offline_note.dart';
+import '../../../shared/widgets/photo_viewer.dart';
 import '../../../shared/widgets/thread_components.dart';
 import '../../../shared/widgets/top_notice.dart';
 import '../../auth/presentation/controllers/auth_controller.dart';
 import '../../merchant/presentation/controllers/merchant_controller.dart';
+import '../../merchant/presentation/widgets/attachment_picker_widget.dart';
+import '../data/cash_receipt_repository.dart';
 import '../data/store_cash_entry.dart';
 import '../data/store_cash_repository.dart';
+import '../data/store_cash_summary.dart';
 import 'cash_entry_sheet.dart';
+import 'store_cash_overview.dart';
 
 /// The route: takes the store, its currencies and the role from the account.
 class StoreCashScreen extends ConsumerWidget {
@@ -64,9 +71,13 @@ class StoreCashView extends StatefulWidget {
     required this.businessId,
     required this.role,
     required this.currencies,
+    this.receipts,
   });
 
   final StoreCashRepository repository;
+
+  /// Where receipt photos are read from; replaced in tests.
+  final CashReceiptRepository? receipts;
   final String owner, businessId, role;
   final List<String> currencies;
 
@@ -79,9 +90,14 @@ class _StoreCashViewState extends State<StoreCashView> {
   bool _failed = false;
   bool _offline = false;
   bool _signIn = false;
-  late DateTime _month;
-  late String _currency = widget.currencies.first;
-  CashEntryKind? _kind;
+  late CashFilter _filter;
+  final _search = TextEditingController();
+  Timer? _searching;
+  bool _categoriesOpen = true;
+
+  /// The kind as it was before a category was chosen; choosing one may set it.
+  CashEntryKind? _kindBefore;
+  late final _receipts = widget.receipts ?? CashReceiptRepository();
 
   bool get _keeper => StoreCashRepository.keepers.contains(widget.role);
 
@@ -89,7 +105,10 @@ class _StoreCashViewState extends State<StoreCashView> {
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _month = DateTime(now.year, now.month);
+    _filter = CashFilter(
+      month: DateTime(now.year, now.month),
+      currency: widget.currencies.first,
+    );
     StoreCashRepository.changes.addListener(_load);
     _load();
     _refresh();
@@ -98,6 +117,8 @@ class _StoreCashViewState extends State<StoreCashView> {
   @override
   void dispose() {
     StoreCashRepository.changes.removeListener(_load);
+    _searching?.cancel();
+    _search.dispose();
     super.dispose();
   }
 
@@ -143,39 +164,55 @@ class _StoreCashViewState extends State<StoreCashView> {
     await _load();
   }
 
-  void _say(String text, {bool error = false}) =>
-      TopNotice.of(context).showSnackBar(
-        SnackBar(
-          content: Text(text),
-          backgroundColor: error ? AppColors.error : null,
-        ),
-      );
-
-  Future<void> _add([CashEntryKind kind = CashEntryKind.expense]) async {
-    final id = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.transparent,
-      builder: (_) => CashEntrySheet(
-        repository: widget.repository,
-        owner: widget.owner,
-        businessId: widget.businessId,
-        currencies: widget.currencies,
-        initialKind: kind,
+  void _say(String text, {bool error = false}) {
+    if (!mounted) return;
+    TopNotice.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text),
+        backgroundColor: error ? AppColors.error : null,
       ),
     );
-    if (id == null || !mounted) return;
+  }
+
+  /// The form, for a new entry of [kind] or to correct [editing].
+  Future<String?> _form({
+    CashEntryKind kind = CashEntryKind.expense,
+    StoreCashEntry? editing,
+  }) => showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.transparent,
+    builder: (_) => CashEntrySheet(
+      repository: widget.repository,
+      owner: widget.owner,
+      businessId: widget.businessId,
+      currencies: widget.currencies,
+      role: widget.role,
+      initialKind: kind,
+      editing: editing,
+    ),
+  );
+
+  Future<void> _add([CashEntryKind kind = CashEntryKind.expense]) async {
+    final id = await _form(kind: kind);
+    if (id != null && mounted) await _saved(id, done: 'سُجّلت العملية.');
+  }
+
+  Future<void> _edit(String requestId) async {
+    // Read again: it may have changed while its details were open.
+    final entry = await widget.repository.find(widget.owner, requestId);
+    if (entry == null || !mounted) return;
+    final id = await _form(editing: entry);
+    if (id != null && mounted) await _saved(id, done: 'عُدّلت العملية.');
+  }
+
+  /// Shows the entry just saved, whatever was selected before, and tells what
+  /// became of it.
+  Future<void> _saved(String id, {required String done}) async {
     final saved = await widget.repository.find(widget.owner, id);
     if (!mounted) return;
-    if (saved != null) {
-      // Show the entry just made, whatever was selected before.
-      setState(() {
-        _month = DateTime(saved.date.year, saved.date.month);
-        _currency = saved.currency;
-        if (_kind != null) _kind = saved.kind;
-      });
-    }
-    await _tell(id, done: 'سُجّلت العملية.');
+    if (saved != null) _reveal(saved);
+    await _tell(id, done: done);
   }
 
   /// Tells the outcome of the last step on [id]: a refusal with its reason,
@@ -186,7 +223,13 @@ class _StoreCashViewState extends State<StoreCashView> {
     final refusal = entry.error ?? entry.voidError;
     if (refusal != null) {
       _say('لم يقبل الخادم العملية: $refusal', error: true);
-    } else if (entry.unsent) {
+      // A correction or cancellation refused: what the server holds is not
+      // what this device took it to be, so the totals are read again.
+      if (entry.replacesRequestId != null || entry.voidError != null) {
+        unawaited(_refresh());
+      }
+    } else if (entry.status != CashEntryStatus.synced || entry.voidPending) {
+      // A photo still waiting does not make the entry unsaved.
       _say('حُفظت على جهازك، وتُرفع تلقائيًا عند توفر الإنترنت.');
     } else {
       _say(done);
@@ -199,9 +242,12 @@ class _StoreCashViewState extends State<StoreCashView> {
       isScrollControlled: true,
       backgroundColor: AppColors.transparent,
       builder: (_) => _EntryDetails(
+        repository: widget.repository,
+        receipts: _receipts,
+        owner: widget.owner,
+        role: widget.role,
         entry: entry,
-        canCancel: _keeper,
-        mine: entry.createdBy == widget.owner,
+        say: _say,
       ),
     );
     if (action == null || !mounted) return;
@@ -220,11 +266,36 @@ class _StoreCashViewState extends State<StoreCashView> {
       case _EntryAction.retry:
         await widget.repository.retry(widget.owner, entry.requestId);
         if (mounted) await _tell(entry.requestId, done: 'قُبلت العملية.');
+      case _EntryAction.edit:
+        await _edit(entry.requestId);
+      case _EntryAction.replacement:
+        final next = await widget.repository.replacementOf(
+          widget.owner,
+          entry.requestId,
+        );
+        if (next != null && mounted) await _open(next);
       case _EntryAction.cancel:
         final reason = await _askReason();
         if (reason == null || !mounted) return;
-        await widget.repository.cancel(widget.owner, entry.requestId, reason);
-        if (mounted) await _tell(entry.requestId, done: 'أُلغيت العملية.');
+        final cancelled = await widget.repository.cancel(
+          widget.owner,
+          entry.requestId,
+          reason,
+        );
+        if (!mounted) return;
+        if (cancelled) {
+          await _tell(entry.requestId, done: 'أُلغيت العملية.');
+        } else {
+          _say(
+            'لم تُلغَ العملية؛ تغيّرت حالتها. راجعها من القائمة.',
+            error: true,
+          );
+          // The notice sends the person to the list: show it there, even if
+          // it was opened from another month or is a hidden row by now.
+          _reveal(entry);
+          setState(() => _filter = _filter.copyWith(showCancelled: true));
+          await _refresh();
+        }
     }
   }
 
@@ -237,6 +308,8 @@ class _StoreCashViewState extends State<StoreCashView> {
         content: TextField(
           controller: reason,
           maxLength: 300,
+          inputFormatters: const [CodePointLimitFormatter(300)],
+          buildCounter: codePointCounter(reason),
           decoration: const InputDecoration(
             labelText: 'سبب الإلغاء (اختياري)',
             helperText: 'تبقى العملية في السجل وتخرج من الحسابات.',
@@ -258,8 +331,151 @@ class _StoreCashViewState extends State<StoreCashView> {
     );
   }
 
-  void _moveMonth(int by) =>
-      setState(() => _month = DateTime(_month.year, _month.month + by));
+  /// Moves to the entry's month and currency, and drops whatever filter would
+  /// hide it.
+  void _reveal(StoreCashEntry saved) {
+    var next = _at(DateTime(saved.date.year, saved.date.month), saved.currency);
+    if (next.category != null && next.category != saved.category ||
+        next.kind != null && next.kind != saved.kind) {
+      next = _withoutCategory(next);
+    }
+    if (next.kind != null && next.kind != saved.kind) {
+      next = next.copyWith(kind: saved.kind);
+    }
+    if (next.paymentMethod != null &&
+        next.paymentMethod != saved.paymentMethod) {
+      next = next.copyWith(clearPaymentMethod: true);
+    }
+    if (!matchesQuery(saved, next.query)) {
+      _dropSearchText();
+      next = next.copyWith(query: '');
+    }
+    setState(() => _filter = next);
+  }
+
+  CashFilter _withoutCategory(CashFilter filter) => filter.category == null
+      ? filter
+      : filter.copyWith(
+          kind: _kindBefore,
+          clearKind: _kindBefore == null,
+          clearCategory: true,
+        );
+
+  /// Another month or currency has its own categories; the search stays.
+  CashFilter _at(DateTime month, String currency) =>
+      (month == _filter.month && currency == _filter.currency
+              ? _filter
+              : _withoutCategory(_filter))
+          .copyWith(month: month, currency: currency);
+
+  void _moveMonth(int by) => setState(
+    () => _filter = _at(
+      DateTime(_filter.month.year, _filter.month.month + by),
+      _filter.currency,
+    ),
+  );
+
+  void _searchFor(String text) {
+    _searching?.cancel();
+    _searching = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) {
+        setState(() => _filter = _filter.copyWith(query: _search.text));
+      }
+    });
+  }
+
+  void _dropSearchText() {
+    _searching?.cancel();
+    _search.clear();
+  }
+
+  void _clearSearch() {
+    _dropSearchText();
+    setState(() => _filter = _filter.copyWith(query: ''));
+  }
+
+  void _clearFilters() => setState(
+    () => _filter = _filter.copyWith(
+      clearKind: true,
+      clearCategory: true,
+      clearPaymentMethod: true,
+    ),
+  );
+
+  /// A category stays only while it means the same: «other» is one thing for
+  /// an expense and another for income.
+  void _chooseKind(CashEntryKind? kind) {
+    final category = _filter.category;
+    final keeps =
+        kind == _filter.kind ||
+        category == null ||
+        category != 'other' &&
+            (kind == null ||
+                cashCategories[kind]!.any((c) => c.$1 == category));
+    _kindBefore = kind;
+    setState(
+      () => _filter = _filter.copyWith(
+        kind: kind,
+        clearKind: kind == null,
+        clearCategory: !keeps,
+      ),
+    );
+  }
+
+  /// Filters by [category], moving to [kind] when one is given.
+  void _selectCategory(CashEntryKind? kind, String category) {
+    if (_filter.category == null) _kindBefore = _filter.kind;
+    setState(() => _filter = _filter.copyWith(kind: kind, category: category));
+  }
+
+  void _chooseCategory((CashEntryKind, String)? chosen) {
+    if (chosen == null) {
+      setState(() => _filter = _withoutCategory(_filter));
+    } else {
+      // «other» alone would take both kinds.
+      _selectCategory(chosen.$2 == 'other' ? chosen.$1 : null, chosen.$2);
+    }
+  }
+
+  /// The expense category the list is filtered by.
+  String? get _chosenExpense =>
+      _filter.kind == CashEntryKind.income ||
+          _filter.category == 'other' && _filter.kind == null
+      ? null
+      : _filter.category;
+
+  void _tapExpense(String code) => code == _chosenExpense
+      ? _chooseCategory(null)
+      : _selectCategory(CashEntryKind.expense, code);
+
+  /// What depends only on the entries, the month and the currency: kept while
+  /// those do not change.
+  _Month? _monthShown;
+
+  _Month _monthOf(List<StoreCashEntry> all) {
+    final kept = _monthShown;
+    if (kept != null &&
+        identical(kept.all, all) &&
+        kept.month == _filter.month &&
+        kept.currency == _filter.currency) {
+      return kept;
+    }
+    return _monthShown = _Month(all, _filter.month, _filter.currency);
+  }
+
+  /// The list, filtered and by day.
+  (List<StoreCashEntry>, CashFilter)? _daysFor;
+  List<(DateTime, int, int, List<StoreCashEntry>)> _days = const [];
+
+  List<(DateTime, int, int, List<StoreCashEntry>)> _daysOf(
+    List<StoreCashEntry> all,
+  ) {
+    if (!identical(_daysFor?.$1, all) || !identical(_daysFor?.$2, _filter)) {
+      _daysFor = (all, _filter);
+      _days = groupByDay(filterEntries(all, _filter));
+    }
+    return _days;
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -292,32 +508,88 @@ class _StoreCashViewState extends State<StoreCashView> {
 
   Widget _list() {
     final all = _entries!;
+    final month = _monthOf(all);
+    final days = _daysOf(all);
+    return CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(child: _header(all, month)),
+              if (month.elsewhere.isNotEmpty)
+                ..._group(
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 6, 8),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'تحتاج انتباهك من فترات أخرى',
+                        style: AppTypography.bodySmall(
+                          color: AppColors.textSecondary,
+                        ).copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  month.elsewhere,
+                ),
+              if (days.isEmpty)
+                SliverToBoxAdapter(child: _nothing(all, month))
+              else
+                for (final (day, expenses, income, entries) in days)
+                  ..._group(
+                    CashDayHeader(
+                      day: _dayLabel(day),
+                      expenses: expenses,
+                      income: income,
+                      currency: _filter.currency,
+                    ),
+                    entries,
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// A titled card of rows, built as they come into view.
+  List<Widget> _group(Widget title, List<StoreCashEntry> entries) => [
+    SliverToBoxAdapter(child: title),
+    DecoratedSliver(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLight,
+        borderRadius: AppDecorations.roundedMedium,
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      sliver: SliverList.separated(
+        itemCount: entries.length,
+        separatorBuilder: (_, _) => const Divider(
+          height: 1,
+          thickness: 1,
+          color: AppColors.borderLight,
+          indent: 64,
+        ),
+        itemBuilder: (_, i) =>
+            Material(type: MaterialType.transparency, child: _tile(entries[i])),
+      ),
+    ),
+    const SliverToBoxAdapter(child: SizedBox(height: 20)),
+  ];
+
+  Widget _header(List<StoreCashEntry> all, _Month month) {
     // A currency turned off later still has its old entries.
     final currencies = {
       ...widget.currencies,
       for (final e in all) e.currency,
     }.toList();
-    final month = all
-        .where(
-          (e) =>
-              e.currency == _currency &&
-              e.date.year == _month.year &&
-              e.date.month == _month.month,
-        )
-        .toList();
-    var income = 0, expenses = 0;
-    for (final e in month.where((e) => e.counts)) {
-      e.isExpense ? expenses += e.amountMinor : income += e.amountMinor;
-    }
-    final shown = month.where((e) => _kind == null || e.kind == _kind).toList();
-    final elsewhere = all.where((e) => e.unsent && !month.contains(e)).toList();
-    String money(int minor) =>
-        formatMoneyAmount(Money.fromMinorUnits(minor).toDouble(), _currency);
     final now = DateTime.now();
-    final latest = _month.year == now.year && _month.month == now.month;
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+    final shown = _filter.month;
+    final latest = shown.year == now.year && shown.month == now.month;
+    final categories = month.summary.expenseCategories;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_offline)
           OfflineNote(
@@ -334,7 +606,7 @@ class _StoreCashViewState extends State<StoreCashView> {
             ),
             Expanded(
               child: Text(
-                DateFormat('MMMM yyyy', 'ar').format(_month),
+                DateFormat('MMMM yyyy', 'ar').format(shown),
                 textAlign: TextAlign.center,
                 style: AppTypography.titleMedium(color: AppColors.textPrimary),
               ),
@@ -353,57 +625,118 @@ class _StoreCashViewState extends State<StoreCashView> {
               for (final code in currencies)
                 (code, CurrencyCatalog.nameOf(code)),
             ],
-            selected: _currency,
-            onSelected: (code) => setState(() => _currency = code),
+            selected: _filter.currency,
+            onSelected: (code) =>
+                setState(() => _filter = _at(_filter.month, code)),
           ),
         ],
         const SizedBox(height: 12),
-        ReportMetrics([
-          (
-            _keeper ? 'المصروفات' : 'ما سجّلته مصروفًا',
-            money(expenses),
-            Icons.trending_down_rounded,
-            expenses == 0 ? AppColors.textMuted : AppColors.debtRed,
-          ),
-          (
-            _keeper ? 'الدخل النقدي' : 'ما سجّلته دخلًا',
-            money(income),
-            Icons.trending_up_rounded,
-            income == 0 ? AppColors.textMuted : AppColors.paymentGreen,
-          ),
-        ]),
+        CashSummaryCards(
+          summary: month.summary,
+          currency: _filter.currency,
+          previousMonth: DateFormat(
+            'MMMM',
+            'ar',
+          ).format(DateTime(shown.year, shown.month - 1)),
+          ownOnly: !_keeper,
+        ),
         const SizedBox(height: 14),
+        // Keyed: a note appearing above must not take the field's focus.
+        CashFilterBar(
+          key: const ValueKey('cash-filters'),
+          search: _search,
+          filter: _filter,
+          onQueryChanged: _searchFor,
+          onQueryCleared: _clearSearch,
+          onCategory: _chooseCategory,
+          onPaymentMethod: (method) => setState(
+            () => _filter = _filter.copyWith(
+              paymentMethod: method,
+              clearPaymentMethod: method == null,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
         SegmentedPills<CashEntryKind?>(
           options: const [
             (null, 'الكل'),
             (CashEntryKind.expense, 'المصروفات'),
             (CashEntryKind.income, 'الدخل'),
           ],
-          selected: _kind,
-          onSelected: (k) => setState(() => _kind = k),
+          selected: _filter.kind,
+          onSelected: _chooseKind,
         ),
-        const SizedBox(height: 14),
-        if (elsewhere.isNotEmpty)
-          AccountOptionGroup(
-            title: 'تحتاج انتباهك من فترات أخرى',
-            children: [for (final e in elsewhere) _tile(e)],
-          ),
-        if (shown.isEmpty)
-          EmptyState(
-            icon: Icons.receipt_long_outlined,
-            title: 'لا توجد عمليات في هذا الشهر',
-            subtitle:
-                'سجّل ما يصرفه المتجر وما يقبضه نقدًا، لتعرف ربحك التقديري.',
-          )
-        else
-          for (final day in {for (final e in shown) e.date})
-            AccountOptionGroup(
-              title: _dayLabel(day),
-              children: [
-                for (final e in shown.where((e) => e.date == day)) _tile(e),
-              ],
+        if (month.hasCancelled || _filter.showCancelled)
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              dense: true,
+              title: Text(
+                'إظهار الملغاة والمعدَّلة',
+                style: AppTypography.bodySmall(color: AppColors.textSecondary),
+              ),
+              value: _filter.showCancelled,
+              onChanged: (on) =>
+                  setState(() => _filter = _filter.copyWith(showCancelled: on)),
             ),
+          ),
+        const SizedBox(height: 14),
+        if (categories.isNotEmpty) ...[
+          CashCategoryCard(
+            categories: categories,
+            currency: _filter.currency,
+            open: _categoriesOpen,
+            selected: _chosenExpense,
+            onToggle: () => setState(() => _categoriesOpen = !_categoriesOpen),
+            onTap: _tapExpense,
+          ),
+          const SizedBox(height: 20),
+        ],
       ],
+    );
+  }
+
+  /// Why the list is empty.
+  Widget _nothing(List<StoreCashEntry> all, _Month month) {
+    if (all.isEmpty) {
+      return const EmptyState(
+        icon: Icons.receipt_long_outlined,
+        // Only what this device has: a read may not have happened yet, and
+        // a cashier gets their own entries alone.
+        title: 'لا توجد عمليات على هذا الجهاز بعد',
+        subtitle: 'سجّل ما يصرفه المتجر وما يقبضه نقدًا، لتعرف ربحك التقديري.',
+      );
+    }
+    if (month.isEmpty) {
+      final currencies =
+          widget.currencies.length > 1 ||
+          all.any((e) => e.currency != _filter.currency);
+      return EmptyState(
+        icon: Icons.receipt_long_outlined,
+        title: currencies
+            ? 'لا توجد عمليات بهذه العملة في هذا الشهر'
+            : 'لا توجد عمليات في هذا الشهر',
+      );
+    }
+    final searching = _filter.query.trim().isNotEmpty;
+    final filtering =
+        _filter.kind != null ||
+        _filter.category != null ||
+        _filter.paymentMethod != null;
+    if (!searching && !filtering) {
+      return const EmptyState(
+        icon: Icons.receipt_long_outlined,
+        title: 'كل عمليات هذا الشهر ملغاة أو معدَّلة',
+      );
+    }
+    return EmptyState(
+      icon: Icons.search_off_rounded,
+      title: 'لا توجد عمليات مطابقة',
+      action: TextButton(
+        onPressed: searching ? _clearSearch : _clearFilters,
+        child: Text(searching ? 'مسح البحث' : 'مسح التصفية'),
+      ),
     );
   }
 
@@ -417,6 +750,8 @@ class _StoreCashViewState extends State<StoreCashView> {
   Widget _tile(StoreCashEntry e) {
     final color = e.isExpense ? AppColors.debtRed : AppColors.paymentGreen;
     final off = !e.counts;
+    final muted = AppTypography.caption(color: AppColors.textMuted);
+    final payee = e.payee.isEmpty ? '' : '\u2068${e.payee}\u2069 · ';
     return ListTile(
       key: ValueKey(e.requestId),
       onTap: () => _open(e),
@@ -441,12 +776,28 @@ class _StoreCashViewState extends State<StoreCashView> {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  '$payee${_methodName(e)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+              ),
+              if (_photoMark(e) case (final icon, final label, final tone)) ...[
+                const SizedBox(width: 4),
+                Icon(icon, size: 14, color: tone, semanticLabel: label),
+              ],
+            ],
+          ),
           if (e.note.isNotEmpty)
             Text(
               e.note,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppTypography.caption(color: AppColors.textMuted),
+              style: muted,
             ),
           if (_status(e) case (final label, final tone))
             Padding(
@@ -455,14 +806,89 @@ class _StoreCashViewState extends State<StoreCashView> {
             ),
         ],
       ),
-      trailing: Text(
-        formatMoneyAmount(e.amount, e.currency),
-        style: AppTypography.titleSmall(
-          color: off ? AppColors.textMuted : color,
-        ).copyWith(decoration: off ? TextDecoration.lineThrough : null),
+      // A large amount shrinks rather than push the words off the row.
+      trailing: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 110),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            formatMoneyAmount(e.amount, e.currency),
+            style: AppTypography.titleSmall(
+              color: off ? AppColors.textMuted : color,
+            ).copyWith(decoration: off ? TextDecoration.lineThrough : null),
+          ),
+        ),
       ),
     );
   }
+}
+
+/// The part of the page that follows the month and currency alone.
+class _Month {
+  _Month(this.all, this.month, this.currency)
+    : summary = summarizeMonth(all, month, currency) {
+    for (final e in all) {
+      final here =
+          e.currency == currency &&
+          e.date.year == month.year &&
+          e.date.month == month.month;
+      if (here) {
+        isEmpty = false;
+        hasCancelled |= e.voided || e.amended;
+      } else if (e.unsent) {
+        elsewhere.add(e);
+      }
+    }
+  }
+
+  final List<StoreCashEntry> all;
+  final DateTime month;
+  final String currency;
+  final CashMonthSummary summary;
+
+  /// Unsent entries of other months and currencies.
+  final elsewhere = <StoreCashEntry>[];
+  bool isEmpty = true;
+  bool hasCancelled = false;
+}
+
+/// An entry with a photo, here or on the server.
+bool _hasPhotoOf(StoreCashEntry e) =>
+    e.receiptState != ReceiptState.none ||
+    e.receiptFileId != null ||
+    e.receiptPath != null ||
+    (e.hasReceipt && !e.voided);
+
+/// The server was promised a photo, and neither it nor this device has one.
+bool _photoMissingOf(StoreCashEntry e) =>
+    e.hasReceipt &&
+    e.receiptState == ReceiptState.none &&
+    e.receiptFileId == null &&
+    e.receiptPath == null;
+
+/// What a row says about the photo, as its details would.
+(IconData, String, Color)? _photoMark(StoreCashEntry e) {
+  if (!_hasPhotoOf(e)) return null;
+  if (_photoMissingOf(e)) {
+    return (
+      Icons.image_not_supported_outlined,
+      'صورة الفاتورة لم تصل بعد',
+      AppColors.textMuted,
+    );
+  }
+  return switch (e.receiptState) {
+    ReceiptState.pending => (
+      Icons.cloud_upload_outlined,
+      'صورة بانتظار الرفع',
+      AppColors.warning,
+    ),
+    ReceiptState.refused => (
+      Icons.broken_image_outlined,
+      'لم يقبل الخادم الصورة',
+      AppColors.error,
+    ),
+    _ => (Icons.attach_file_rounded, 'صورة مرفقة', AppColors.textSecondary),
+  };
 }
 
 (String, Color)? _status(StoreCashEntry e) {
@@ -470,80 +896,466 @@ class _StoreCashViewState extends State<StoreCashView> {
     return ('لم يقبلها الخادم', AppColors.error);
   }
   if (e.voidError != null) return ('تعذر إلغاؤها', AppColors.error);
+  // Before «ملغاة»: a corrected original is stored as voided too.
+  if (e.amended) return ('عُدّلت', AppColors.textMuted);
   if (e.voided) return ('ملغاة', AppColors.textMuted);
   if (e.voidPending) return ('الإلغاء بانتظار الرفع', AppColors.warning);
+  if (e.amendPending) return ('التعديل بانتظار الرفع', AppColors.warning);
   if (e.status == CashEntryStatus.pending) {
     return ('بانتظار الرفع', AppColors.warning);
   }
   return null;
 }
 
-enum _EntryAction { remove, retry, cancel }
+String _methodName(StoreCashEntry e) =>
+    e.paymentMethod == 'cash' ? 'نقدًا' : 'بنك أو محفظة';
 
-class _EntryDetails extends StatelessWidget {
+String _day(StoreCashEntry e) => DateFormat('yyyy/MM/dd').format(e.date);
+
+/// «قبل ← بعد», each value isolated: two Latin ones would otherwise join the
+/// arrow into one left-to-right run, and read in reverse.
+String _change(String before, String after) =>
+    '\u2068$before\u2069 ← \u2068$after\u2069';
+
+/// What a correction changed, each field as «قبل ← بعد».
+List<(String, String)> _changes(StoreCashEntry before, StoreCashEntry after) {
+  String text(String value) => value.isEmpty ? '—' : value;
+  bool photo(StoreCashEntry e) => e.hasReceipt || e.receiptFileId != null;
+  // A photo the server did not have yet gets its file id later: that alone
+  // is no change.
+  final otherPhoto =
+      photo(before) &&
+      photo(after) &&
+      before.receiptFileId != null &&
+      before.receiptFileId != after.receiptFileId;
+  return [
+    if (before.amountMinor != after.amountMinor ||
+        before.currency != after.currency)
+      (
+        'المبلغ',
+        _change(
+          formatMoneyAmount(before.amount, before.currency),
+          formatMoneyAmount(after.amount, after.currency),
+        ),
+      ),
+    if (before.category != after.category)
+      ('النوع', _change(before.categoryLabel, after.categoryLabel)),
+    if (before.date != after.date)
+      ('التاريخ', _change(_day(before), _day(after))),
+    if (before.paymentMethod != after.paymentMethod)
+      (
+        after.isExpense ? 'طريقة الدفع' : 'طريقة القبض',
+        _change(_methodName(before), _methodName(after)),
+      ),
+    if (before.payee != after.payee)
+      (
+        after.isExpense ? 'المستفيد' : 'من',
+        _change(text(before.payee), text(after.payee)),
+      ),
+    if (before.note != after.note)
+      ('ملاحظة', _change(text(before.note), text(after.note))),
+    if (photo(before) != photo(after) || otherPhoto)
+      (
+        'الصورة',
+        _change(
+          photo(before) ? 'صورة مرفقة' : '—',
+          !photo(after)
+              ? '—'
+              : otherPhoto
+              ? 'صورة جديدة'
+              : 'صورة مرفقة',
+        ),
+      ),
+  ];
+}
+
+enum _EntryAction { remove, retry, cancel, edit, replacement }
+
+/// The details of one entry. Photo steps are taken here, so their outcome is
+/// seen; the rest is handed back to the page.
+class _EntryDetails extends StatefulWidget {
   const _EntryDetails({
+    required this.repository,
+    required this.receipts,
+    required this.owner,
+    required this.role,
     required this.entry,
-    required this.canCancel,
-    required this.mine,
+    required this.say,
   });
 
+  final StoreCashRepository repository;
+  final CashReceiptRepository receipts;
+  final String owner, role;
   final StoreCashEntry entry;
-  final bool canCancel, mine;
+  final void Function(String text, {bool error}) say;
+
+  @override
+  State<_EntryDetails> createState() => _EntryDetailsState();
+}
+
+class _EntryDetailsState extends State<_EntryDetails> {
+  late StoreCashEntry _entry = widget.entry;
+
+  /// What this entry corrects, and what corrects it.
+  StoreCashEntry? _original, _replacement;
+
+  /// The photo being shown, and what it was loaded for.
+  Future<File?>? _photo;
+  String? _photoKey;
+
+  bool _busy = false;
+  int _reads = 0, _picks = 0;
+
+  bool get _keeper => StoreCashRepository.keepers.contains(widget.role);
+
+  @override
+  void initState() {
+    super.initState();
+    StoreCashRepository.changes.addListener(_read);
+    _loadPhoto();
+    _read();
+  }
+
+  @override
+  void dispose() {
+    StoreCashRepository.changes.removeListener(_read);
+    super.dispose();
+  }
+
+  Future<void> _read() async {
+    final asked = ++_reads;
+    try {
+      final repository = widget.repository;
+      final id = widget.entry.requestId;
+      final entry = await repository.find(widget.owner, id);
+      if (!mounted || asked != _reads) return;
+      if (entry == null) {
+        if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.pop(context);
+        return;
+      }
+      final original = entry.replacesRequestId == null
+          ? null
+          : await repository.originalOf(widget.owner, id);
+      final replacement = entry.amended || entry.amendPending
+          ? await repository.replacementOf(widget.owner, id)
+          : null;
+      if (!mounted || asked != _reads) return;
+      // A cashier sees only their own entries.
+      StoreCashEntry? seen(StoreCashEntry? other) =>
+          _keeper || other?.createdBy == widget.owner ? other : null;
+      setState(() {
+        _entry = entry;
+        _original = seen(original);
+        _replacement = seen(replacement);
+        _loadPhoto();
+      });
+    } catch (e) {
+      debugPrint('[StoreCash] details not read: ${e.runtimeType}');
+    }
+  }
+
+  bool get _hasPhoto => _hasPhotoOf(_entry);
+  bool get _photoMissing => _photoMissingOf(_entry);
+
+  /// Asks for the photo again only when what it depends on has changed.
+  void _loadPhoto() {
+    final e = _entry;
+    final key = !_hasPhoto
+        ? null
+        : '${e.receiptState.name}|${e.receiptFileId}|'
+              '${e.receiptFileId == null ? e.receiptPath : ''}';
+    if (key == _photoKey) return;
+    _photoKey = key;
+    // Its failure is shown by the FutureBuilder, which may come to it later.
+    _photo = key == null ? null : (widget.receipts.load(e)..ignore());
+  }
+
+  Future<void> _photoStep(Future<void> Function() step) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    String? failure;
+    try {
+      await step();
+      unawaited(widget.repository.flush(widget.owner));
+    } on StateError catch (e) {
+      failure = e.message == 'not_allowed'
+          ? 'دورك في المتجر لا يسمح بإضافة صورة لهذه العملية.'
+          : _notSaved;
+    } on FileSystemException {
+      failure = 'تعذر حفظ المرفق على الجهاز. اختر الصورة مرة أخرى.';
+    } catch (_) {
+      failure = _notSaved;
+    }
+    // Before looking at this sheet: it may be closed, and the page is not.
+    if (failure != null) widget.say(failure, error: true);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      // A fresh picker: the one used still shows the photo not taken.
+      if (failure != null) _picks++;
+    });
+    await _read();
+  }
+
+  static const _notSaved = 'تعذر الحفظ على الجهاز. أعد المحاولة.';
+
+  Widget _line(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 96,
+          child: Text(label, style: AppTypography.bodySmall()),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: AppTypography.bodyMedium(color: AppColors.textPrimary),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _thumbnail() => FutureBuilder<File?>(
+    future: _photo,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(
+          child: Padding(
+            padding: EdgeInsets.all(8),
+            child: SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        );
+      }
+      if (snapshot.hasError) {
+        return Row(
+          children: [
+            Expanded(
+              child: Text(
+                'تعذر تحميل الصورة. اتصل بالإنترنت ثم أعد المحاولة.',
+                style: AppTypography.bodySmall(color: AppColors.textSecondary),
+              ),
+            ),
+            TextButton(
+              onPressed: () => setState(() {
+                _photoKey = null;
+                _loadPhoto();
+              }),
+              child: const Text('إعادة التحميل'),
+            ),
+          ],
+        );
+      }
+      final file = snapshot.data;
+      if (file == null) return const SizedBox.shrink();
+      return GestureDetector(
+        onTap: () => PhotoViewer.open(context, file),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
+          child: Image.file(
+            file,
+            key: const Key('cash-receipt-photo'),
+            height: 180,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => const SizedBox(
+              height: 180,
+              child: Icon(Icons.broken_image_outlined),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  /// The photo of the receipt, with what may be done about it here.
+  List<Widget> _receipt() {
+    final e = _entry;
+    final live = !e.voided && !e.amended && !e.amendPending;
+    // What attachReceipt takes: a sent entry with no file on the server and
+    // nothing waiting here. A photo promised and lost with its device can be
+    // given again; of two devices, the second is refused with a reason.
+    final mayAdd =
+        e.status == CashEntryStatus.synced &&
+        live &&
+        !e.voidPending &&
+        e.receiptFileId == null &&
+        e.receiptState == ReceiptState.none &&
+        (_keeper || e.createdBy == widget.owner);
+    if (!_hasPhoto && !mayAdd) return const [];
+    final refused = e.receiptState == ReceiptState.refused;
+    // On a correction not sent yet, the server's answer puts the original's
+    // photo back over a retry, so it waits till then.
+    final retriable =
+        e.status == CashEntryStatus.synced || e.replacesRequestId == null;
+    return [
+      const SizedBox(height: AppSpace.sm),
+      if (_hasPhoto) ...[
+        const SheetSectionLabel('صورة الفاتورة'),
+        if (_photoMissing)
+          Text(
+            'صورة الفاتورة لم تصل بعد.',
+            style: AppTypography.bodySmall(color: AppColors.textSecondary),
+          )
+        else
+          _thumbnail(),
+        if (e.receiptState == ReceiptState.pending)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: StatusPill('بانتظار الرفع', color: AppColors.warning),
+            ),
+          ),
+        if (refused) ...[
+          const SizedBox(height: AppSpace.sm),
+          FormNote(
+            icon: Icons.error_outline_rounded,
+            color: AppColors.error,
+            text: e.receiptError ?? 'لم يقبل الخادم الصورة.',
+          ),
+          if (live && e.receiptFileId == null && !retriable)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'يمكن إعادة رفع الصورة بعد إرسال التعديل.',
+                style: AppTypography.bodySmall(color: AppColors.textSecondary),
+              ),
+            ),
+          if (live)
+            Wrap(
+              spacing: AppSpace.sm,
+              children: [
+                // With a file on the server, this photo has nowhere to go.
+                if (e.receiptFileId == null && retriable)
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _photoStep(
+                            () => widget.repository.retryReceipt(
+                              widget.owner,
+                              e.requestId,
+                            ),
+                          ),
+                    child: const Text('إعادة المحاولة'),
+                  ),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _photoStep(
+                          () => widget.repository.dropReceipt(
+                            widget.owner,
+                            e.requestId,
+                          ),
+                        ),
+                  child: const Text('إزالة الصورة'),
+                ),
+              ],
+            ),
+        ],
+      ],
+      if (mayAdd)
+        AbsorbPointer(
+          absorbing: _busy,
+          child: AttachmentPickerWidget(
+            key: ValueKey(_picks),
+            label: 'إضافة صورة الفاتورة',
+            onFileSelected: (file) {
+              if (file == null || !mounted) return;
+              _photoStep(
+                () => widget.repository.attachReceipt(
+                  widget.owner,
+                  e.requestId,
+                  file.path,
+                  role: widget.role,
+                ),
+              );
+            },
+          ),
+        ),
+    ];
+  }
+
+  /// Side by side, the labels of two or three buttons break on a narrow
+  /// screen: the main one gets a row of its own, the others share the next.
+  List<Widget> _rows(List<Widget> actions) => actions.length < 2
+      ? actions
+      : [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              actions.first,
+              const SizedBox(height: AppSpace.sm),
+              Row(
+                children: [
+                  for (var i = 1; i < actions.length; i++) ...[
+                    if (i > 1) const SizedBox(width: 10),
+                    Expanded(child: actions[i]),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ];
 
   @override
   Widget build(BuildContext context) {
-    final e = entry;
+    final e = _entry;
     final color = e.isExpense ? AppColors.debtRed : AppColors.paymentGreen;
     final refusal = e.error ?? e.voidError;
-    Widget line(String label, String value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 96,
-            child: Text(label, style: AppTypography.bodySmall()),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: AppTypography.bodyMedium(color: AppColors.textPrimary),
-            ),
-          ),
-        ],
-      ),
-    );
+    final mine = e.createdBy == widget.owner;
     void done(_EntryAction action) => Navigator.pop(context, action);
-    final cancellable =
-        canCancel && !e.voided && !e.voidPending && !e.removable;
+    final live = !e.voided && !e.voidPending && !e.amended && !e.amendPending;
+    // What amend takes. A cashier corrects only what never reached the server.
+    final editable =
+        live &&
+        (_keeper
+            ? e.status == CashEntryStatus.synced || e.removable
+            : e.removable && mine && e.replacesRequestId == null);
+    final cancellable = _keeper && live && !e.removable;
+    final recorder = (e.createdByName ?? '').trim();
+    final original = _original;
+    final actions = <Widget>[
+      if (e.status == CashEntryStatus.refused)
+        FilledButton(
+          onPressed: () => done(_EntryAction.retry),
+          child: const Text('إعادة الإرسال'),
+        ),
+      if (cancellable)
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+          onPressed: () => done(_EntryAction.cancel),
+          child: const Text('إلغاء العملية'),
+        ),
+      if (editable)
+        OutlinedButton(
+          onPressed: () => done(_EntryAction.edit),
+          child: const Text('تعديل'),
+        ),
+      if (e.removable)
+        OutlinedButton(
+          onPressed: () => done(_EntryAction.remove),
+          child: const Text('حذف'),
+        ),
+      if (e.status != CashEntryStatus.refused)
+        OutlinedButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إغلاق'),
+        ),
+    ];
     return FormSheet(
       title: e.categoryLabel,
       subtitle: e.isExpense ? 'مصروف' : 'دخل نقدي',
       icon: cashCategory(e.kind, e.category).$3,
       accent: color,
-      actions: [
-        if (e.status == CashEntryStatus.refused)
-          FilledButton(
-            onPressed: () => done(_EntryAction.retry),
-            child: const Text('إعادة الإرسال'),
-          ),
-        if (e.removable)
-          OutlinedButton(
-            onPressed: () => done(_EntryAction.remove),
-            child: const Text('حذف'),
-          ),
-        if (cancellable)
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () => done(_EntryAction.cancel),
-            child: const Text('إلغاء العملية'),
-          ),
-        if (e.status != CashEntryStatus.refused)
-          OutlinedButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إغلاق'),
-          ),
-      ],
+      actions: _rows(actions),
       children: [
         Text(
           formatMoneyAmount(e.amount, e.currency),
@@ -558,17 +1370,51 @@ class _EntryDetails extends StatelessWidget {
           ),
           const SizedBox(height: AppSpace.sm),
         ],
-        line('التاريخ', DateFormat('yyyy/MM/dd').format(e.date)),
-        line(
-          e.isExpense ? 'طريقة الدفع' : 'طريقة القبض',
-          e.paymentMethod == 'cash' ? 'نقدًا' : 'بنك أو محفظة',
-        ),
-        if (e.note.isNotEmpty) line('ملاحظة', e.note),
-        if (canCancel) line('سجّلها', mine ? 'أنت' : 'أحد أفراد فريق المتجر'),
-        if (_status(e) case (final label, _)) line('الحالة', label),
-        if ((e.voided || e.voidPending) && (e.voidReason ?? '').isNotEmpty)
-          line('سبب الإلغاء', e.voidReason!),
-        if (!canCancel && !e.removable && !e.voided)
+        _line('التاريخ', _day(e)),
+        _line(e.isExpense ? 'طريقة الدفع' : 'طريقة القبض', _methodName(e)),
+        if (e.payee.isNotEmpty) _line(e.isExpense ? 'المستفيد' : 'من', e.payee),
+        if (e.note.isNotEmpty) _line('ملاحظة', e.note),
+        if (_keeper || mine)
+          _line(
+            'سجّلها',
+            mine
+                ? 'أنت'
+                : recorder.isEmpty
+                ? 'أحد أفراد فريق المتجر'
+                : recorder,
+          ),
+        if (_status(e) case (final label, _)) _line('الحالة', label),
+        if ((e.voided || e.voidPending) &&
+            !e.amended &&
+            (e.voidReason ?? '').isNotEmpty)
+          _line('سبب الإلغاء', e.voidReason!),
+        if ((e.amended || e.amendPending) && _replacement != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => done(_EntryAction.replacement),
+              icon: const Icon(Icons.swap_horiz_rounded),
+              label: const Text('عرض البديل'),
+            ),
+          ),
+        if (e.replacesRequestId != null) ...[
+          const SizedBox(height: AppSpace.sm),
+          SheetSectionLabel(
+            e.status != CashEntryStatus.refused
+                ? 'بديل عن عملية معدَّلة'
+                // Cancelled or corrected elsewhere, it no longer stands.
+                : original != null && (original.voided || original.voidPending)
+                ? 'تعديل لم يُقبل.'
+                : 'تعديل لم يُقبل؛ العملية الأصلية ما زالت سارية.',
+          ),
+          if (original != null)
+            for (final (label, change) in _changes(original, e))
+              _line(label, change),
+          if ((e.amendReason ?? '').isNotEmpty)
+            _line('سبب التعديل', e.amendReason!),
+        ],
+        ..._receipt(),
+        if (!_keeper && !e.removable && !e.voided)
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: FormNote(

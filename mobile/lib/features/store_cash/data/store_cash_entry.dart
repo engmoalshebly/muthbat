@@ -39,6 +39,18 @@ enum CashEntryStatus {
   refused,
 }
 
+/// Where the photo of an entry's receipt stands.
+enum ReceiptState {
+  /// Nothing waits to be uploaded from this device.
+  none,
+  pending,
+  uploaded,
+
+  /// The upload was refused; [StoreCashEntry.receiptError] says why. With a
+  /// [StoreCashEntry.receiptFileId] the entry has another photo, the server's.
+  refused,
+}
+
 /// One expense or cash income of a store.
 class StoreCashEntry {
   const StoreCashEntry({
@@ -59,6 +71,19 @@ class StoreCashEntry {
     this.voidReason,
     this.voidPending = false,
     this.voidError,
+    this.payee = '',
+    this.createdByName,
+    this.serverId,
+    this.replacesRequestId,
+    this.amendReason,
+    this.amended = false,
+    this.amendPending = false,
+    this.hasReceipt = false,
+    this.receiptFileId,
+    this.receiptPath,
+    this.receiptState = ReceiptState.none,
+    this.receiptError,
+    this.receiptClearPending = false,
   });
 
   factory StoreCashEntry.fromRow(Map<String, Object?> row) => StoreCashEntry(
@@ -81,6 +106,21 @@ class StoreCashEntry {
     voidReason: row['void_reason'] as String?,
     voidPending: row['void_pending'] == 1,
     voidError: row['void_error'] as String?,
+    payee: row['payee'] as String? ?? '',
+    createdByName: row['created_by_name'] as String?,
+    serverId: row['server_id'] as String?,
+    replacesRequestId: row['replaces_request_id'] as String?,
+    amendReason: row['amend_reason'] as String?,
+    amended: row['amended'] == 1,
+    amendPending: row['amend_pending'] == 1,
+    hasReceipt: row['has_receipt'] == 1,
+    receiptFileId: row['receipt_file_id'] as String?,
+    receiptPath: row['receipt_path'] as String?,
+    receiptState: ReceiptState.values.byName(
+      row['receipt_state'] as String? ?? 'none',
+    ),
+    receiptError: row['receipt_error'] as String?,
+    receiptClearPending: row['receipt_clear_pending'] == 1,
   );
 
   /// The id given on this device; the server never stores one twice.
@@ -108,17 +148,56 @@ class StoreCashEntry {
   final bool voidPending;
   final String? voidError;
 
+  /// Who was paid, or who paid. Empty when not said.
+  final String payee;
+
+  /// The recorder's name; the server fills it.
+  final String? createdByName;
+
+  /// The server's id of the entry, which an upload asks for.
+  final String? serverId;
+
+  /// On a replacement: the entry it corrects.
+  final String? replacesRequestId;
+  final String? amendReason;
+
+  /// Corrected by another entry.
+  final bool amended;
+
+  /// Corrected on this device; the server does not know yet.
+  final bool amendPending;
+
+  final bool hasReceipt;
+  final String? receiptFileId;
+
+  /// The copy of the photo on this device.
+  final String? receiptPath;
+  final ReceiptState receiptState;
+  final String? receiptError;
+
+  /// A photo was given up here; the server still expects it.
+  final bool receiptClearPending;
+
   double get amount => Money.fromMinorUnits(amountMinor).toDouble();
   bool get isExpense => kind == CashEntryKind.expense;
   String get categoryLabel => cashCategory(kind, category).$2;
 
-  /// Counts in totals: not cancelled and not refused.
+  /// Counts in totals: not cancelled, not being corrected and not refused.
   bool get counts =>
-      !voided && !voidPending && status != CashEntryStatus.refused;
+      !voided &&
+      !voidPending &&
+      !amendPending &&
+      status != CashEntryStatus.refused;
 
   /// Something about it still waits for the server or for a decision.
   bool get unsent =>
-      status != CashEntryStatus.synced || voidPending || voidError != null;
+      status != CashEntryStatus.synced ||
+      voidPending ||
+      voidError != null ||
+      amendPending ||
+      receiptState == ReceiptState.pending ||
+      receiptState == ReceiptState.refused ||
+      receiptClearPending;
 
   /// Can be dropped from this device without telling the server.
   bool get removable =>

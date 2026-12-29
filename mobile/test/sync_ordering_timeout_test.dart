@@ -377,6 +377,16 @@ void main() {
         expect(kindOf(code), SyncErrorClass.permanent, reason: code);
       }
       expect(kindOf('P0001'), SyncErrorClass.unknown);
+      // Raised without a code of its own, and waiting never changes it.
+      expect(
+        classifySyncError(
+          const PostgrestException(
+            message: 'Entry is already cancelled',
+            code: 'P0001',
+          ),
+        ).kind,
+        SyncErrorClass.permanent,
+      );
     });
 
     test('a 503 keeps retrying past the unknown-error limit', () async {

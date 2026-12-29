@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_decorations.dart';
 import '../../../../app/theme/app_scale.dart';
+import '../../../../shared/widgets/photo_viewer.dart';
 import '../../../../shared/widgets/top_notice.dart';
 import '../../data/entry_attachment_repository.dart';
 import '../../data/models/ledger_entry_model.dart';
@@ -167,7 +168,7 @@ class AttachmentPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     if (_isImage) {
       return GestureDetector(
-        onTap: () => _showImageViewer(context),
+        onTap: () => PhotoViewer.show(context, _image()),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(AppDecorations.radiusMedium),
           child: Stack(
@@ -258,43 +259,6 @@ class AttachmentPreview extends StatelessWidget {
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => const _ImageError(),
         );
-
-  void _showImageViewer(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      barrierColor: AppColors.black87,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: AppColors.transparent,
-        insetPadding: const EdgeInsets.all(AppSpace.md),
-        child: Stack(
-          children: [
-            InteractiveViewer(
-              minScale: 0.8,
-              maxScale: 4,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(
-                  AppDecorations.radiusMedium,
-                ),
-                child: _image(),
-              ),
-            ),
-            Positioned(
-              top: 8,
-              left: 8,
-              child: IconButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                style: IconButton.styleFrom(
-                  backgroundColor: AppColors.black54,
-                  foregroundColor: AppColors.white,
-                ),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Future<void> _open(BuildContext context) async {
     final uri = _isRemote ? Uri.tryParse(path) : Uri.file(path);
