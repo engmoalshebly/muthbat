@@ -11,6 +11,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/finance/amount_input_formatter.dart';
 import '../../../core/finance/currency_info.dart';
 import '../../../core/finance/money.dart';
+import '../../../core/formatting/code_point_limit.dart';
 import '../../../shared/widgets/form_sheet_components.dart';
 import '../../../shared/widgets/home_components.dart';
 import '../../merchant/presentation/widgets/attachment_picker_widget.dart';
@@ -53,6 +54,9 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
   final _note = TextEditingController();
   final _reason = TextEditingController();
   final _amountField = GlobalKey();
+
+  /// What the server takes, in code points.
+  static const _payeeLimit = 80, _noteLimit = 300, _reasonLimit = 300;
   late CashEntryKind _kind = widget.editing?.kind ?? widget.initialKind;
   late String _category =
       widget.editing?.category ?? cashCategories[_kind]!.first.$1;
@@ -80,11 +84,11 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
     final e = widget.editing;
     if (e != null) {
       _amount.text = Money.fromMinorUnits(e.amountMinor).toCompactString();
-      _payee.text = e.payee;
-      _note.text = e.note;
+      _payee.text = limitCodePoints(e.payee, _payeeLimit);
+      _note.text = limitCodePoints(e.note, _noteLimit);
       // A correction not sent yet is changed in place, its reason with it.
       if (e.status != CashEntryStatus.synced && e.replacesRequestId != null) {
-        _reason.text = e.amendReason ?? '';
+        _reason.text = limitCodePoints(e.amendReason ?? '', _reasonLimit);
       }
       // Refused beside a file of the server: that file is the receipt, and
       // the photo here is not it.
@@ -402,7 +406,9 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
         TextField(
           key: const Key('cash-entry-payee'),
           controller: _payee,
-          maxLength: 80,
+          maxLength: _payeeLimit,
+          inputFormatters: const [CodePointLimitFormatter(_payeeLimit)],
+          buildCounter: codePointCounter(_payee),
           onChanged: (_) {
             setState(() {});
             _suggest();
@@ -420,7 +426,7 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
                   ActionChip(
                     label: Text(name, overflow: TextOverflow.ellipsis),
                     onPressed: () {
-                      _payee.text = name;
+                      _payee.text = limitCodePoints(name, _payeeLimit);
                       setState(() {});
                       _suggest();
                     },
@@ -458,7 +464,9 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
         TextField(
           key: const Key('cash-entry-note'),
           controller: _note,
-          maxLength: 300,
+          maxLength: _noteLimit,
+          inputFormatters: const [CodePointLimitFormatter(_noteLimit)],
+          buildCounter: codePointCounter(_note),
           minLines: 1,
           maxLines: 3,
           decoration: const InputDecoration(
@@ -481,7 +489,9 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
           TextField(
             key: const Key('cash-entry-reason'),
             controller: _reason,
-            maxLength: 300,
+            maxLength: _reasonLimit,
+            inputFormatters: const [CodePointLimitFormatter(_reasonLimit)],
+            buildCounter: codePointCounter(_reason),
             minLines: 1,
             maxLines: 3,
             decoration: const InputDecoration(

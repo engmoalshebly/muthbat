@@ -295,6 +295,63 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('payee, note and reason stop where the server would refuse', (
+    tester,
+  ) async {
+    // Letters with a vowel mark: one character seen, two counted.
+    const letter = 'مَ';
+    final entry = await real(
+      tester,
+      // Refused for its length by an older version of the form.
+      () => sent(extra: {'note': letter * 200}),
+    );
+    await open(tester, editing: entry);
+    expect(typed(tester, 'note'), letter * 150);
+    for (final (name, limit) in [
+      ('payee', 80),
+      ('note', 300),
+      ('reason', 300),
+    ]) {
+      await tester.ensureVisible(field(name));
+      await tester.enterText(field(name), '');
+      // An odd start: the last letter does not fit whole, and is left out.
+      await tester.enterText(field(name), 'ب${letter * limit}');
+      await tester.pump();
+      expect(typed(tester, name), 'ب${letter * (limit ~/ 2 - 1)}');
+      expect(
+        find.descendant(
+          of: field(name),
+          matching: find.text('${limit - 1}/$limit'),
+        ),
+        findsOneWidget,
+        reason: 'the counter counts what the limit counts',
+      );
+    }
+    await tester.enterText(field('payee'), '😀' * 90);
+    expect(typed(tester, 'payee'), '😀' * 80);
+    await save(tester);
+    final next = (await real(tester, () => repository.find(_user, result!)))!;
+    expect(next.payee.runes.length, 80);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('typing inside a full field does not eat its end', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.ensureVisible(field('payee'));
+    final full = 'أ${'ب' * 79}';
+    await tester.enterText(field('payee'), full);
+    tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: 'ج$full',
+        selection: const TextSelection.collapsed(offset: 1),
+      ),
+    );
+    await tester.pump();
+    expect(typed(tester, 'payee'), full);
+  });
+
   testWidgets('income asks «من (اختياري)» instead of «المستفيد (اختياري)»', (
     tester,
   ) async {

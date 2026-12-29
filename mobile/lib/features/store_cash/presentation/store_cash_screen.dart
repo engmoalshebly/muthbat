@@ -11,6 +11,7 @@ import '../../../app/theme/app_scale.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/finance/currency_info.dart';
+import '../../../core/formatting/code_point_limit.dart';
 import '../../../core/security/cloud_session.dart';
 import '../../../core/services/cloud_error_text.dart';
 import '../../../shared/widgets/empty_state.dart';
@@ -289,7 +290,9 @@ class _StoreCashViewState extends State<StoreCashView> {
             'لم تُلغَ العملية؛ تغيّرت حالتها. راجعها من القائمة.',
             error: true,
           );
-          // It may be among the hidden rows the notice sends the person to.
+          // The notice sends the person to the list: show it there, even if
+          // it was opened from another month or is a hidden row by now.
+          _reveal(entry);
           setState(() => _filter = _filter.copyWith(showCancelled: true));
           await _refresh();
         }
@@ -305,6 +308,8 @@ class _StoreCashViewState extends State<StoreCashView> {
         content: TextField(
           controller: reason,
           maxLength: 300,
+          inputFormatters: const [CodePointLimitFormatter(300)],
+          buildCounter: codePointCounter(reason),
           decoration: const InputDecoration(
             labelText: 'سبب الإلغاء (اختياري)',
             helperText: 'تبقى العملية في السجل وتخرج من الحسابات.',

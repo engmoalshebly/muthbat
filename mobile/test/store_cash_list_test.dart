@@ -401,12 +401,21 @@ void main() {
       payee: 'المؤجر',
       date: day(6, before),
     );
+    // Newer than the match, so it would be built above it.
+    final unmatched = await add(
+      tester,
+      '70',
+      category: 'utilities',
+      payee: 'سالم',
+      date: day(7, before),
+    );
     await add(tester, '100', payee: 'المؤجر');
     await show(tester);
     await press(tester, categoryRow('rent'));
     await type(tester, 'المؤجر');
     await press(tester, find.byTooltip('الشهر السابق'));
     expect(row(old), findsOneWidget);
+    expect(row(unmatched), findsNothing);
     expect(
       tester
           .widget<TextField>(find.byKey(const Key('cash-search')))
@@ -414,6 +423,8 @@ void main() {
           .text,
       'المؤجر',
     );
+    await press(tester, find.byTooltip('مسح البحث'));
+    expect(row(unmatched), findsOneWidget);
   });
 
   testWidgets('another currency has its own summary and clears the category', (
@@ -624,9 +635,25 @@ void main() {
       extra: {'status': 'pending', 'dispatched': 0},
     );
     await show(tester);
+    void stays(String under) {
+      expect(find.text('لا توجد عمليات مطابقة'), findsOneWidget, reason: under);
+      expect(
+        find.text('تحتاج انتباهك من فترات أخرى'),
+        findsOneWidget,
+        reason: under,
+      );
+      expect(row(waiting), findsOneWidget, reason: under);
+    }
+
     await type(tester, 'زززز');
-    expect(find.text('تحتاج انتباهك من فترات أخرى'), findsOneWidget);
-    expect(row(waiting), findsOneWidget);
+    stays('search');
+    await type(tester, '');
+    // It is a cash expense: neither filter would let it through.
+    await press(tester, find.text('الدخل'));
+    stays('kind');
+    await press(tester, find.text('الكل'));
+    await choose(tester, 'cash-filter-method', 'بنك أو محفظة');
+    stays('payment method');
   });
 
   testWidgets('a cashier sees the summary of their own entries only', (

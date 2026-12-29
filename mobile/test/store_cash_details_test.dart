@@ -239,9 +239,10 @@ void main() {
     WidgetTester tester,
     String role, {
     double width = 390,
-  }) async {
     // Tall: rows are built only as they come into view.
-    tester.view.physicalSize = Size(width, 2400);
+    double height = 2400,
+  }) async {
+    tester.view.physicalSize = Size(width, height);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -731,6 +732,12 @@ void main() {
   testWidgets('the actions fit a narrow screen with large text', (
     tester,
   ) async {
+    final page = find
+        .descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final cases = await real(
@@ -745,8 +752,13 @@ void main() {
         (await add(extra: {'dispatched': 1}), ['إلغاء العملية', 'إغلاق']),
       ],
     );
-    await show(tester, 'owner', width: 320);
+    await show(tester, 'owner', width: 320, height: 900);
     for (final (id, labels) in cases) {
+      await tester.scrollUntilVisible(
+        find.byKey(ValueKey(id)),
+        120,
+        scrollable: page,
+      );
       await openDetails(tester, id);
       for (final label in labels) {
         final paragraph = tester.renderObject<RenderParagraph>(
@@ -763,6 +775,8 @@ void main() {
       expect(tester.takeException(), isNull, reason: '$labels');
       await tester.tapAt(const Offset(10, 10));
       await settle(tester);
+      tester.state<ScrollableState>(page).position.jumpTo(0);
+      await tester.pump();
     }
   });
 
@@ -1010,6 +1024,63 @@ void main() {
     );
     expect(find.text('عُدّلت'), findsOneWidget);
     expect((await row(tester, id))['void_pending'], 0);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets(
+    'a cancellation that did not happen leads to the entry in its own '
+    'month and currency',
+    (tester) async {
+      offline = false;
+      final other = await real(tester, sent);
+      final id = await real(
+        tester,
+        () => add(
+          extra: {
+            'dispatched': 1,
+            'entry_date': cashDate(lastMonth),
+            'currency_code': 'SAR',
+          },
+        ),
+      );
+      // Listed only as one that waits from another month and currency.
+      offline = true;
+      await show(tester, 'owner');
+      await press(tester, find.text('الدخل'));
+      await askToCancel(tester, id);
+      await real(
+        tester,
+        () => setRow(id, {'status': 'synced', 'amended': 1, 'voided': 1}),
+      );
+      await confirmCancel(tester);
+      expect(find.textContaining('راجعها من القائمة'), findsOneWidget);
+      expect(find.text('تحتاج انتباهك من فترات أخرى'), findsNothing);
+      expect(
+        find.text(DateFormat('MMMM yyyy', 'ar').format(lastMonth)),
+        findsOneWidget,
+      );
+      expect(find.byKey(ValueKey(id)), findsOneWidget);
+      expect(find.text('عُدّلت'), findsOneWidget);
+      expect(find.byKey(ValueKey(other)), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+    },
+  );
+
+  testWidgets('the reason for cancelling stops where the server cuts it', (
+    tester,
+  ) async {
+    final id = await real(tester, sent);
+    await show(tester, 'owner');
+    await askToCancel(tester, id);
+    final reason = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(reason, 'مَ' * 200);
+    await tester.pump();
+    expect(find.text('300/300'), findsOneWidget);
+    await confirmCancel(tester);
+    expect((await row(tester, id))['void_reason'], 'مَ' * 150);
     await tester.pump(const Duration(seconds: 10));
   });
 }
