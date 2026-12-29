@@ -93,7 +93,9 @@ class _StoreCashViewState extends State<StoreCashView> {
   late CashFilter _filter;
   final _search = TextEditingController();
   Timer? _searching;
-  bool _categoriesOpen = true;
+
+  /// The add button folds to its icon while the list is read downwards.
+  final _addFolded = ValueNotifier(false);
 
   /// The kind as it was before a category was chosen; choosing one may set it.
   CashEntryKind? _kindBefore;
@@ -119,6 +121,7 @@ class _StoreCashViewState extends State<StoreCashView> {
     StoreCashRepository.changes.removeListener(_load);
     _searching?.cancel();
     _search.dispose();
+    _addFolded.dispose();
     super.dispose();
   }
 
@@ -396,6 +399,64 @@ class _StoreCashViewState extends State<StoreCashView> {
     setState(() => _filter = _filter.copyWith(query: ''));
   }
 
+  void _showCancelled(bool on) =>
+      setState(() => _filter = _filter.copyWith(showCancelled: on));
+
+  int get _activeFilters => [
+    _filter.category != null,
+    _filter.paymentMethod != null,
+    _filter.showCancelled,
+  ].where((on) => on).length;
+
+  /// The sheet is a route of its own: it is rebuilt here after each choice.
+  Future<void> _openFilters() => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.transparent,
+    builder: (_) => StatefulBuilder(
+      builder: (_, rebuild) {
+        void apply(VoidCallback change) {
+          change();
+          rebuild(() {});
+        }
+
+        return CashFilterSheet(
+          filter: _filter,
+          onCategory: (chosen) => apply(() => _chooseCategory(chosen)),
+          onPaymentMethod: (method) => apply(
+            () => setState(
+              () => _filter = _filter.copyWith(
+                paymentMethod: method,
+                clearPaymentMethod: method == null,
+              ),
+            ),
+          ),
+          onShowCancelled: (on) => apply(() => _showCancelled(on)),
+          onClear: () => apply(() {
+            _chooseCategory(null);
+            setState(
+              () => _filter = _filter.copyWith(
+                clearPaymentMethod: true,
+                showCancelled: false,
+              ),
+            );
+          }),
+        );
+      },
+    ),
+  );
+
+  bool _onScroll(ScrollUpdateNotification scroll) {
+    if (scroll.depth != 0 || scroll.metrics.axis != Axis.vertical) return false;
+    final by = scroll.scrollDelta ?? 0;
+    if (scroll.metrics.pixels <= 0 || by < 0) {
+      _addFolded.value = false;
+    } else if (by > 0) {
+      _addFolded.value = true;
+    }
+    return false;
+  }
+
   void _clearFilters() => setState(
     () => _filter = _filter.copyWith(
       clearKind: true,
@@ -474,6 +535,10 @@ class _StoreCashViewState extends State<StoreCashView> {
   ) {
     if (!identical(_daysFor?.$1, all) || !identical(_daysFor?.$2, _filter)) {
       _daysFor = (all, _filter);
+      // A shorter list may have nothing left to scroll back.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _addFolded.value = false;
+      });
       _days = groupByDay(filterEntries(all, _filter));
     }
     return _days;
@@ -491,10 +556,15 @@ class _StoreCashViewState extends State<StoreCashView> {
     floatingActionButton:
         _entries == null || MediaQuery.viewInsetsOf(context).bottom > 0
         ? null
-        : FloatingActionButton.extended(
-            onPressed: _add,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('عملية جديدة'),
+        : ValueListenableBuilder(
+            valueListenable: _addFolded,
+            builder: (_, folded, _) => FloatingActionButton.extended(
+              onPressed: _add,
+              isExtended: !folded,
+              tooltip: folded ? 'عملية جديدة' : null,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('عملية جديدة'),
+            ),
           ),
     body: _failed
         ? EmptyState(
@@ -507,7 +577,13 @@ class _StoreCashViewState extends State<StoreCashView> {
           )
         : _entries == null
         ? const Center(child: CircularProgressIndicator())
-        : RefreshIndicator(onRefresh: _refresh, child: _list()),
+        : RefreshIndicator(
+            onRefresh: _refresh,
+            child: NotificationListener<ScrollUpdateNotification>(
+              onNotification: _onScroll,
+              child: _list(),
+            ),
+          ),
   );
 
   Widget _list() {
@@ -538,19 +614,36 @@ class _StoreCashViewState extends State<StoreCashView> {
                   ),
                   month.elsewhere,
                 ),
-              if (days.isEmpty)
-                SliverToBoxAdapter(child: _nothing(all, month))
-              else
-                for (final (day, expenses, income, entries) in days)
-                  ..._group(
-                    CashDayHeader(
-                      day: _dayLabel(day),
-                      expenses: expenses,
-                      income: income,
-                      currency: _filter.currency,
-                    ),
-                    entries,
-                  ),
+              // Another month or filter comes in softly; typing does not.
+              TweenAnimationBuilder<double>(
+                key: ValueKey((
+                  _filter.month,
+                  _filter.currency,
+                  _filter.kind,
+                  _filter.category,
+                )),
+                tween: Tween(begin: 0, end: 1),
+                duration: cashMotion(context),
+                builder: (_, opacity, list) =>
+                    SliverOpacity(opacity: opacity, sliver: list),
+                child: SliverMainAxisGroup(
+                  slivers: [
+                    if (days.isEmpty)
+                      SliverToBoxAdapter(child: _nothing(all, month))
+                    else
+                      for (final (day, expenses, income, entries) in days)
+                        ..._group(
+                          CashDayHeader(
+                            day: _dayLabel(day),
+                            expenses: expenses,
+                            income: income,
+                            currency: _filter.currency,
+                          ),
+                          entries,
+                        ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -573,7 +666,7 @@ class _StoreCashViewState extends State<StoreCashView> {
           height: 1,
           thickness: 1,
           color: AppColors.borderLight,
-          indent: 64,
+          indent: 74,
         ),
         itemBuilder: (_, i) =>
             Material(type: MaterialType.transparency, child: _tile(entries[i])),
@@ -601,29 +694,21 @@ class _StoreCashViewState extends State<StoreCashView> {
                 ? OfflineNote.signIn
                 : 'تُسجَّل العمليات على جهازك، وتُرفع عند توفر الإنترنت.',
           ),
-        Row(
-          children: [
-            IconButton(
-              tooltip: 'الشهر السابق',
-              onPressed: () => _moveMonth(-1),
-              icon: const Icon(Icons.chevron_left_rounded),
-            ),
-            Expanded(
-              child: Text(
-                DateFormat('MMMM yyyy', 'ar').format(shown),
-                textAlign: TextAlign.center,
-                style: AppTypography.titleMedium(color: AppColors.textPrimary),
-              ),
-            ),
-            IconButton(
-              tooltip: 'الشهر التالي',
-              onPressed: latest ? null : () => _moveMonth(1),
-              icon: const Icon(Icons.chevron_right_rounded),
-            ),
-          ],
+        CashMonthCard(
+          month: DateFormat('MMMM yyyy', 'ar').format(shown),
+          summary: month.summary,
+          currency: _filter.currency,
+          previousMonth: DateFormat(
+            'MMMM',
+            'ar',
+          ).format(DateTime(shown.year, shown.month - 1)),
+          ownOnly: !_keeper,
+          compact: _isSearching,
+          onPrevious: () => _moveMonth(-1),
+          onNext: latest ? null : () => _moveMonth(1),
         ),
         if (currencies.length > 1) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           SegmentedPills<String>(
             options: [
               for (final code in currencies)
@@ -634,34 +719,26 @@ class _StoreCashViewState extends State<StoreCashView> {
                 setState(() => _filter = _at(_filter.month, code)),
           ),
         ],
-        const SizedBox(height: 12),
-        // The month's totals are not those of the search, and with the keyboard
-        // open they would leave no room for its results.
-        if (!_isSearching)
-          CashSummaryCards(
-            summary: month.summary,
-            currency: _filter.currency,
-            previousMonth: DateFormat(
-              'MMMM',
-              'ar',
-            ).format(DateTime(shown.year, shown.month - 1)),
-            ownOnly: !_keeper,
-          ),
         const SizedBox(height: 14),
+        if (categories.isNotEmpty &&
+            !_isSearching &&
+            _filter.kind != CashEntryKind.income) ...[
+          CashCategoryStrip(
+            categories: categories,
+            currency: _filter.currency,
+            selected: _chosenExpense,
+            onTap: _tapExpense,
+          ),
+          const SizedBox(height: 14),
+        ],
         // Keyed: a note appearing above must not take the field's focus.
-        CashFilterBar(
+        CashSearchBar(
           key: const ValueKey('cash-filters'),
           search: _search,
-          filter: _filter,
+          activeFilters: _activeFilters,
           onQueryChanged: _searchFor,
           onQueryCleared: _clearSearch,
-          onCategory: _chooseCategory,
-          onPaymentMethod: (method) => setState(
-            () => _filter = _filter.copyWith(
-              paymentMethod: method,
-              clearPaymentMethod: method == null,
-            ),
-          ),
+          onFilters: _openFilters,
         ),
         const SizedBox(height: 10),
         SegmentedPills<CashEntryKind?>(
@@ -673,33 +750,7 @@ class _StoreCashViewState extends State<StoreCashView> {
           selected: _filter.kind,
           onSelected: _chooseKind,
         ),
-        if (month.hasCancelled || _filter.showCancelled)
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-              dense: true,
-              title: Text(
-                'إظهار الملغاة والمعدَّلة',
-                style: AppTypography.bodySmall(color: AppColors.textSecondary),
-              ),
-              value: _filter.showCancelled,
-              onChanged: (on) =>
-                  setState(() => _filter = _filter.copyWith(showCancelled: on)),
-            ),
-          ),
-        const SizedBox(height: 14),
-        if (categories.isNotEmpty && !_isSearching) ...[
-          CashCategoryCard(
-            categories: categories,
-            currency: _filter.currency,
-            open: _categoriesOpen,
-            selected: _chosenExpense,
-            onToggle: () => setState(() => _categoriesOpen = !_categoriesOpen),
-            onTap: _tapExpense,
-          ),
-          const SizedBox(height: 20),
-        ],
+        const SizedBox(height: 16),
       ],
     );
   }
@@ -731,9 +782,13 @@ class _StoreCashViewState extends State<StoreCashView> {
         _filter.category != null ||
         _filter.paymentMethod != null;
     if (!_isSearching && !filtering) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.receipt_long_outlined,
         title: 'كل عمليات هذا الشهر ملغاة أو معدَّلة',
+        action: TextButton(
+          onPressed: () => _showCancelled(true),
+          child: const Text('عرضها'),
+        ),
       );
     }
     return EmptyState(
@@ -754,7 +809,6 @@ class _StoreCashViewState extends State<StoreCashView> {
   }
 
   Widget _tile(StoreCashEntry e) {
-    final color = e.isExpense ? AppColors.debtRed : AppColors.paymentGreen;
     final off = !e.counts;
     final muted = AppTypography.caption(color: AppColors.textMuted);
     final payee = e.payee.isEmpty ? '' : '\u2068${e.payee}\u2069 · ';
@@ -763,16 +817,16 @@ class _StoreCashViewState extends State<StoreCashView> {
       onTap: () => _open(e),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
       leading: Container(
-        width: 38,
-        height: 38,
+        width: 44,
+        height: 44,
         decoration: BoxDecoration(
-          color: color.withValues(alpha: off ? .05 : .1),
+          color: off ? AppColors.borderSubtle : AppColors.primaryContainer,
           borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
         ),
         child: Icon(
           cashCategory(e.kind, e.category).$3,
           size: 20,
-          color: off ? AppColors.textMuted : color,
+          color: off ? AppColors.textMuted : AppColors.primary,
         ),
       ),
       title: Text(
@@ -818,10 +872,19 @@ class _StoreCashViewState extends State<StoreCashView> {
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Text(
-            formatMoneyAmount(e.amount, e.currency),
-            style: AppTypography.titleSmall(
-              color: off ? AppColors.textMuted : color,
-            ).copyWith(decoration: off ? TextDecoration.lineThrough : null),
+            cashEntryAmount(e),
+            style:
+                AppTypography.titleSmall(
+                  color: off
+                      ? AppColors.textMuted
+                      : e.isExpense
+                      ? AppColors.textPrimary
+                      : AppColors.paymentGreen,
+                ).copyWith(
+                  decoration: e.voided || e.amended
+                      ? TextDecoration.lineThrough
+                      : null,
+                ),
           ),
         ),
       ),
@@ -840,7 +903,6 @@ class _Month {
           e.date.month == month.month;
       if (here) {
         isEmpty = false;
-        hasCancelled |= e.voided || e.amended;
       } else if (e.unsent) {
         elsewhere.add(e);
       }
@@ -855,7 +917,6 @@ class _Month {
   /// Unsent entries of other months and currencies.
   final elsewhere = <StoreCashEntry>[];
   bool isEmpty = true;
-  bool hasCancelled = false;
 }
 
 /// An entry with a photo, here or on the server.
@@ -1106,14 +1167,18 @@ class _EntryDetailsState extends State<_EntryDetails> {
   static const _notSaved = 'تعذر الحفظ على الجهاز. أعد المحاولة.';
 
   Widget _line(String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
+    padding: const EdgeInsets.symmetric(vertical: 11),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           width: 96,
-          child: Text(label, style: AppTypography.bodySmall()),
+          child: Text(
+            label,
+            style: AppTypography.bodySmall(color: AppColors.textSecondary),
+          ),
         ),
+        const SizedBox(width: AppSpace.sm),
         Expanded(
           child: Text(
             value,
@@ -1123,6 +1188,61 @@ class _EntryDetailsState extends State<_EntryDetails> {
       ],
     ),
   );
+
+  /// [lines] in one card, with a rule between each two.
+  Widget _card(List<Widget> lines) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+    decoration: BoxDecoration(
+      color: AppColors.white,
+      borderRadius: AppDecorations.roundedMedium,
+      border: Border.all(color: AppColors.borderLight),
+    ),
+    child: Column(
+      children: [
+        for (final (i, line) in lines.indexed) ...[
+          if (i > 0) const Divider(height: 1, color: AppColors.borderSubtle),
+          line,
+        ],
+      ],
+    ),
+  );
+
+  /// The amount, and what became of the entry.
+  Widget _amount() {
+    final e = _entry;
+    final off = !e.counts;
+    // A refused entry may still be sent: muted, not struck out.
+    final gone = e.voided || e.amended;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      decoration: BoxDecoration(
+        color: off ? AppColors.borderSubtle : AppColors.primaryContainer,
+        borderRadius: AppDecorations.roundedMedium,
+      ),
+      child: Column(
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              cashEntryAmount(e),
+              style: AppTypography.financialAmount(
+                fontSize: AppTypeSize.display,
+                color: off
+                    ? AppColors.textMuted
+                    : e.isExpense
+                    ? AppColors.textPrimary
+                    : AppColors.paymentGreen,
+              ).copyWith(decoration: gone ? TextDecoration.lineThrough : null),
+            ),
+          ),
+          if (_status(e) case (final label, final color)) ...[
+            const SizedBox(height: AppSpace.sm),
+            StatusPill(label, color: color),
+          ],
+        ],
+      ),
+    );
+  }
 
   Widget _thumbnail() => FutureBuilder<File?>(
     future: _photo,
@@ -1314,7 +1434,6 @@ class _EntryDetailsState extends State<_EntryDetails> {
   @override
   Widget build(BuildContext context) {
     final e = _entry;
-    final color = e.isExpense ? AppColors.debtRed : AppColors.paymentGreen;
     final refusal = e.error ?? e.voidError;
     final mine = e.createdBy == widget.owner;
     void done(_EntryAction action) => Navigator.pop(context, action);
@@ -1328,25 +1447,49 @@ class _EntryDetailsState extends State<_EntryDetails> {
     final cancellable = _keeper && live && !e.removable;
     final recorder = (e.createdByName ?? '').trim();
     final original = _original;
+    final corrections = [
+      if (e.replacesRequestId != null) ...[
+        if (original != null)
+          for (final (label, change) in _changes(original, e))
+            _line(label, change),
+        if ((e.amendReason ?? '').isNotEmpty)
+          _line('سبب التعديل', e.amendReason!),
+      ],
+    ];
+    final danger = OutlinedButton.styleFrom(
+      foregroundColor: AppColors.error,
+      side: const BorderSide(color: AppColors.error),
+    );
     final actions = <Widget>[
       if (e.status == CashEntryStatus.refused)
         FilledButton(
           onPressed: () => done(_EntryAction.retry),
           child: const Text('إعادة الإرسال'),
         ),
-      if (cancellable)
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-          onPressed: () => done(_EntryAction.cancel),
-          child: const Text('إلغاء العملية'),
-        ),
       if (editable)
+        e.status == CashEntryStatus.refused
+            ? OutlinedButton(
+                onPressed: () => done(_EntryAction.edit),
+                child: const Text('تعديل'),
+              )
+            : FilledButton(
+                onPressed: () => done(_EntryAction.edit),
+                child: const Text('تعديل'),
+              ),
+      // Outlined even when it comes first: it is not the step to offer.
+      if (cancellable)
         OutlinedButton(
-          onPressed: () => done(_EntryAction.edit),
-          child: const Text('تعديل'),
+          style: danger,
+          onPressed: () => done(_EntryAction.cancel),
+          // It may share its row on a narrow screen: smaller, never broken.
+          child: const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text('إلغاء العملية'),
+          ),
         ),
       if (e.removable)
         OutlinedButton(
+          style: danger,
           onPressed: () => done(_EntryAction.remove),
           child: const Text('حذف'),
         ),
@@ -1360,40 +1503,38 @@ class _EntryDetailsState extends State<_EntryDetails> {
       title: e.categoryLabel,
       subtitle: e.isExpense ? 'مصروف' : 'دخل نقدي',
       icon: cashCategory(e.kind, e.category).$3,
-      accent: color,
       actions: _rows(actions),
       children: [
-        Text(
-          formatMoneyAmount(e.amount, e.currency),
-          style: AppTypography.financialAmount(color: color),
-        ),
-        const SizedBox(height: AppSpace.sm),
+        _amount(),
+        const SizedBox(height: AppSpace.md),
         if (refusal != null) ...[
           FormNote(
             icon: Icons.error_outline_rounded,
             color: AppColors.error,
             text: refusal,
           ),
-          const SizedBox(height: AppSpace.sm),
+          const SizedBox(height: AppSpace.md),
         ],
-        _line('التاريخ', _day(e)),
-        _line(e.isExpense ? 'طريقة الدفع' : 'طريقة القبض', _methodName(e)),
-        if (e.payee.isNotEmpty) _line(e.isExpense ? 'المستفيد' : 'من', e.payee),
-        if (e.note.isNotEmpty) _line('ملاحظة', e.note),
-        if (_keeper || mine)
-          _line(
-            'سجّلها',
-            mine
-                ? 'أنت'
-                : recorder.isEmpty
-                ? 'أحد أفراد فريق المتجر'
-                : recorder,
-          ),
-        if (_status(e) case (final label, _)) _line('الحالة', label),
-        if ((e.voided || e.voidPending) &&
-            !e.amended &&
-            (e.voidReason ?? '').isNotEmpty)
-          _line('سبب الإلغاء', e.voidReason!),
+        _card([
+          _line('التاريخ', _day(e)),
+          _line(e.isExpense ? 'طريقة الدفع' : 'طريقة القبض', _methodName(e)),
+          if (e.payee.isNotEmpty)
+            _line(e.isExpense ? 'المستفيد' : 'من', e.payee),
+          if (e.note.isNotEmpty) _line('ملاحظة', e.note),
+          if (_keeper || mine)
+            _line(
+              'سجّلها',
+              mine
+                  ? 'أنت'
+                  : recorder.isEmpty
+                  ? 'أحد أفراد فريق المتجر'
+                  : recorder,
+            ),
+          if ((e.voided || e.voidPending) &&
+              !e.amended &&
+              (e.voidReason ?? '').isNotEmpty)
+            _line('سبب الإلغاء', e.voidReason!),
+        ]),
         if ((e.amended || e.amendPending) && _replacement != null)
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -1413,11 +1554,7 @@ class _EntryDetailsState extends State<_EntryDetails> {
                 ? 'تعديل لم يُقبل.'
                 : 'تعديل لم يُقبل؛ العملية الأصلية ما زالت سارية.',
           ),
-          if (original != null)
-            for (final (label, change) in _changes(original, e))
-              _line(label, change),
-          if ((e.amendReason ?? '').isNotEmpty)
-            _line('سبب التعديل', e.amendReason!),
+          if (corrections.isNotEmpty) _card(corrections),
         ],
         ..._receipt(),
         if (!_keeper && !e.removable && !e.voided)

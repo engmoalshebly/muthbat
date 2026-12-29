@@ -291,8 +291,11 @@ void main() {
   }
 
   /// Cancelled and amended rows are hidden until asked for.
-  Future<void> showCancelled(WidgetTester tester) =>
-      press(tester, find.text('إظهار الملغاة والمعدَّلة'));
+  Future<void> showCancelled(WidgetTester tester) async {
+    await press(tester, find.byKey(const Key('cash-filters-open')));
+    await press(tester, find.text('إظهار الملغاة والمعدَّلة'));
+    await press(tester, find.text('عرض النتائج'));
+  }
 
   Future<void> choosePhoto(WidgetTester tester) async {
     tester
@@ -727,6 +730,32 @@ void main() {
     expect(sheetText('تعديل لم يُقبل.'), findsOneWidget);
     expect(inSheet(find.textContaining('ما زالت سارية')), findsNothing);
     expect(sheetText('بديل عن عملية معدَّلة'), findsNothing);
+  });
+
+  testWidgets('only an entry that is gone is struck out', (tester) async {
+    final refused = await real(
+      tester,
+      () => add(extra: {'status': 'refused', 'error': 'سبب الرفض'}),
+    );
+    final cancelled = await real(tester, () async {
+      final id = await sent();
+      await setRow(id, {'voided': 1});
+      return id;
+    });
+    await show(tester, 'owner');
+    await showCancelled(tester);
+    for (final (id, decoration) in [
+      (refused, null),
+      (cancelled, TextDecoration.lineThrough),
+    ]) {
+      await press(tester, find.byKey(ValueKey(id)));
+      final amount = tester.widget<Text>(
+        inSheet(find.textContaining('ر.ي')).first,
+      );
+      expect(amount.style!.decoration, decoration);
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+    }
   });
 
   testWidgets('the actions fit a narrow screen with large text', (

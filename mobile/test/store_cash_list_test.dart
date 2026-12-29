@@ -16,6 +16,7 @@ import 'package:muthbat/core/finance/money.dart';
 import 'package:muthbat/core/services/network_status.dart';
 import 'package:muthbat/features/store_cash/data/store_cash_entry.dart';
 import 'package:muthbat/features/store_cash/data/store_cash_repository.dart';
+import 'package:muthbat/features/store_cash/presentation/store_cash_overview.dart';
 import 'package:muthbat/features/store_cash/presentation/store_cash_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -202,9 +203,25 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> choose(WidgetTester tester, String menu, String item) async {
-    await press(tester, find.byKey(Key(menu)));
-    await press(tester, find.text(item).last);
+  /// Taps [item] in the filter sheet and closes it.
+  Future<void> choose(WidgetTester tester, String item) async {
+    await press(tester, find.byKey(const Key('cash-filters-open')));
+    await press(
+      tester,
+      find.descendant(
+        of: find.byType(CashFilterSheet),
+        matching: find.text(item),
+      ),
+    );
+    await press(tester, find.text('عرض النتائج'));
+    expect(find.byType(CashFilterSheet), findsNothing);
+  }
+
+  int? badge(WidgetTester tester) {
+    final badge = tester.widget<Badge>(find.byType(Badge));
+    return badge.isLabelVisible
+        ? int.parse((badge.label! as Text).data!)
+        : null;
   }
 
   testWidgets('the month shows its change against the month before', (
@@ -226,14 +243,15 @@ void main() {
       find.text(percent('▲', '12%')),
     );
     expect(rise, findsOneWidget);
-    expect(tester.widget<Text>(rise).style!.color, AppColors.debtRed);
+    // Red is kept for what went wrong; on the green card all is white.
+    expect(tester.widget<Text>(rise).style!.color, AppColors.onSummary);
     expect(
       within('cash-summary-income', find.text(percent('▼', '5%'))),
       findsOneWidget,
     );
   });
 
-  testWidgets('a rise in income is green, and one above 999% is capped', (
+  testWidgets('a rise in income is told, and one above 999% is capped', (
     tester,
   ) async {
     await add(tester, '10', date: day(5, before));
@@ -249,8 +267,8 @@ void main() {
     await show(tester);
     expect(find.text(percent('▲', '+999%')), findsOneWidget);
     expect(
-      tester.widget<Text>(find.text(percent('▲', '100%'))).style!.color,
-      AppColors.paymentGreen,
+      within('cash-summary-income', find.text(percent('▲', '100%'))),
+      findsOneWidget,
     );
   });
 
@@ -260,7 +278,6 @@ void main() {
     await show(tester);
     final same = find.text('\u20660%\u2069 عن $beforeName');
     expect(same, findsOneWidget);
-    expect(tester.widget<Text>(same).style!.color, AppColors.textMuted);
     expect(find.textContaining('▲'), findsNothing);
     expect(find.textContaining('▼'), findsNothing);
   });
@@ -393,8 +410,14 @@ void main() {
       category: 'other',
     );
     await show(tester);
-    expect(find.text('أين ذهبت المصروفات'), findsOneWidget);
     await press(tester, categoryRow('other'));
+    expect(
+      find.descendant(
+        of: categoryRow('other'),
+        matching: find.textContaining(money('100'), findRichText: true),
+      ),
+      findsOneWidget,
+    );
     expect(row(other), findsOneWidget);
     expect(row(rent), findsNothing);
     expect(row(otherIncome), findsNothing);
@@ -403,9 +426,6 @@ void main() {
     expect(row(rent), findsOneWidget);
     expect(row(other), findsOneWidget);
     expect(row(otherIncome), findsOneWidget);
-
-    await press(tester, find.text('أين ذهبت المصروفات'));
-    expect(categoryRow('rent'), findsNothing);
   });
 
   testWidgets('the type and payment menus filter, and each can be cleared', (
@@ -425,31 +445,146 @@ void main() {
       category: 'sales',
     );
     await show(tester);
-    await choose(tester, 'cash-filter-method', 'بنك أو محفظة');
+    await choose(tester, 'بنك أو محفظة');
     expect(row(power), findsOneWidget);
     expect(row(rent), findsNothing);
-    await choose(tester, 'cash-filter-method', 'كل طرق الدفع');
+    await choose(tester, 'كل الطرق');
     expect(row(rent), findsOneWidget);
 
-    await choose(tester, 'cash-filter-category', 'إيجار');
+    await choose(tester, 'إيجار');
     expect(row(rent), findsOneWidget);
     expect(row(power), findsNothing);
-    await choose(tester, 'cash-filter-category', 'كل الأنواع');
+    await choose(tester, 'إيجار');
     expect(row(power), findsOneWidget);
     expect(row(sale), findsOneWidget);
 
     // A category does not outlive a kind that cannot hold it.
-    await choose(tester, 'cash-filter-category', 'إيجار');
+    await choose(tester, 'إيجار');
     await press(tester, find.text('الدخل'));
     expect(row(sale), findsOneWidget);
     expect(find.text('لا توجد عمليات مطابقة'), findsNothing);
     // Filters that match nothing are cleared by their own button.
-    await choose(tester, 'cash-filter-method', 'بنك أو محفظة');
+    await choose(tester, 'بنك أو محفظة');
     expect(find.text('لا توجد عمليات مطابقة'), findsOneWidget);
     expect(find.text('مسح البحث'), findsNothing);
     await press(tester, find.text('مسح التصفية'));
     expect(row(rent), findsOneWidget);
     expect(row(sale), findsOneWidget);
+  });
+
+  testWidgets('the filter button counts what is on, and the sheet clears it', (
+    tester,
+  ) async {
+    final rent = await add(tester, '100');
+    final power = await add(tester, '200', category: 'utilities');
+    await show(tester);
+    expect(badge(tester), isNull);
+    await press(tester, categoryRow('rent'));
+    expect(badge(tester), 1);
+    await choose(tester, 'نقدًا');
+    expect(badge(tester), 2);
+    expect(row(rent), findsOneWidget);
+    expect(row(power), findsNothing);
+    await press(tester, find.byKey(const Key('cash-filters-open')));
+    await press(tester, find.text('مسح'));
+    await press(tester, find.text('عرض النتائج'));
+    expect(badge(tester), isNull);
+    expect(row(power), findsOneWidget);
+  });
+
+  testWidgets('dragging the card turns the month, and stops at this one', (
+    tester,
+  ) async {
+    await add(tester, '100', date: day(5, before));
+    await show(tester);
+    String shown(DateTime m) => DateFormat('MMMM yyyy', 'ar').format(m);
+    final card = find.byKey(const Key('cash-month-card'));
+    Future<void> drag(double by) async {
+      await tester.fling(card, Offset(by, 0), 1000);
+      await settle(tester);
+    }
+
+    // Right to left: the month before is on the right.
+    await drag(-200);
+    expect(find.text(shown(before)), findsOneWidget);
+    await drag(200);
+    expect(find.text(shown(month)), findsOneWidget);
+    await drag(200);
+    await drag(200);
+    expect(find.text(shown(DateTime(today.year, today.month))), findsOneWidget);
+  });
+
+  testWidgets('the categories keep to one line, whatever their number', (
+    tester,
+  ) async {
+    const codes = [
+      'rent',
+      'goods',
+      'salaries',
+      'utilities',
+      'transport',
+      'maintenance',
+      'fees',
+    ];
+    for (final (i, code) in codes.indexed) {
+      // The last is far under one percent.
+      await add(tester, i == 6 ? '1' : '${9000 - i * 1000}', category: code);
+    }
+    await show(tester);
+    // Every share is really painted, the smallest too.
+    final bar = find.descendant(
+      of: find.byKey(const Key('cash-category-bar')),
+      matching: find.byType(DecoratedBox),
+    );
+    expect(bar, findsNWidgets(7));
+    for (final share in bar.evaluate()) {
+      expect(share.size!.height, 10);
+      expect(share.size!.width, greaterThan(0));
+    }
+    final top = tester.getTopLeft(categoryRow('rent')).dy;
+    for (final code in codes) {
+      expect(tester.getTopLeft(categoryRow(code)).dy, top, reason: code);
+    }
+    expect(
+      find.descendant(
+        of: categoryRow('fees'),
+        matching: find.textContaining('<1%', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    // Out of sight at the end of the line, it is brought in when chosen.
+    expect(tester.getTopLeft(categoryRow('fees')).dx, lessThan(0));
+    await choose(tester, 'رسوم وضرائب');
+    expect(tester.getTopLeft(categoryRow('fees')).dx, greaterThan(0));
+    expect(tester.getTopRight(categoryRow('fees')).dx, lessThan(390));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('income carries a plus beside its digits', (tester) async {
+    await add(tester, '300', kind: CashEntryKind.income, category: 'sales');
+    await show(tester);
+    expect(find.text('\u2066+300\u2069 ر.ي'), findsOneWidget);
+  });
+
+  testWidgets('the add button folds going down and opens coming back', (
+    tester,
+  ) async {
+    for (var i = 1; i < 25; i++) {
+      await add(tester, '$i', date: day(i));
+    }
+    await show(tester, height: 800);
+    bool open() => tester
+        .widget<FloatingActionButton>(find.byType(FloatingActionButton))
+        .isExtended;
+    final list = find.byType(CustomScrollView);
+    expect(open(), isTrue);
+    await tester.drag(list, const Offset(0, -400));
+    await settle(tester);
+    expect(open(), isFalse);
+    expect(find.byTooltip('عملية جديدة'), findsOneWidget);
+    await tester.drag(list, const Offset(0, 100));
+    await settle(tester);
+    expect(open(), isTrue);
   });
 
   testWidgets('another month clears the category and keeps the search', (
@@ -589,10 +724,12 @@ void main() {
     }
 
     expect(
-      find.text('${name(12)} — ${money('15500')} · دخل ${money('400')}'),
+      find.text('${money('15500')} · دخل ${money('400')}'),
       findsOneWidget,
     );
-    expect(find.text('${name(3)} — دخل ${money('900')}'), findsOneWidget);
+    expect(find.text(name(12)), findsOneWidget);
+    expect(find.text(name(3)), findsOneWidget);
+    expect(find.text('دخل ${money('900')}'), findsOneWidget);
   });
 
   testWidgets('a row shows the payee, the payment method and a mark for a '
@@ -666,10 +803,13 @@ void main() {
     // The month is not empty, only hidden.
     expect(find.text('لا توجد عمليات في هذا الشهر'), findsNothing);
     expect(find.text('كل عمليات هذا الشهر ملغاة أو معدَّلة'), findsOneWidget);
-    await press(tester, find.text('إظهار الملغاة والمعدَّلة'));
+    // The month says how to see them: the switch is out of sight.
+    await press(tester, find.text('عرضها'));
     expect(row(cancelled), findsOneWidget);
     expect(row(amended), findsOneWidget);
-    await press(tester, find.text('إظهار الملغاة والمعدَّلة'));
+    expect(badge(tester), 1);
+    await choose(tester, 'إظهار الملغاة والمعدَّلة');
+    expect(badge(tester), isNull);
     expect(row(cancelled), findsNothing);
   });
 
@@ -678,7 +818,7 @@ void main() {
   ) async {
     await show(tester, previousMonth: false);
     expect(find.text('لا توجد عمليات على هذا الجهاز بعد'), findsOneWidget);
-    expect(find.text('أين ذهبت المصروفات'), findsNothing);
+    expect(find.byType(CashCategoryStrip), findsNothing);
     await add(tester, '100', date: day(5, before));
     StoreCashRepository.changes.value++;
     await settle(tester);
@@ -714,7 +854,7 @@ void main() {
     await press(tester, find.text('الدخل'));
     stays('kind');
     await press(tester, find.text('الكل'));
-    await choose(tester, 'cash-filter-method', 'بنك أو محفظة');
+    await choose(tester, 'بنك أو محفظة');
     stays('payment method');
   });
 
@@ -786,7 +926,7 @@ void main() {
       expect(row(big), findsOneWidget);
       await press(tester, categoryRow('utilities'));
       expect(tester.takeException(), isNull);
-      await press(tester, find.byKey(const Key('cash-filter-category')));
+      await press(tester, find.byKey(const Key('cash-filters-open')));
       expect(tester.takeException(), isNull);
     },
   );

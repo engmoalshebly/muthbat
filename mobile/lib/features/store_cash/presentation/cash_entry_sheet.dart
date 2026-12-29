@@ -311,7 +311,13 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
   @override
   Widget build(BuildContext context) {
     final expense = _kind == CashEntryKind.expense;
-    final color = expense ? AppColors.debtRed : AppColors.paymentGreen;
+    final now = DateUtils.dateOnly(DateTime.now());
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final day = DateUtils.isSameDay(_date, now)
+        ? 'today'
+        : DateUtils.isSameDay(_date, yesterday)
+        ? 'yesterday'
+        : 'other';
     final editing = widget.editing;
     // A currency turned off later can still be that of the entry edited.
     final currencies = {...widget.currencies, ?editing?.currency}.toList();
@@ -324,7 +330,6 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
           ? 'ما صرفه المتجر، ومنه شراء البضاعة'
           : 'ما قبضته نقدًا دون تسجيله دينًا على عميل',
       icon: expense ? Icons.trending_down_rounded : Icons.trending_up_rounded,
-      accent: color,
       actions: [
         FilledButton(
           onPressed: _saving ? null : _save,
@@ -343,7 +348,6 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
               (CashEntryKind.income, 'دخل نقدي'),
             ],
             selected: _kind,
-            selectedColor: color,
             onSelected: (kind) {
               setState(() {
                 _kind = kind;
@@ -368,18 +372,34 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
             controller: _amount,
             autofocus: true,
             textDirection: TextDirection.ltr,
-            textAlign: TextAlign.right,
+            textAlign: TextAlign.center,
             inputFormatters: const [AmountInputFormatter()],
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
-            style: AppTypography.financialAmount(color: AppColors.textPrimary),
+            style: AppTypography.financialAmount(
+              color: AppColors.textPrimary,
+              fontSize: AppTypeSize.display,
+            ),
             decoration: InputDecoration(
               labelText: 'المبلغ',
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+              floatingLabelAlignment: FloatingLabelAlignment.center,
+              hintText: '0',
+              hintStyle: AppTypography.financialAmount(
+                color: AppColors.textMuted,
+                fontSize: AppTypeSize.display,
+              ),
+              fillColor: AppColors.primaryContainer,
               errorText: _error,
               errorMaxLines: 3,
-              suffixText: CurrencyCatalog.forCode(_currency).symbol,
+              helper: Center(
+                child: Text(
+                  CurrencyCatalog.nameOf(_currency),
+                  style: AppTypography.caption(color: AppColors.textSecondary),
+                ),
+              ),
             ),
           ),
         ),
@@ -399,10 +419,39 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
         ChoicePills<String>(
           options: cashCategories[_kind]!,
           selected: _category,
-          color: color,
           onSelected: (c) => setState(() => _category = c),
         ),
         const SizedBox(height: 10),
+        SheetSectionLabel(expense ? 'طريقة الدفع' : 'طريقة القبض'),
+        ChoicePills<String>(
+          options: const [
+            ('cash', 'نقدًا', Icons.payments_outlined),
+            ('bank_transfer', 'بنك أو محفظة', Icons.account_balance_outlined),
+          ],
+          selected: _method,
+          onSelected: (m) => setState(() => _method = m),
+        ),
+        const SizedBox(height: 14),
+        const SheetSectionLabel('التاريخ'),
+        ChoicePills<String>(
+          options: [
+            ('today', 'اليوم', Icons.today_outlined),
+            ('yesterday', 'أمس', Icons.history_rounded),
+            (
+              'other',
+              day == 'other'
+                  ? DateFormat('yyyy/MM/dd').format(_date)
+                  : 'تاريخ آخر',
+              Icons.calendar_today_outlined,
+            ),
+          ],
+          selected: day,
+          onSelected: (chosen) => chosen == 'other'
+              ? _pickDate()
+              : setState(() => _date = chosen == 'today' ? now : yesterday),
+        ),
+        const Divider(height: 33, color: AppColors.borderLight),
+        const SheetSectionLabel('تفاصيل اختيارية'),
         TextField(
           key: const Key('cash-entry-payee'),
           controller: _payee,
@@ -413,9 +462,7 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
             setState(() {});
             _suggest();
           },
-          decoration: InputDecoration(
-            labelText: expense ? 'المستفيد (اختياري)' : 'من (اختياري)',
-          ),
+          decoration: InputDecoration(labelText: expense ? 'المستفيد' : 'من'),
         ),
         if (_payees.any((name) => name != typed)) ...[
           Wrap(
@@ -435,32 +482,6 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
           ),
           const SizedBox(height: 10),
         ],
-        SheetSectionLabel(expense ? 'طريقة الدفع' : 'طريقة القبض'),
-        ChoicePills<String>(
-          options: const [
-            ('cash', 'نقدًا', Icons.payments_outlined),
-            ('bank_transfer', 'بنك أو محفظة', Icons.account_balance_outlined),
-          ],
-          selected: _method,
-          onSelected: (m) => setState(() => _method = m),
-        ),
-        const SizedBox(height: 14),
-        InkWell(
-          onTap: _pickDate,
-          borderRadius: BorderRadius.circular(AppDecorations.radiusControl),
-          child: InputDecorator(
-            decoration: const InputDecoration(
-              labelText: 'التاريخ',
-              suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
-            ),
-            child: Text(
-              DateUtils.isSameDay(_date, DateTime.now())
-                  ? 'اليوم'
-                  : DateFormat('yyyy/MM/dd').format(_date),
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
         TextField(
           key: const Key('cash-entry-note'),
           controller: _note,
@@ -470,7 +491,7 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
           minLines: 1,
           maxLines: 3,
           decoration: const InputDecoration(
-            labelText: 'ملاحظة (اختياري)',
+            labelText: 'ملاحظة',
             hintText: 'مثال: إيجار المحل لشهر ديسمبر',
           ),
         ),
@@ -481,7 +502,7 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
           // Keyed: it holds the chosen photo while widgets above come and go.
           AttachmentPickerWidget(
             key: const Key('cash-entry-photo'),
-            label: 'صورة الفاتورة (اختياري)',
+            label: 'صورة الفاتورة',
             onFileSelected: (file) => setState(() => _photo = file),
           ),
         if (editing != null) ...[
@@ -494,9 +515,7 @@ class _CashEntrySheetState extends State<CashEntrySheet> {
             buildCounter: codePointCounter(_reason),
             minLines: 1,
             maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'سبب التعديل (اختياري)',
-            ),
+            decoration: const InputDecoration(labelText: 'سبب التعديل'),
           ),
         ],
       ],

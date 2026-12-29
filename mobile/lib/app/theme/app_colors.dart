@@ -91,6 +91,14 @@ class AppColors {
   static const Color accentGoldDark = Color(0xFF965A0D);
   static const Color accentGoldContainer = Color(0xFFFFF1D8);
 
+  /// Shares of one whole, largest first: the brand's greens, then its gold.
+  static const List<Color> cashShares = [
+    primaryDark,
+    Color(0xFF2F8F76),
+    Color(0xFF8CC7B4),
+    accentGold,
+  ];
+
   // --- الخلفيات والأسطح (Backgrounds & Surfaces) ---
   static const Color backgroundLight = Color(0xFFF5F8F7);
   static const Color surfaceLight = Color(0xFFFFFFFF);
