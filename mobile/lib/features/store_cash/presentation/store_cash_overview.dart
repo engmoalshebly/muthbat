@@ -237,8 +237,9 @@ class CashMonthCard extends StatelessWidget {
   }
 }
 
-/// The month's expenses by category as one bar, and a chip for each, largest
-/// first. Tapping one filters by it and shows its amount.
+/// The month's expenses by category as one bar, with its key on a single line
+/// below, largest first; the rest of a long one is reached by dragging it.
+/// Tapping a category filters by it and shows its amount.
 class CashCategoryStrip extends StatefulWidget {
   const CashCategoryStrip({
     super.key,
@@ -260,7 +261,32 @@ class CashCategoryStrip extends StatefulWidget {
 }
 
 class _CashCategoryStripState extends State<CashCategoryStrip> {
-  bool _all = false;
+  final _chosen = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _bringChosen();
+  }
+
+  @override
+  void didUpdateWidget(CashCategoryStrip old) {
+    super.didUpdateWidget(old);
+    if (old.selected != widget.selected) _bringChosen();
+  }
+
+  /// Chosen in the filter sheet, it may be out of sight on the line.
+  void _bringChosen() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final item = _chosen.currentContext;
+    final line = item == null ? null : Scrollable.maybeOf(item);
+    // Moves the line alone, never the page around it.
+    if (item == null || line == null) return;
+    line.position.ensureVisible(
+      item.findRenderObject()!,
+      alignment: .5,
+      duration: cashMotion(item),
+    );
+  });
 
   static Color _colorAt(int index) => index < AppColors.cashShares.length
       ? AppColors.cashShares[index]
@@ -270,9 +296,6 @@ class _CashCategoryStripState extends State<CashCategoryStrip> {
   Widget build(BuildContext context) {
     final categories = widget.categories;
     final selected = widget.selected;
-    // Two rows on a common phone: four chips, or three and what shows the rest.
-    const shown = 3;
-    final folds = categories.length > shown + 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -304,106 +327,81 @@ class _CashCategoryStripState extends State<CashCategoryStrip> {
             ),
           ),
         ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: AppSpace.sm,
-          runSpacing: AppSpace.sm,
-          children: [
-            for (final (i, (code, minor, percent)) in categories.indexed)
-              if (!folds || _all || i < shown || code == selected)
-                _chip(
-                  key: Key('cash-category-$code'),
-                  dot: _colorAt(i),
-                  chosen: code == selected,
-                  label: cashCategory(CashEntryKind.expense, code).$2,
-                  value: [
-                    if (code == selected) cashMoney(minor, widget.currency),
-                    '\u2066${percent == 0 ? '<1' : percent}%\u2069',
-                  ].join(' · '),
-                  onTap: () => widget.onTap(code),
-                ),
-            if (folds)
-              _chip(
-                key: const Key('cash-categories-more'),
-                label: _all
-                    ? 'أقل'
-                    : '\u2066+${categories.length - shown}\u2069',
-                semanticsLabel: _all ? 'عرض أنواع أقل' : 'عرض بقية الأنواع',
-                onTap: () => setState(() => _all = !_all),
-              ),
-          ],
+        const SizedBox(height: 4),
+        ShaderMask(
+          // The line fades at its end, where there may be more of it.
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) => LinearGradient(
+            begin: AlignmentDirectional.centerStart,
+            end: AlignmentDirectional.centerEnd,
+            stops: [1 - _fade / math.max(bounds.width, _fade), 1],
+            colors: const [AppColors.white, AppColors.transparent],
+          ).createShader(bounds, textDirection: Directionality.of(context)),
+          child: SingleChildScrollView(
+            key: const Key('cash-category-line'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsetsDirectional.only(end: _fade),
+            child: Row(
+              children: [
+                for (final (i, (code, minor, percent)) in categories.indexed)
+                  _item(
+                    code: code,
+                    color: _colorAt(i),
+                    chosen: code == selected,
+                    value: code == selected
+                        ? cashMoney(minor, widget.currency)
+                        : '\u2066${percent == 0 ? '<1' : percent}%\u2069',
+                  ),
+              ],
+            ),
+          ),
         ),
       ],
     );
   }
 
-  Widget _chip({
-    required Key key,
-    required String label,
-    required VoidCallback onTap,
-    String? value,
-    String? semanticsLabel,
-    Color? dot,
-    bool chosen = false,
+  static const _fade = 28.0;
+
+  Widget _item({
+    required String code,
+    required Color color,
+    required bool chosen,
+    required String value,
   }) => Semantics(
+    key: chosen ? _chosen : null,
     button: true,
     selected: chosen,
-    label: semanticsLabel,
-    excludeSemantics: semanticsLabel != null,
-    onTap: semanticsLabel != null ? onTap : null,
     child: Material(
-      color: chosen ? AppColors.primaryContainer : AppColors.surfaceLight,
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: chosen ? AppColors.primary : AppColors.borderLight,
-        ),
-      ),
+      color: chosen ? AppColors.primaryContainer : AppColors.transparent,
+      borderRadius: AppDecorations.roundedPill,
       child: InkWell(
-        key: key,
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
+        key: Key('cash-category-$code'),
+        borderRadius: AppDecorations.roundedPill,
+        onTap: () => widget.onTap(code),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              if (dot != null) ...[
-                chosen
-                    ? const Icon(
-                        Icons.check_rounded,
-                        size: 14,
-                        color: AppColors.primary,
-                      )
-                    : Container(
-                        width: 9,
-                        height: 9,
-                        decoration: BoxDecoration(
-                          color: dot,
-                          shape: BoxShape.circle,
-                        ),
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 6),
+              Text.rich(
+                TextSpan(
+                  text: '${cashCategory(CashEntryKind.expense, code).$2} ',
+                  children: [
+                    TextSpan(
+                      text: value,
+                      style: const TextStyle(
+                        color: AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
                       ),
-                const SizedBox(width: 6),
-              ],
-              Flexible(
-                child: Text.rich(
-                  TextSpan(
-                    text: label,
-                    children: [
-                      if (value != null)
-                        TextSpan(
-                          text: '  $value',
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                    ],
-                  ),
-                  style: AppTypography.bodySmall(
-                    color: chosen
-                        ? AppColors.primaryDark
-                        : AppColors.textPrimary,
-                  ),
+                    ),
+                  ],
                 ),
+                style: AppTypography.caption(color: AppColors.textSecondary),
               ),
             ],
           ),

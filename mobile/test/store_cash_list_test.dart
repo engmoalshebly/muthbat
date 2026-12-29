@@ -514,7 +514,7 @@ void main() {
     expect(find.text(shown(DateTime(today.year, today.month))), findsOneWidget);
   });
 
-  testWidgets('beyond four categories the rest fold, but not the chosen one', (
+  testWidgets('the categories keep to one line, whatever their number', (
     tester,
   ) async {
     const codes = [
@@ -541,12 +541,10 @@ void main() {
       expect(share.size!.height, 10);
       expect(share.size!.width, greaterThan(0));
     }
-    expect(categoryRow('salaries'), findsOneWidget);
-    expect(categoryRow('utilities'), findsNothing);
-    expect(categoryRow('fees'), findsNothing);
-    final more = find.byKey(const Key('cash-categories-more'));
-    await press(tester, more);
-    expect(categoryRow('maintenance'), findsOneWidget);
+    final top = tester.getTopLeft(categoryRow('rent')).dy;
+    for (final code in codes) {
+      expect(tester.getTopLeft(categoryRow(code)).dy, top, reason: code);
+    }
     expect(
       find.descendant(
         of: categoryRow('fees'),
@@ -554,10 +552,11 @@ void main() {
       ),
       findsOneWidget,
     );
-    await press(tester, categoryRow('fees'));
-    await press(tester, more);
-    expect(categoryRow('fees'), findsOneWidget);
-    expect(categoryRow('maintenance'), findsNothing);
+    // Out of sight at the end of the line, it is brought in when chosen.
+    expect(tester.getTopLeft(categoryRow('fees')).dx, lessThan(0));
+    await choose(tester, 'رسوم وضرائب');
+    expect(tester.getTopLeft(categoryRow('fees')).dx, greaterThan(0));
+    expect(tester.getTopRight(categoryRow('fees')).dx, lessThan(390));
     expect(tester.takeException(), isNull);
   });
 
