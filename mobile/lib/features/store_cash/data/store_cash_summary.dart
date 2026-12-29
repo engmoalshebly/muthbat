@@ -113,7 +113,18 @@ List<(String, int, int)> _expenseCategories(Iterable<StoreCashEntry> entries) {
       return bySize != 0 ? bySize : a.key.compareTo(b.key);
     });
   final percents = [for (final c in sorted) c.value * 100 ~/ total];
-  percents[0] += 100 - percents.fold(0, (sum, p) => sum + p);
+  // What rounding down left out goes to those that lost the most by it.
+  final byLoss = [for (var i = 0; i < sorted.length; i++) i]
+    ..sort((a, b) {
+      final lost = (sorted[b].value * 100 % total).compareTo(
+        sorted[a].value * 100 % total,
+      );
+      return lost != 0 ? lost : a.compareTo(b);
+    });
+  final missing = 100 - percents.fold<int>(0, (sum, p) => sum + p);
+  for (final i in byLoss.take(missing)) {
+    percents[i]++;
+  }
   return [
     for (var i = 0; i < sorted.length; i++)
       (sorted[i].key, sorted[i].value, percents[i]),

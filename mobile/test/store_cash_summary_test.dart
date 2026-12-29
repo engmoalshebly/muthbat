@@ -124,7 +124,7 @@ void main() {
       expect(s.expenseCategories, [('goods', 100 * Money.factor, 100)]);
     });
 
-    test('sorts categories by size and gives the rest to the largest', () {
+    test('sorts categories by size, with percents that add up to 100', () {
       final s = summarize([
         entry(100, category: 'rent'),
         entry(100, category: 'goods'),
@@ -139,6 +139,17 @@ void main() {
         ('goods', 100 * Money.factor, 33),
         ('fees', 60 * Money.factor, 20),
       ]);
+    });
+
+    test('rounds up the categories that lost most to rounding down', () {
+      final s = summarize([
+        entry(50000, category: 'rent'),
+        entry(12500, category: 'goods'),
+        entry(7500, category: 'maintenance'),
+      ]);
+
+      // 71.4, 17.9 and 10.7: the two missing are not the largest's.
+      expect([for (final c in s.expenseCategories) c.$3], [71, 18, 11]);
     });
 
     test('splits three equal categories into 100', () {

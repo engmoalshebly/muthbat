@@ -282,18 +282,80 @@ void main() {
     await type(tester, '١٥,٠٠٠');
     expect(row(rent), findsOneWidget);
     expect(row(power), findsNothing);
-    // The summary still describes the whole month.
-    expect(
-      within('cash-summary-expenses', find.text(money('15200'))),
-      findsOneWidget,
-    );
-    expect(categoryRow('utilities'), findsOneWidget);
+    // The whole month's summary makes room for the results.
+    expect(find.byKey(const Key('cash-summary-expenses')), findsNothing);
+    expect(categoryRow('utilities'), findsNothing);
     await type(tester, 'زززز');
     expect(find.text('لا توجد عمليات مطابقة'), findsOneWidget);
     await press(tester, find.text('مسح البحث'));
     expect(row(rent), findsOneWidget);
     expect(row(power), findsOneWidget);
+    expect(
+      within('cash-summary-expenses', find.text(money('15200'))),
+      findsOneWidget,
+    );
+    expect(categoryRow('utilities'), findsOneWidget);
     expect(find.text('لا توجد عمليات مطابقة'), findsNothing);
+  });
+
+  testWidgets('results show above the keyboard while searching', (
+    tester,
+  ) async {
+    for (final category in ['rent', 'goods', 'maintenance', 'fees']) {
+      await add(tester, '100', category: category);
+    }
+    final found = await add(tester, '40', payee: 'Ali', date: day(1));
+    await show(tester, width: 411, height: 914);
+    expect(find.byKey(const Key('cash-summary-expenses')), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('cash-search')));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    await type(tester, 'Ali');
+    await settle(tester);
+    expect(tester.getBottomLeft(row(found)).dy, lessThan(914 - 336));
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
+      isTrue,
+    );
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await press(tester, find.byTooltip('مسح البحث'));
+    expect(find.byKey(const Key('cash-summary-expenses')), findsOneWidget);
+    expect(categoryRow('rent'), findsOneWidget);
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+  });
+
+  testWidgets('the keyboard does not come back after a form is closed', (
+    tester,
+  ) async {
+    final id = await add(tester, '100', payee: 'Ali');
+    await show(tester);
+    bool typing() => tester
+        .widget<EditableText>(
+          find.descendant(
+            of: find.byKey(const Key('cash-search')),
+            matching: find.byType(EditableText),
+          ),
+        )
+        .focusNode
+        .hasFocus;
+
+    await tester.tap(find.byKey(const Key('cash-search')));
+    await type(tester, 'Ali');
+    await press(tester, find.byTooltip('مسح البحث'));
+    expect(typing(), isTrue);
+    await press(tester, find.text('عملية جديدة'));
+    await press(tester, find.text('إلغاء'));
+    expect(typing(), isFalse);
+
+    await tester.tap(find.byKey(const Key('cash-search')));
+    await tester.pump();
+    expect(typing(), isTrue);
+    await press(tester, row(id));
+    await press(tester, find.text('إغلاق'));
+    expect(typing(), isFalse);
   });
 
   testWidgets('typing waits 300 ms, and a reload keeps the text', (
