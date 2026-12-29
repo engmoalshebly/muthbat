@@ -147,6 +147,21 @@ class CustomerController extends StateNotifier<CustomerHomeState> {
     }
   }
 
+  /// The account's own synchronization downloads the same data and shows it
+  /// here through [restoreLocal], so the timer only repeats a load that left
+  /// something to put right on this screen.
+  void retryIfNeeded() {
+    if (state.phoneLinkError != null ||
+        state.requiresPhoneVerification ||
+        state.isOffline ||
+        state.isCached ||
+        state.needsLogin ||
+        state.errorMessage != null ||
+        _lastSuccessfulLoadAt == null) {
+      refreshIfIdle();
+    }
+  }
+
   void refreshIfIdle({bool onlyPending = false}) {
     if (!mounted || _activeLoads > 0) return;
     final phoneLinkNeedsRetry =
@@ -466,7 +481,7 @@ final customerControllerProvider =
       final timer = Timer.periodic(const Duration(minutes: 2), (_) {
         final lifecycle = WidgetsBinding.instance.lifecycleState;
         if (lifecycle == null || lifecycle == AppLifecycleState.resumed) {
-          controller.refreshIfIdle();
+          controller.retryIfNeeded();
         }
       });
       final connectivity = Connectivity().onConnectivityChanged.listen((

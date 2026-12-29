@@ -20,6 +20,7 @@ void main() {
   late SupabaseClient client;
   late SyncEngine engine;
   final requests = <String>[];
+  var online = true;
   var now = DateTime.utc(2026, 12, 19, 10);
 
   setUpAll(() async {
@@ -40,6 +41,7 @@ void main() {
 
   setUp(() async {
     requests.clear();
+    online = true;
     now = DateTime.utc(2026, 12, 19, 10);
     final db = await AppDatabase.instance.database;
     await db.delete('offline_mutations_queue');
@@ -107,7 +109,7 @@ void main() {
     );
     engine = SyncEngine.forTesting(
       client: client,
-      isOnline: () async => true,
+      isOnline: () async => online,
       now: () => now,
     );
     addTearDown(() async {
@@ -156,6 +158,80 @@ void main() {
     now = now.add(SyncEngine.kPeriodicPullInterval);
     await engine.runPeriodicTick();
     expect(pulled(), isTrue);
+  });
+
+  test('while changes are announced it waits longer', () async {
+    engine.liveSince = (_) => now.subtract(const Duration(minutes: 1));
+    final since = now;
+    await engine.runPeriodicTick();
+    engine.liveSince = (_) => since;
+    requests.clear();
+    now = now.add(const Duration(minutes: 9));
+    await engine.runPeriodicTick();
+    expect(requests, isEmpty);
+
+    // What waits on the phone does not wait for the download.
+    const debt = 'f2100000-0000-0000-0000-0000000000a2';
+    await recordDebt(debt);
+    await engine.runPeriodicTick();
+    expect(requests.first, 'create_ledger_entry');
+
+    requests.clear();
+    engine.liveSince = (_) => null;
+    now = now.add(SyncEngine.kPeriodicPullInterval);
+    await engine.runPeriodicTick();
+    expect(pulled(), isTrue);
+  });
+
+  test('the regular access check does not restart the wait', () async {
+    await engine.runPeriodicTick();
+    requests.clear();
+    await engine.pauseAndDrain();
+    engine.resume();
+    await engine.runPeriodicTick();
+    expect(requests, isEmpty);
+  });
+
+  group('an announced change that could not be downloaded', () {
+    setUp(() async {
+      final since = now;
+      engine.liveSince = (_) => since;
+      await engine.runPeriodicTick();
+      requests.clear();
+      now = now.add(const Duration(minutes: 1));
+    });
+
+    Future<void> arrivesSoon() async {
+      expect(requests, isEmpty);
+      now = now.add(SyncEngine.kPeriodicPullInterval);
+      await engine.runPeriodicTick();
+      expect(pulled(), isTrue);
+    }
+
+    test('during the access check follows within 3 minutes', () async {
+      await engine.pauseAndDrain();
+      await engine.triggerSync();
+      engine.resume();
+      await arrivesSoon();
+    });
+
+    test('because the network failed follows within 3 minutes', () async {
+      online = false;
+      await engine.triggerSync();
+      online = true;
+      await arrivesSoon();
+    });
+
+    test('because its sync was stopped follows on the next tick', () async {
+      final running = engine.triggerSync();
+      await engine.triggerSync();
+      await engine.pauseAndDrain();
+      await running;
+      engine.resume();
+      requests.clear();
+      await engine.runPeriodicTick();
+      expect(pulled(), isTrue);
+    });
   });
 
   test('a due command is sent on the next tick, then updates follow', () async {
