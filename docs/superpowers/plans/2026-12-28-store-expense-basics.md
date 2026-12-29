@@ -42,8 +42,8 @@
 ### Task 1: الخادم: الأعمدة والتسجيل والتعديل والصلاحيات
 
 **Files:**
-- Create: `debt-ledger-supabase/supabase/migrations/20261228120000_store_cash_basics.sql`
-- Create: `debt-ledger-supabase/supabase/tests/database/076_store_cash_basics.sql`
+- Create: `debt-ledger-supabase/supabase/migrations/20261229110000_store_cash_basics.sql`
+- Create: `debt-ledger-supabase/supabase/tests/database/077_store_cash_basics.sql`
 - المرجع: `…/migrations/20261224140000_store_cash_entries.sql`، `…/20261226150000_payment_notices.sql` (السطور 58-60 وأعمدة الإيصال)، `…/20261222220000_rls_speed.sql:93` (`files_select_allowed`)، `…/202607120004_storage_realtime.sql` (~83).
 
 **Interfaces (Produces):**
@@ -54,7 +54,7 @@
 - أخطاء: أصل ملغى أو معدَّل → `P0001` (الرمز الافتراضي، لا `40001` حتى لا يُعاد الطلب) برسالة `Entry is already cancelled`؛ غير مسؤول → `42501` `Not authorized`؛ غير موجود → `P0002`.
 - `upload_sessions_entity_type_check` يقبل `store_cash_entry`.
 
-- [ ] **Step 1:** اكتب `076_store_cash_basics.sql` على نمط `067` (المتجر والأدوار نفسها) بهذه التأكيدات:
+- [ ] **Step 1:** اكتب `077_store_cash_basics.sql` على نمط `067` (المتجر والأدوار نفسها) بهذه التأكيدات:
   - النداء القديم بتسعة وسائط مسمّاة ينجح، و`created_by_name` يُملأ من `invited_name` ثم `display_name`.
   - `p_payee` من 81 حرفًا يُرفض؛ من 80 يُقبل.
   - التعديل من المالك: الأصل `voided_at` غير فارغ، البديل `replaces_entry_id = الأصل`، مجموع قيود المتجر في حساب المصروف = مبلغ البديل فقط، والبديل يحمل `created_by_user_id` و`created_by_name` للأصل.
