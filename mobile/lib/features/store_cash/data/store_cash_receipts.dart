@@ -125,7 +125,11 @@ extension StoreCashReceipts on StoreCashRepository {
   Future<void> retryReceipt(String owner, String requestId) async {
     final waiting = await (await _db(owner)).update(
       _table,
-      {'receipt_state': ReceiptState.pending.name, 'receipt_error': null},
+      {
+        'receipt_state': ReceiptState.pending.name,
+        'receipt_error': null,
+        'receipt_attempts': 0,
+      },
       where:
           "request_id=? AND receipt_state='refused' AND voided=0 "
           'AND amended=0 AND amend_pending=0 AND receipt_file_id IS NULL',
@@ -329,6 +333,7 @@ Future<void> _passReceiptOn(
                     ? original['receipt_state']
                     : ReceiptState.pending.name,
                 'receipt_error': sameFile ? original['receipt_error'] : null,
+                'receipt_attempts': sameFile ? original['receipt_attempts'] : 0,
               }
             // Given up here before the server was told.
             : {
@@ -350,6 +355,7 @@ Future<void> _passReceiptOn(
           (fileId == null ? ReceiptState.none : ReceiptState.uploaded).name,
       'receipt_error': null,
       'receipt_clear_pending': 0,
+      'receipt_attempts': 0,
       if (leaves) 'receipt_path': null,
     },
     where: 'request_id=?',
@@ -442,7 +448,8 @@ Future<void> _uploadReceipt(
   final path = row['receipt_path'] as String? ?? '';
   _uploading.add(id);
   try {
-    String? fileId, refusal;
+    String? fileId;
+    (String, bool)? refusal;
     try {
       fileId = await uploadDocument(
         client,
@@ -467,9 +474,17 @@ Future<void> _uploadReceipt(
       // Cancelled or corrected elsewhere: the next read says which, and
       // takes the photo to the replacement.
       if (refusal == null || there?['voided_at'] != null) return;
+      final (reason, lasting) = refusal;
+      final attempts = (row['receipt_attempts'] as int? ?? 0) + 1;
+      final refused = lasting || attempts >= kMaxUnknownErrorAttempts;
       await db.update(
         _table,
-        {'receipt_state': ReceiptState.refused.name, 'receipt_error': refusal},
+        refused
+            ? {
+                'receipt_state': ReceiptState.refused.name,
+                'receipt_error': reason,
+              }
+            : {'receipt_attempts': attempts},
         // Unless it was dropped or moved meanwhile.
         // A file a read has brought is compared with it first.
         where:
@@ -477,7 +492,7 @@ Future<void> _uploadReceipt(
             'AND receipt_file_id IS NULL',
         whereArgs: [id, row['receipt_path']],
       );
-      StoreCashRepository.changes.value++;
+      if (refused) StoreCashRepository.changes.value++;
       return;
     }
     await _receiptArrived(db, id, fileId);
@@ -532,7 +547,8 @@ Future<void> _clearReceipt(
 Future<void> _receiptFound(Database db, String id, String fileId) async {
   await db.rawUpdate(
     'UPDATE $_table SET has_receipt=1, receipt_file_id=?, '
-    'receipt_clear_pending=0, receipt_error=NULL, receipt_state=CASE '
+    'receipt_clear_pending=0, receipt_error=NULL, receipt_attempts=0, '
+    'receipt_state=CASE '
     "WHEN $_receiptWaits THEN 'pending' ELSE 'uploaded' END "
     'WHERE request_id=?',
     [fileId, id],
@@ -575,6 +591,7 @@ Future<void> _compareReceipt(
       'receipt_state':
           (same ? ReceiptState.uploaded : ReceiptState.refused).name,
       'receipt_error': same ? null : _otherPhoto,
+      'receipt_attempts': 0,
     },
     // Unless it was dropped or moved meanwhile.
     where:
@@ -595,6 +612,7 @@ Future<void> _receiptArrived(Database db, String id, String fileId) async {
       'receipt_state': ReceiptState.uploaded.name,
       'receipt_error': null,
       'receipt_clear_pending': 0,
+      'receipt_attempts': 0,
     },
     where: 'request_id=?',
     whereArgs: [id],
@@ -614,12 +632,17 @@ Future<Map<String, dynamic>?> _onServer(
     .maybeSingle()
     .timeout(StoreCashRepository._timeout);
 
-/// Why the photo cannot be stored, or null when trying again may help.
-String? _receiptRefusal(Object error) {
+/// Why the photo cannot be stored, and whether that is certain to last. Null
+/// when the answer says nothing about the photo, however often it comes.
+///
+/// The upload functions answer 400 to any failure of their own, and 404 to an
+/// upload session that ran out: those are refusals only once they repeat.
+(String, bool)? _receiptRefusal(Object error) {
+  const notTaken = 'لم يقبل الخادم الصورة. أعد المحاولة أو اختر صورة أخرى.';
   const unsuitable = 'الصورة أكبر من 10 ميغابايت أو نوعها غير مدعوم.';
   if (error is FileSystemException ||
       (error is StateError && error.message == 'attachment_file_missing')) {
-    return 'لم تعد الصورة موجودة على هذا الجهاز. اختر صورة أخرى.';
+    return ('لم تعد الصورة موجودة على هذا الجهاز. اختر صورة أخرى.', true);
   }
   final status = switch (error) {
     FunctionException() => error.status,
@@ -630,12 +653,14 @@ String? _receiptRefusal(Object error) {
     _ => null,
   };
   return switch (status) {
-    402 => 'امتلأت مساحة التخزين في خطة المتجر.',
-    403 when error is FunctionException => 'لا يُسمح بإرفاق صورة لهذه العملية.',
-    413 || 415 || 422 => unsuitable,
-    400 ||
-    403 ||
-    404 => 'لم يقبل الخادم الصورة. أعد المحاولة أو اختر صورة أخرى.',
+    402 => ('امتلأت مساحة التخزين في خطة المتجر.', true),
+    403 when error is FunctionException => (
+      'لا يُسمح بإرفاق صورة لهذه العملية.',
+      true,
+    ),
+    403 => (notTaken, true),
+    413 || 415 || 422 => (unsuitable, true),
+    400 || 404 => (notTaken, false),
     _ => null,
   };
 }

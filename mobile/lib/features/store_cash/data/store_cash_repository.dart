@@ -15,6 +15,7 @@ import '../../../core/services/cloud_error_text.dart';
 import '../../../core/services/network_status.dart';
 import '../../../core/sync/document_upload.dart';
 import '../../../core/sync/sync_engine.dart';
+import '../../../core/sync/sync_policy.dart';
 import 'store_cash_entry.dart';
 
 part 'store_cash_amendments.dart';
@@ -54,6 +55,8 @@ class StoreCashRepository {
     'receipt_change': 'TEXT',
     // The server's photo, while receipt_path holds a refused one.
     'receipt_server_path': 'TEXT',
+    // Unclear answers to the upload of this photo so far.
+    'receipt_attempts': 'INTEGER NOT NULL DEFAULT 0',
   };
 
   /// Safe to call again, and inside a transaction.
@@ -561,6 +564,11 @@ class StoreCashRepository {
     }
     if (await _store(db, serverId, read)) changes.value++;
     if (newest != null) {
+      // The bookmark goes to the open account, which may be another by now.
+      assertSyncAccount(
+        expected: owner,
+        current: AppDatabase.instance.accountId,
+      );
       await AppDatabase.instance.setSyncStateValue(
         cursorKey,
         newest.toUtc().toIso8601String(),
@@ -665,6 +673,7 @@ class StoreCashRepository {
         'receipt_error': unknown ? null : local?['receipt_error'],
         'receipt_clear_pending': local?['receipt_clear_pending'] ?? 0,
         'receipt_change': local?['receipt_change'],
+        'receipt_attempts': local?['receipt_attempts'] ?? 0,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
     await _linkCorrections(txn, corrections);

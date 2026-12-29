@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:muthbat/core/database/app_database.dart';
 import 'package:muthbat/core/finance/money.dart';
 import 'package:muthbat/core/services/network_status.dart';
+import 'package:muthbat/core/sync/sync_policy.dart';
 import 'package:muthbat/features/store_cash/data/cash_receipt_repository.dart';
 import 'package:muthbat/features/store_cash/data/store_cash_entry.dart';
 import 'package:muthbat/features/store_cash/data/store_cash_repository.dart';
@@ -19,6 +20,28 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const _user = 'c6800000-0000-0000-0000-000000000001';
 const _other = 'c6800000-0000-0000-0000-000000000002';
 const _biz = 'c6800000-0000-0000-0000-0000000000b1';
+
+/// Runs [then] when the file at [path] is looked for.
+final class _OnFile extends IOOverrides {
+  _OnFile(this.path, this.then);
+  final String path;
+  final Future<void> Function() then;
+
+  @override
+  File createFile(String path) =>
+      path == this.path ? _WatchedFile(then) : super.createFile(path);
+}
+
+class _WatchedFile extends Fake implements File {
+  _WatchedFile(this.then);
+  final Future<void> Function() then;
+
+  @override
+  Future<bool> exists() async {
+    await then();
+    return false;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +68,12 @@ void main() {
 
   /// Status of the storage's answer to the file itself.
   var putStatus = 200;
+
+  /// Status of the answer once the file is there; 201 links it.
+  var finalizeStatus = 201;
+
+  /// The file is linked, and the answer is still [finalizeStatus].
+  var linkAnyway = false;
 
   /// The file is linked, and the answer never arrives.
   var loseFinalize = false;
@@ -156,6 +185,9 @@ void main() {
         }, 201);
       case 'finalize-document-upload':
         final id = body['uploadSessionId'] as String;
+        if (finalizeStatus != 201 && !linkAnyway) {
+          return reply({}, finalizeStatus);
+        }
         if (!takesPhoto(id)) return reply({}, 403);
         byServerId(id)
           ..['receipt_file_id'] = 'file-$id.jpg'
@@ -163,7 +195,7 @@ void main() {
           ..['updated_at'] = tick();
         files['file-$id.jpg'] = received;
         if (loseFinalize) throw const SocketException('cut off');
-        return reply({'fileId': 'file-$id.jpg'}, 201);
+        return reply({'fileId': 'file-$id.jpg'}, finalizeStatus);
     }
     if (refusal case (final code, final message)) {
       return reply({'code': code, 'message': message}, 400);
@@ -258,8 +290,8 @@ void main() {
     server.clear();
     files.clear();
     calls.clear();
-    offline = loseFinalize = loseAmend = oldServer = false;
-    sessionStatus = 201;
+    offline = loseFinalize = loseAmend = oldServer = linkAnyway = false;
+    sessionStatus = finalizeStatus = 201;
     putStatus = filesStatus = 200;
     refusal = null;
     onPut = onLookup = null;
@@ -427,8 +459,6 @@ void main() {
         (403, 'لا يُسمح بإرفاق صورة لهذه العملية.'),
         (413, 'الصورة أكبر من 10 ميغابايت أو نوعها غير مدعوم.'),
         (422, 'الصورة أكبر من 10 ميغابايت أو نوعها غير مدعوم.'),
-        (400, 'لم يقبل الخادم الصورة. أعد المحاولة أو اختر صورة أخرى.'),
-        (404, 'لم يقبل الخادم الصورة. أعد المحاولة أو اختر صورة أخرى.'),
       ]) {
         sessionStatus = status;
         await repository.retryReceipt(_user, id);
@@ -460,6 +490,128 @@ void main() {
       expect(exists(path), isTrue);
     },
   );
+
+  test('an unclear answer is tried three times, then refused', () async {
+    for (final fail in [
+      () => sessionStatus = 400,
+      () => sessionStatus = 404,
+      () => putStatus = 400,
+      () => putStatus = 404,
+      () => finalizeStatus = 400,
+      // The upload session ran out.
+      () => finalizeStatus = 404,
+    ]) {
+      final id = await add(receipt: await photo());
+      fail();
+      for (var i = 0; i < 2; i++) {
+        await flush();
+        expect((await entry(id)).receiptState, ReceiptState.pending);
+        expect((await entry(id)).receiptError, isNull);
+        expect(await column(id, 'attempts'), 0);
+      }
+      await flush();
+      expect((await entry(id)).status, CashEntryStatus.synced);
+      expect((await entry(id)).receiptState, ReceiptState.refused);
+      expect(
+        (await entry(id)).receiptError,
+        'لم يقبل الخادم الصورة. أعد المحاولة أو اختر صورة أخرى.',
+      );
+
+      // Asked again, it has all its tries again.
+      await repository.retryReceipt(_user, id);
+      await flush();
+      await flush();
+      expect((await entry(id)).receiptState, ReceiptState.pending);
+      sessionStatus = finalizeStatus = 201;
+      putStatus = 200;
+      await flush();
+      expect((await entry(id)).receiptState, ReceiptState.uploaded);
+      expect(await column(id, 'receipt_attempts'), 0);
+    }
+  });
+
+  test('the tries of a photo outlive a read, a restart and a correction, and '
+      'end with it', () async {
+    final id = await add(receipt: await photo());
+    sessionStatus = 400;
+    await flush();
+    await pull();
+    expect(await column(id, 'receipt_attempts'), 1);
+    await store.lockAccount();
+    await store.bindAccount(_user);
+    expect(await column(id, 'receipt_attempts'), 1);
+
+    // The correction keeps the photo: it goes on where it was.
+    final kept = await amend(id);
+    await flush();
+    expect((await entry(kept)).receiptState, ReceiptState.pending);
+    expect(await column(kept, 'receipt_attempts'), 2);
+    await pull();
+    expect(await column(kept, 'receipt_attempts'), 2);
+
+    // Another photo starts over.
+    final other = await amend(
+      kept,
+      receipt: ReceiptChange.replace,
+      path: await photo(),
+    );
+    await flush();
+    expect(await column(other, 'receipt_attempts'), 1);
+    await repository.dropReceipt(_user, other);
+    await flush();
+    await attach(other);
+    expect(await column(other, 'receipt_attempts'), 0);
+  });
+
+  test('a lost connection or session uses up no try', () async {
+    final id = await add(receipt: await photo());
+    sessionStatus = 400;
+    await flush();
+    for (final fail in [
+      () => sessionStatus = 401,
+      () => sessionStatus = 500,
+      () => sessionStatus = 429,
+      () => putStatus = 401,
+      () => putStatus = 503,
+      () => onPut = () async => throw const SocketException('cut off'),
+      () => offline = true,
+      // The server cannot say what it has.
+      () {
+        sessionStatus = 400;
+        onLookup = () async => throw const SocketException('cut off');
+      },
+    ]) {
+      sessionStatus = 201;
+      putStatus = 200;
+      fail();
+      for (var i = 0; i < 3; i++) {
+        await flush();
+      }
+      expect((await entry(id)).receiptState, ReceiptState.pending);
+      expect(await column(id, 'receipt_attempts'), 1);
+    }
+  });
+
+  test('a photo linked before an unclear answer is uploaded', () async {
+    final id = await add(receipt: await photo());
+    linkAnyway = true;
+    finalizeStatus = 400;
+    await flush();
+    expect((await entry(id)).receiptState, ReceiptState.uploaded);
+    expect(await column(id, 'receipt_attempts'), 0);
+    expect(uploads(), 1);
+  });
+
+  test('a photo with unclear answers holds back nothing', () async {
+    final first = await add(receipt: await photo());
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+    final second = await add(receipt: await photo());
+    onPut = () async => putStatus = uploading == 'srv-$first' ? 400 : 200;
+    await flush();
+    expect((await entry(first)).receiptState, ReceiptState.pending);
+    expect((await entry(second)).status, CashEntryStatus.synced);
+    expect((await entry(second)).receiptState, ReceiptState.uploaded);
+  });
 
   test(
     'dropping a refused receipt tells the server not to expect one',
@@ -1225,6 +1377,34 @@ void main() {
     expect(exists(old), isFalse);
     expect(await repository.unsentCount(_user), 0);
   });
+
+  test(
+    'an account switched while a read is stored keeps its bookmarks',
+    () async {
+      const key = 'store_cash_cursor:owner:$_biz';
+      addTearDown(() => store.bindAccount(_user));
+      await store.bindAccount(_other);
+      await (await store.database).delete(
+        'local_sync_state',
+        where: 'key=?',
+        whereArgs: [key],
+      );
+      await store.bindAccount(_user);
+      final (id, path) = await waitingPhoto();
+      correct(id, 'theirs', 'none');
+      // The photo the read drops is deleted once the read is stored.
+      var switched = false;
+      await IOOverrides.runWithIOOverrides(
+        () => expectLater(pull(), throwsA(isA<SyncAccountChanged>())),
+        _OnFile(path, () async {
+          await store.bindAccount(_other);
+          switched = true;
+        }),
+      );
+      expect(switched, isTrue);
+      expect(await store.getSyncStateValue(key), isNull);
+    },
+  );
 
   test('photos hold back neither entries nor reads', () async {
     final first = await add(receipt: await photo());

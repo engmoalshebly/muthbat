@@ -166,6 +166,7 @@ const _receiptColumns = [
   'receipt_state',
   'receipt_error',
   'receipt_clear_pending',
+  'receipt_attempts',
 ];
 
 /// The receipt columns of an entry with a new photo, or with none.
@@ -178,6 +179,7 @@ Map<String, Object?> _receipt(String? path) => {
       (path == null ? ReceiptState.none : ReceiptState.pending).name,
   'receipt_error': null,
   'receipt_clear_pending': 0,
+  'receipt_attempts': 0,
 };
 
 Future<String?> _originalId(DatabaseExecutor db, String requestId) async {
