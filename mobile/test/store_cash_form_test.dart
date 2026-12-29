@@ -270,7 +270,7 @@ void main() {
       await add(payee: 'زبون', kind: CashEntryKind.income);
     });
     await open(tester);
-    expect(find.text('المستفيد (اختياري)'), findsOneWidget);
+    expect(find.text('المستفيد'), findsOneWidget);
     expect(tester.widget<TextField>(field('payee')).maxLength, 80);
     expect(find.widgetWithText(ActionChip, 'سالم'), findsOneWidget);
     expect(find.widgetWithText(ActionChip, 'مؤسسة الكهرباء'), findsOneWidget);
@@ -352,17 +352,34 @@ void main() {
     expect(typed(tester, 'payee'), full);
   });
 
-  testWidgets('income asks «من (اختياري)» instead of «المستفيد (اختياري)»', (
+  testWidgets('yesterday is one tap away, and another day shows its date', (
     tester,
   ) async {
     await open(tester);
-    expect(find.text('من (اختياري)'), findsNothing);
+    await tester.enterText(field('amount'), '5');
+    await tester.ensureVisible(find.text('أمس'));
+    await settle(tester);
+    await tester.tap(find.text('أمس'));
+    await tester.pump();
+    expect(find.text('تاريخ آخر'), findsOneWidget);
+    await save(tester);
+    final now = DateTime.now();
+    final saved = await real(
+      tester,
+      () async => (await repository.find(_user, result!))!,
+    );
+    expect(saved.date, DateTime(now.year, now.month, now.day - 1));
+  });
+
+  testWidgets('income asks «من» instead of «المستفيد»', (tester) async {
+    await open(tester);
+    expect(find.text('من'), findsNothing);
     await tester.tap(find.text('دخل نقدي'));
     await settle(tester);
-    expect(find.text('من (اختياري)'), findsOneWidget);
-    expect(find.text('المستفيد (اختياري)'), findsNothing);
-    expect(find.text('سبب التعديل (اختياري)'), findsNothing);
-    expect(find.text('صورة الفاتورة (اختياري)'), findsOneWidget);
+    expect(find.text('من'), findsOneWidget);
+    expect(find.text('المستفيد'), findsNothing);
+    expect(find.text('سبب التعديل'), findsNothing);
+    expect(find.text('صورة الفاتورة'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -376,7 +393,7 @@ void main() {
     expect(typed(tester, 'payee'), 'المؤجر');
     expect(typed(tester, 'note'), 'إيجار المحل');
     expect(typed(tester, 'reason'), '');
-    expect(find.text('سبب التعديل (اختياري)'), findsOneWidget);
+    expect(find.text('سبب التعديل'), findsOneWidget);
     expect(tester.widget<TextField>(field('reason')).maxLength, 300);
     expect(find.text('2026/12/20'), findsOneWidget);
 
