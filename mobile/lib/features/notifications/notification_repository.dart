@@ -219,7 +219,13 @@ class NotificationRepository {
     changes.value++;
   }
 
-  Future<void> sync(String owner, SupabaseClient client) async {
+  /// Sends what was read or switched on this device, then reads the inbox.
+  /// With [sendOnly] nothing goes over the network unless something waits.
+  Future<void> sync(
+    String owner,
+    SupabaseClient client, {
+    bool sendOnly = false,
+  }) async {
     void check() {
       if (AppDatabase.instance.accountId != owner) {
         throw StateError('تغير الحساب');
@@ -301,7 +307,7 @@ class NotificationRepository {
         where: 'id=1 AND revision=?',
         whereArgs: [revision],
       );
-    } else {
+    } else if (!sendOnly) {
       final cloud = await client
           .from('notification_preferences')
           .select()
@@ -332,6 +338,7 @@ class NotificationRepository {
         });
       }
     }
+    if (sendOnly) return;
     final checkpoint = await db.query(
       'local_sync_state',
       where: 'key=?',
