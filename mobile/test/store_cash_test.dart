@@ -1636,7 +1636,8 @@ void main() {
       await repository.flush(_user);
     });
     await show(tester, 'cashier');
-    await tester.tap(find.text('إيجار').first);
+    // The summary above the list names the category too.
+    await tester.tap(find.widgetWithText(ListTile, 'إيجار').first);
     await settle(tester);
     expect(find.text('إلغاء العملية'), findsNothing);
     expect(find.textContaining('اطلب ذلك من مالك المتجر'), findsOneWidget);

@@ -11,10 +11,8 @@ import '../../../app/theme/app_scale.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/finance/currency_info.dart';
-import '../../../core/finance/money.dart';
 import '../../../core/security/cloud_session.dart';
 import '../../../core/services/cloud_error_text.dart';
-import '../../../shared/widgets/account_components.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/form_sheet_components.dart';
 import '../../../shared/widgets/home_components.dart';
@@ -28,7 +26,9 @@ import '../../merchant/presentation/widgets/attachment_picker_widget.dart';
 import '../data/cash_receipt_repository.dart';
 import '../data/store_cash_entry.dart';
 import '../data/store_cash_repository.dart';
+import '../data/store_cash_summary.dart';
 import 'cash_entry_sheet.dart';
+import 'store_cash_overview.dart';
 
 /// The route: takes the store, its currencies and the role from the account.
 class StoreCashScreen extends ConsumerWidget {
@@ -89,9 +89,13 @@ class _StoreCashViewState extends State<StoreCashView> {
   bool _failed = false;
   bool _offline = false;
   bool _signIn = false;
-  late DateTime _month;
-  late String _currency = widget.currencies.first;
-  CashEntryKind? _kind;
+  late CashFilter _filter;
+  final _search = TextEditingController();
+  Timer? _searching;
+  bool _categoriesOpen = true;
+
+  /// The kind as it was before a category was chosen; choosing one may set it.
+  CashEntryKind? _kindBefore;
   late final _receipts = widget.receipts ?? CashReceiptRepository();
 
   bool get _keeper => StoreCashRepository.keepers.contains(widget.role);
@@ -100,7 +104,10 @@ class _StoreCashViewState extends State<StoreCashView> {
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _month = DateTime(now.year, now.month);
+    _filter = CashFilter(
+      month: DateTime(now.year, now.month),
+      currency: widget.currencies.first,
+    );
     StoreCashRepository.changes.addListener(_load);
     _load();
     _refresh();
@@ -109,6 +116,8 @@ class _StoreCashViewState extends State<StoreCashView> {
   @override
   void dispose() {
     StoreCashRepository.changes.removeListener(_load);
+    _searching?.cancel();
+    _search.dispose();
     super.dispose();
   }
 
@@ -201,13 +210,7 @@ class _StoreCashViewState extends State<StoreCashView> {
   Future<void> _saved(String id, {required String done}) async {
     final saved = await widget.repository.find(widget.owner, id);
     if (!mounted) return;
-    if (saved != null) {
-      setState(() {
-        _month = DateTime(saved.date.year, saved.date.month);
-        _currency = saved.currency;
-        if (_kind != null) _kind = saved.kind;
-      });
-    }
+    if (saved != null) _reveal(saved);
     await _tell(id, done: done);
   }
 
@@ -321,8 +324,150 @@ class _StoreCashViewState extends State<StoreCashView> {
     );
   }
 
-  void _moveMonth(int by) =>
-      setState(() => _month = DateTime(_month.year, _month.month + by));
+  /// Moves to the entry's month and currency, and drops whatever filter would
+  /// hide it.
+  void _reveal(StoreCashEntry saved) {
+    var next = _at(DateTime(saved.date.year, saved.date.month), saved.currency);
+    if (next.kind != null && next.kind != saved.kind) {
+      next = next.copyWith(kind: saved.kind, clearCategory: true);
+    }
+    if (next.category != null && next.category != saved.category) {
+      next = next.copyWith(clearCategory: true);
+    }
+    if (next.paymentMethod != null &&
+        next.paymentMethod != saved.paymentMethod) {
+      next = next.copyWith(clearPaymentMethod: true);
+    }
+    if (!matchesQuery(saved, next.query)) {
+      _dropSearchText();
+      next = next.copyWith(query: '');
+    }
+    setState(() => _filter = next);
+  }
+
+  CashFilter _withoutCategory() => _filter.category == null
+      ? _filter
+      : _filter.copyWith(
+          kind: _kindBefore,
+          clearKind: _kindBefore == null,
+          clearCategory: true,
+        );
+
+  /// Another month or currency has its own categories; the search stays.
+  CashFilter _at(DateTime month, String currency) =>
+      (month == _filter.month && currency == _filter.currency
+              ? _filter
+              : _withoutCategory())
+          .copyWith(month: month, currency: currency);
+
+  void _moveMonth(int by) => setState(
+    () => _filter = _at(
+      DateTime(_filter.month.year, _filter.month.month + by),
+      _filter.currency,
+    ),
+  );
+
+  void _searchFor(String text) {
+    _searching?.cancel();
+    _searching = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) {
+        setState(() => _filter = _filter.copyWith(query: _search.text));
+      }
+    });
+  }
+
+  void _dropSearchText() {
+    _searching?.cancel();
+    _search.clear();
+  }
+
+  void _clearSearch() {
+    _dropSearchText();
+    setState(() => _filter = _filter.copyWith(query: ''));
+  }
+
+  void _clearFilters() => setState(
+    () => _filter = _filter.copyWith(
+      clearKind: true,
+      clearCategory: true,
+      clearPaymentMethod: true,
+    ),
+  );
+
+  /// A category stays only while it means the same: «other» is one thing for
+  /// an expense and another for income.
+  void _chooseKind(CashEntryKind? kind) {
+    final category = _filter.category;
+    final keeps =
+        kind == _filter.kind ||
+        category == null ||
+        category != 'other' &&
+            (kind == null ||
+                cashCategories[kind]!.any((c) => c.$1 == category));
+    _kindBefore = kind;
+    setState(
+      () => _filter = _filter.copyWith(
+        kind: kind,
+        clearKind: kind == null,
+        clearCategory: !keeps,
+      ),
+    );
+  }
+
+  /// Filters by [category], moving to [kind] when one is given.
+  void _selectCategory(CashEntryKind? kind, String category) {
+    if (_filter.category == null) _kindBefore = _filter.kind;
+    setState(() => _filter = _filter.copyWith(kind: kind, category: category));
+  }
+
+  void _chooseCategory((CashEntryKind, String)? chosen) {
+    if (chosen == null) {
+      setState(() => _filter = _withoutCategory());
+    } else {
+      // «other» alone would take both kinds.
+      _selectCategory(chosen.$2 == 'other' ? chosen.$1 : null, chosen.$2);
+    }
+  }
+
+  /// The expense category the list is filtered by.
+  String? get _chosenExpense =>
+      _filter.kind == CashEntryKind.income ||
+          _filter.category == 'other' && _filter.kind == null
+      ? null
+      : _filter.category;
+
+  void _tapExpense(String code) => code == _chosenExpense
+      ? _chooseCategory(null)
+      : _selectCategory(CashEntryKind.expense, code);
+
+  /// What depends only on the entries, the month and the currency: kept while
+  /// those do not change.
+  _Month? _monthShown;
+
+  _Month _monthOf(List<StoreCashEntry> all) {
+    final kept = _monthShown;
+    if (kept != null &&
+        identical(kept.all, all) &&
+        kept.month == _filter.month &&
+        kept.currency == _filter.currency) {
+      return kept;
+    }
+    return _monthShown = _Month(all, _filter.month, _filter.currency);
+  }
+
+  /// The list, filtered and by day.
+  (List<StoreCashEntry>, CashFilter)? _daysFor;
+  List<(DateTime, int, int, List<StoreCashEntry>)> _days = const [];
+
+  List<(DateTime, int, int, List<StoreCashEntry>)> _daysOf(
+    List<StoreCashEntry> all,
+  ) {
+    if (!identical(_daysFor?.$1, all) || !identical(_daysFor?.$2, _filter)) {
+      _daysFor = (all, _filter);
+      _days = groupByDay(filterEntries(all, _filter));
+    }
+    return _days;
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -355,32 +500,88 @@ class _StoreCashViewState extends State<StoreCashView> {
 
   Widget _list() {
     final all = _entries!;
+    final month = _monthOf(all);
+    final days = _daysOf(all);
+    return CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(child: _header(all, month)),
+              if (month.elsewhere.isNotEmpty)
+                ..._group(
+                  Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 6, 8),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'تحتاج انتباهك من فترات أخرى',
+                        style: AppTypography.bodySmall(
+                          color: AppColors.textSecondary,
+                        ).copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  month.elsewhere,
+                ),
+              if (days.isEmpty)
+                SliverToBoxAdapter(child: _nothing(all, month))
+              else
+                for (final (day, expenses, income, entries) in days)
+                  ..._group(
+                    CashDayHeader(
+                      day: _dayLabel(day),
+                      expenses: expenses,
+                      income: income,
+                      currency: _filter.currency,
+                    ),
+                    entries,
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// A titled card of rows, built as they come into view.
+  List<Widget> _group(Widget title, List<StoreCashEntry> entries) => [
+    SliverToBoxAdapter(child: title),
+    DecoratedSliver(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceLight,
+        borderRadius: AppDecorations.roundedMedium,
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      sliver: SliverList.separated(
+        itemCount: entries.length,
+        separatorBuilder: (_, _) => const Divider(
+          height: 1,
+          thickness: 1,
+          color: AppColors.borderLight,
+          indent: 64,
+        ),
+        itemBuilder: (_, i) =>
+            Material(type: MaterialType.transparency, child: _tile(entries[i])),
+      ),
+    ),
+    const SliverToBoxAdapter(child: SizedBox(height: 20)),
+  ];
+
+  Widget _header(List<StoreCashEntry> all, _Month month) {
     // A currency turned off later still has its old entries.
     final currencies = {
       ...widget.currencies,
       for (final e in all) e.currency,
     }.toList();
-    final month = all
-        .where(
-          (e) =>
-              e.currency == _currency &&
-              e.date.year == _month.year &&
-              e.date.month == _month.month,
-        )
-        .toList();
-    var income = 0, expenses = 0;
-    for (final e in month.where((e) => e.counts)) {
-      e.isExpense ? expenses += e.amountMinor : income += e.amountMinor;
-    }
-    final shown = month.where((e) => _kind == null || e.kind == _kind).toList();
-    final elsewhere = all.where((e) => e.unsent && !month.contains(e)).toList();
-    String money(int minor) =>
-        formatMoneyAmount(Money.fromMinorUnits(minor).toDouble(), _currency);
     final now = DateTime.now();
-    final latest = _month.year == now.year && _month.month == now.month;
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+    final shown = _filter.month;
+    final latest = shown.year == now.year && shown.month == now.month;
+    final categories = month.summary.expenseCategories;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_offline)
           OfflineNote(
@@ -397,7 +598,7 @@ class _StoreCashViewState extends State<StoreCashView> {
             ),
             Expanded(
               child: Text(
-                DateFormat('MMMM yyyy', 'ar').format(_month),
+                DateFormat('MMMM yyyy', 'ar').format(shown),
                 textAlign: TextAlign.center,
                 style: AppTypography.titleMedium(color: AppColors.textPrimary),
               ),
@@ -416,57 +617,111 @@ class _StoreCashViewState extends State<StoreCashView> {
               for (final code in currencies)
                 (code, CurrencyCatalog.nameOf(code)),
             ],
-            selected: _currency,
-            onSelected: (code) => setState(() => _currency = code),
+            selected: _filter.currency,
+            onSelected: (code) =>
+                setState(() => _filter = _at(_filter.month, code)),
           ),
         ],
         const SizedBox(height: 12),
-        ReportMetrics([
-          (
-            _keeper ? 'المصروفات' : 'ما سجّلته مصروفًا',
-            money(expenses),
-            Icons.trending_down_rounded,
-            expenses == 0 ? AppColors.textMuted : AppColors.debtRed,
-          ),
-          (
-            _keeper ? 'الدخل النقدي' : 'ما سجّلته دخلًا',
-            money(income),
-            Icons.trending_up_rounded,
-            income == 0 ? AppColors.textMuted : AppColors.paymentGreen,
-          ),
-        ]),
+        CashSummaryCards(
+          summary: month.summary,
+          currency: _filter.currency,
+          previousMonth: DateFormat(
+            'MMMM',
+            'ar',
+          ).format(DateTime(shown.year, shown.month - 1)),
+          ownOnly: !_keeper,
+        ),
         const SizedBox(height: 14),
+        // Keyed: a note appearing above must not take the field's focus.
+        CashFilterBar(
+          key: const ValueKey('cash-filters'),
+          search: _search,
+          filter: _filter,
+          onQueryChanged: _searchFor,
+          onQueryCleared: _clearSearch,
+          onCategory: _chooseCategory,
+          onPaymentMethod: (method) => setState(
+            () => _filter = _filter.copyWith(
+              paymentMethod: method,
+              clearPaymentMethod: method == null,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
         SegmentedPills<CashEntryKind?>(
           options: const [
             (null, 'الكل'),
             (CashEntryKind.expense, 'المصروفات'),
             (CashEntryKind.income, 'الدخل'),
           ],
-          selected: _kind,
-          onSelected: (k) => setState(() => _kind = k),
+          selected: _filter.kind,
+          onSelected: _chooseKind,
         ),
-        const SizedBox(height: 14),
-        if (elsewhere.isNotEmpty)
-          AccountOptionGroup(
-            title: 'تحتاج انتباهك من فترات أخرى',
-            children: [for (final e in elsewhere) _tile(e)],
-          ),
-        if (shown.isEmpty)
-          EmptyState(
-            icon: Icons.receipt_long_outlined,
-            title: 'لا توجد عمليات في هذا الشهر',
-            subtitle:
-                'سجّل ما يصرفه المتجر وما يقبضه نقدًا، لتعرف ربحك التقديري.',
-          )
-        else
-          for (final day in {for (final e in shown) e.date})
-            AccountOptionGroup(
-              title: _dayLabel(day),
-              children: [
-                for (final e in shown.where((e) => e.date == day)) _tile(e),
-              ],
+        if (month.hasCancelled || _filter.showCancelled)
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              dense: true,
+              title: Text(
+                'إظهار الملغاة والمعدَّلة',
+                style: AppTypography.bodySmall(color: AppColors.textSecondary),
+              ),
+              value: _filter.showCancelled,
+              onChanged: (on) =>
+                  setState(() => _filter = _filter.copyWith(showCancelled: on)),
             ),
+          ),
+        const SizedBox(height: 14),
+        if (categories.isNotEmpty) ...[
+          CashCategoryCard(
+            categories: categories,
+            currency: _filter.currency,
+            open: _categoriesOpen,
+            selected: _chosenExpense,
+            onToggle: () => setState(() => _categoriesOpen = !_categoriesOpen),
+            onTap: _tapExpense,
+          ),
+          const SizedBox(height: 20),
+        ],
       ],
+    );
+  }
+
+  /// Why the list is empty.
+  Widget _nothing(List<StoreCashEntry> all, _Month month) {
+    if (all.isEmpty) {
+      return const EmptyState(
+        icon: Icons.receipt_long_outlined,
+        title: 'لم تُسجَّل أي عملية بعد',
+        subtitle: 'سجّل ما يصرفه المتجر وما يقبضه نقدًا، لتعرف ربحك التقديري.',
+      );
+    }
+    if (month.isEmpty) {
+      return const EmptyState(
+        icon: Icons.receipt_long_outlined,
+        title: 'لا توجد عمليات في هذا الشهر',
+      );
+    }
+    final searching = _filter.query.trim().isNotEmpty;
+    final filtering =
+        _filter.kind != null ||
+        _filter.category != null ||
+        _filter.paymentMethod != null;
+    if (!searching && !filtering) {
+      return const EmptyState(
+        icon: Icons.receipt_long_outlined,
+        title: 'كل عمليات هذا الشهر ملغاة أو معدَّلة',
+      );
+    }
+    return EmptyState(
+      icon: Icons.search_off_rounded,
+      title: 'لا توجد عمليات مطابقة',
+      action: TextButton(
+        onPressed: searching ? _clearSearch : _clearFilters,
+        child: Text(searching ? 'مسح البحث' : 'مسح التصفية'),
+      ),
     );
   }
 
@@ -480,6 +735,8 @@ class _StoreCashViewState extends State<StoreCashView> {
   Widget _tile(StoreCashEntry e) {
     final color = e.isExpense ? AppColors.debtRed : AppColors.paymentGreen;
     final off = !e.counts;
+    final muted = AppTypography.caption(color: AppColors.textMuted);
+    final payee = e.payee.isEmpty ? '' : '\u2068${e.payee}\u2069 · ';
     return ListTile(
       key: ValueKey(e.requestId),
       onTap: () => _open(e),
@@ -504,12 +761,28 @@ class _StoreCashViewState extends State<StoreCashView> {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  '$payee${_methodName(e)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+              ),
+              if (_photoMark(e) case (final icon, final label, final tone)) ...[
+                const SizedBox(width: 4),
+                Icon(icon, size: 14, color: tone, semanticLabel: label),
+              ],
+            ],
+          ),
           if (e.note.isNotEmpty)
             Text(
               e.note,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppTypography.caption(color: AppColors.textMuted),
+              style: muted,
             ),
           if (_status(e) case (final label, final tone))
             Padding(
@@ -518,14 +791,89 @@ class _StoreCashViewState extends State<StoreCashView> {
             ),
         ],
       ),
-      trailing: Text(
-        formatMoneyAmount(e.amount, e.currency),
-        style: AppTypography.titleSmall(
-          color: off ? AppColors.textMuted : color,
-        ).copyWith(decoration: off ? TextDecoration.lineThrough : null),
+      // A large amount shrinks rather than push the words off the row.
+      trailing: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 110),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            formatMoneyAmount(e.amount, e.currency),
+            style: AppTypography.titleSmall(
+              color: off ? AppColors.textMuted : color,
+            ).copyWith(decoration: off ? TextDecoration.lineThrough : null),
+          ),
+        ),
       ),
     );
   }
+}
+
+/// The part of the page that follows the month and currency alone.
+class _Month {
+  _Month(this.all, this.month, this.currency)
+    : summary = summarizeMonth(all, month, currency) {
+    for (final e in all) {
+      final here =
+          e.currency == currency &&
+          e.date.year == month.year &&
+          e.date.month == month.month;
+      if (here) {
+        isEmpty = false;
+        hasCancelled |= e.voided || e.amended;
+      } else if (e.unsent) {
+        elsewhere.add(e);
+      }
+    }
+  }
+
+  final List<StoreCashEntry> all;
+  final DateTime month;
+  final String currency;
+  final CashMonthSummary summary;
+
+  /// Unsent entries of other months and currencies.
+  final elsewhere = <StoreCashEntry>[];
+  bool isEmpty = true;
+  bool hasCancelled = false;
+}
+
+/// An entry with a photo, here or on the server.
+bool _hasPhotoOf(StoreCashEntry e) =>
+    e.receiptState != ReceiptState.none ||
+    e.receiptFileId != null ||
+    e.receiptPath != null ||
+    (e.hasReceipt && !e.voided);
+
+/// The server was promised a photo, and neither it nor this device has one.
+bool _photoMissingOf(StoreCashEntry e) =>
+    e.hasReceipt &&
+    e.receiptState == ReceiptState.none &&
+    e.receiptFileId == null &&
+    e.receiptPath == null;
+
+/// What a row says about the photo, as its details would.
+(IconData, String, Color)? _photoMark(StoreCashEntry e) {
+  if (!_hasPhotoOf(e)) return null;
+  if (_photoMissingOf(e)) {
+    return (
+      Icons.image_not_supported_outlined,
+      'صورة الفاتورة لم تصل بعد',
+      AppColors.textMuted,
+    );
+  }
+  return switch (e.receiptState) {
+    ReceiptState.pending => (
+      Icons.cloud_upload_outlined,
+      'صورة بانتظار الرفع',
+      AppColors.warning,
+    ),
+    ReceiptState.refused => (
+      Icons.broken_image_outlined,
+      'لم يقبل الخادم الصورة',
+      AppColors.error,
+    ),
+    _ => (Icons.attach_file_rounded, 'صورة مرفقة', AppColors.textSecondary),
+  };
 }
 
 (String, Color)? _status(StoreCashEntry e) {
@@ -691,18 +1039,8 @@ class _EntryDetailsState extends State<_EntryDetails> {
     }
   }
 
-  bool get _hasPhoto =>
-      _entry.receiptState != ReceiptState.none ||
-      _entry.receiptFileId != null ||
-      _entry.receiptPath != null ||
-      (_entry.hasReceipt && !_entry.voided);
-
-  /// The server was promised a photo, and neither it nor this device has one.
-  bool get _photoMissing =>
-      _entry.hasReceipt &&
-      _entry.receiptState == ReceiptState.none &&
-      _entry.receiptFileId == null &&
-      _entry.receiptPath == null;
+  bool get _hasPhoto => _hasPhotoOf(_entry);
+  bool get _photoMissing => _photoMissingOf(_entry);
 
   /// Asks for the photo again only when what it depends on has changed.
   void _loadPhoto() {

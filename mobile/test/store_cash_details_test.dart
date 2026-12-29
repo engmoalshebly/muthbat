@@ -240,7 +240,8 @@ void main() {
     String role, {
     double width = 390,
   }) async {
-    tester.view.physicalSize = Size(width, 900);
+    // Tall: rows are built only as they come into view.
+    tester.view.physicalSize = Size(width, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -287,6 +288,10 @@ void main() {
     await tester.tap(finder);
     await settle(tester);
   }
+
+  /// Cancelled and amended rows are hidden until asked for.
+  Future<void> showCancelled(WidgetTester tester) =>
+      press(tester, find.text('إظهار الملغاة والمعدَّلة'));
 
   Future<void> choosePhoto(WidgetTester tester) async {
     tester
@@ -413,6 +418,7 @@ void main() {
       return (id, next);
     });
     await show(tester, 'owner');
+    await showCancelled(tester);
     await openDetails(tester, id);
     expect(sheetText('عُدّلت'), findsOneWidget);
     expect(sheetText('ملغاة'), findsNothing);
@@ -435,6 +441,7 @@ void main() {
     final cancelled = await real(tester, () => sent({'voided': 1}));
     final cancelling = await real(tester, () => sent({'void_pending': 1}));
     await show(tester, 'owner');
+    await showCancelled(tester);
     for (final row in [id, done, cancelled, cancelling]) {
       await openDetails(tester, row);
       expect(sheetText('إلغاء العملية'), findsNothing, reason: row);
@@ -546,6 +553,7 @@ void main() {
       return id;
     });
     await show(tester, 'cashier');
+    await showCancelled(tester);
     await openDetails(tester, id);
     expect(sheetText('عُدّلت'), findsOneWidget);
     expect(sheetText('عرض البديل'), findsNothing);
@@ -1000,6 +1008,7 @@ void main() {
       find.text('لم تُلغَ العملية؛ تغيّرت حالتها. راجعها من القائمة.'),
       findsOneWidget,
     );
+    await showCancelled(tester);
     expect(find.text('عُدّلت'), findsOneWidget);
     expect((await row(tester, id))['void_pending'], 0);
     await tester.pump(const Duration(seconds: 10));
