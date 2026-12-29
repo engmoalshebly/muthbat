@@ -64,8 +64,8 @@ export function linkStoreCashReceipt(
 }
 
 /**
- * Links a just-created file to its entry. A file left unlinked would be an
- * ordinary store file that every member can read, so it is discarded: false when
+ * Links a just-created file to its entry. A file left unlinked would be read by
+ * nobody and take up the store's space, so it is discarded: false when
  * the entry no longer takes a receipt, a throw when the link itself failed.
  */
 export async function linkReceiptOrDiscard(steps: {

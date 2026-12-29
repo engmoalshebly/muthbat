@@ -283,7 +283,9 @@ alter table public.upload_sessions add constraint upload_sessions_entity_type_ch
 
 -- A receipt is read by whoever may read its entry. The first question is asked
 -- past row security: a cashier cannot see another's entry, and must not take
--- its receipt for an ordinary file of the store.
+-- its receipt for an ordinary file of the store. The path, which the server
+-- chooses, marks a receipt from the moment it is saved: until it is linked to
+-- its entry, nobody reads it.
 create function private.is_store_cash_receipt(p_file_id uuid)
 returns boolean
 language sql stable security definer set search_path = ''
@@ -295,7 +297,7 @@ grant execute on function private.is_store_cash_receipt(uuid) to authenticated;
 
 alter policy files_select_allowed on public.files
   using ((((business_id is not null) and business_id = any (array(select private.my_business_ids()))) or ((customer_id is not null) and customer_id = any (array(select private.my_customer_ids()))))
-    and (not private.is_store_cash_receipt(files.id)
+    and ((not starts_with(files.object_path, 'store_cash_entry/') and not private.is_store_cash_receipt(files.id))
       or exists (select 1 from public.store_cash_entries e where e.receipt_file_id = files.id)));
 
 alter policy ledger_documents_authorized_select on storage.objects
@@ -309,7 +311,7 @@ using (
         (f.business_id is not null and private.is_business_member(f.business_id,null))
         or (f.customer_id is not null and private.is_customer_owner(f.customer_id))
       )
-      and (not private.is_store_cash_receipt(f.id)
+      and ((not starts_with(f.object_path, 'store_cash_entry/') and not private.is_store_cash_receipt(f.id))
         or exists (select 1 from public.store_cash_entries e where e.receipt_file_id = f.id))
   )
 );
