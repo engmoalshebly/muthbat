@@ -1,4 +1,4 @@
--- 076_store_cash_basics.sql
+-- 077_store_cash_basics.sql
 -- Payee, recorder's name, receipt and amendment of a store's cash entries. An
 -- amendment is a reversing journal and a replacement, together or not at all.
 begin;
