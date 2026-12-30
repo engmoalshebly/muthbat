@@ -25,7 +25,7 @@ const contentSecurityPolicy: Plugin = {
           "style-src 'self'",
           "font-src 'self'",
           "img-src 'self' data:",
-          `connect-src ${target.supabaseUrl}`,
+          `connect-src 'self' ${target.supabaseUrl}`,
           "base-uri 'none'",
           "form-action 'none'",
         ].join('; '),
@@ -35,12 +35,27 @@ const contentSecurityPolicy: Plugin = {
   ],
 };
 
+// The recovery functions answer browsers on the public site only. The local
+// server passes on these two calls, so no server setting has to change. Each
+// project has its own path: a production build is previewed without
+// ADMIN_TARGET, and must still reach production.
+const proxy = Object.fromEntries(
+  Object.entries(targets).map(([project, { supabaseUrl }]) => [
+    `^/fn/${project}/(send|verify)-whatsapp-otp$`,
+    {
+      target: supabaseUrl,
+      changeOrigin: true,
+      rewrite: (path: string) => path.replace(`/fn/${project}/`, '/functions/v1/'),
+    },
+  ]),
+);
+
 export default defineConfig({
   define: { __ADMIN_TARGET__: JSON.stringify(name) },
   plugins: [react(), contentSecurityPolicy],
   // Only this computer can open the local panel.
-  server: { host: '127.0.0.1', port: 4330, strictPort: true },
-  preview: { host: '127.0.0.1', port: 4331, strictPort: true },
+  server: { host: '127.0.0.1', port: 4330, strictPort: true, proxy },
+  preview: { host: '127.0.0.1', port: 4331, strictPort: true, proxy },
   // Kept apart, so a staging build is never served as production.
   build: { assetsInlineLimit: 0, outDir: name === 'production' ? 'dist-production' : 'dist' },
 });

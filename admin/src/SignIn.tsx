@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from './api';
 import { Icon } from './Icon';
-import { countries, digitsOf, errorText, fullPhone } from './logic';
+import { countries, digitsOf, errorText, fullPhone, newPasswordProblem, passwordOf } from './logic';
+import { checkRecoveryCode, RecoveryError, sendRecoveryCode, setNewPassword } from './recovery';
 
 type Next = { onDone: () => Promise<void> };
 
@@ -16,7 +17,7 @@ function useSubmit(initial = '') {
     try {
       await work();
     } catch (e) {
-      setError(typeof e === 'string' ? e : errorText(e));
+      setError(typeof e === 'string' ? e : e instanceof RecoveryError ? e.message : errorText(e));
     } finally {
       setBusy(false);
     }
@@ -31,36 +32,18 @@ const Problem = ({ text }: { text: string }) =>
     </p>
   ) : null;
 
-export function Login({ notice, onDone }: Next & { notice?: string }) {
-  const { busy, error, run } = useSubmit(notice);
-  const [dial, setDial] = useState(countries[0].dial);
-  const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
-  const [visible, setVisible] = useState(false);
+type PhoneValue = { dial: string; phone: string };
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    void run(async () => {
-      const number = fullPhone(phone, dial);
-      if (!number) throw 'اكتب رقم هاتف صحيحًا ومكتملًا.';
-      if (!password) throw 'اكتب كلمة المرور.';
-      const result = await supabase.auth.signInWithPassword({ phone: number, password });
-      if (result.error) throw result.error;
-      await onDone();
-    });
-  };
-
+function PhoneField({ value, onChange }: { value: PhoneValue; onChange: (value: PhoneValue) => void }) {
   return (
-    <form onSubmit={submit} noValidate>
-      <h1>تسجيل الدخول</h1>
-      <p>أدخل رقم هاتفك وكلمة المرور لفتح منصة الإدارة.</p>
+    <>
       <label htmlFor="phone">رقم الهاتف</label>
       <div className="phone">
         <input
           id="phone" type="tel" dir="ltr" autoComplete="username" maxLength={24}
-          value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus
+          value={value.phone} onChange={(e) => onChange({ ...value, phone: e.target.value })} autoFocus
         />
-        <select aria-label="رمز الدولة" value={dial} onChange={(e) => setDial(e.target.value)}>
+        <select aria-label="رمز الدولة" value={value.dial} onChange={(e) => onChange({ ...value, dial: e.target.value })}>
           {countries.map((c) => (
             <option key={c.dial} value={c.dial}>
               {c.name} {c.dial}
@@ -68,11 +51,21 @@ export function Login({ notice, onDone }: Next & { notice?: string }) {
           ))}
         </select>
       </div>
-      <label htmlFor="password">كلمة المرور</label>
+    </>
+  );
+}
+
+function PasswordField(props: {
+  id: string; label: string; value: string; onChange: (value: string) => void; autoComplete: string; autoFocus?: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <>
+      <label htmlFor={props.id}>{props.label}</label>
       <div className="with-button">
         <input
-          id="password" type={visible ? 'text' : 'password'} dir="ltr" autoComplete="current-password" maxLength={128}
-          value={password} onChange={(e) => setPassword(e.target.value)}
+          id={props.id} type={visible ? 'text' : 'password'} dir="ltr" autoComplete={props.autoComplete} maxLength={128}
+          value={props.value} onChange={(e) => props.onChange(e.target.value)} autoFocus={props.autoFocus}
         />
         <button
           type="button" aria-label={visible ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
@@ -81,10 +74,198 @@ export function Login({ notice, onDone }: Next & { notice?: string }) {
           <Icon name={visible ? 'hide' : 'show'} />
         </button>
       </div>
+    </>
+  );
+}
+
+/** Digits are tried as 0-9 first, as the app does, then as typed for an older password. */
+async function signIn(phone: string, typed: string) {
+  let result = await supabase.auth.signInWithPassword({ phone, password: passwordOf(typed) });
+  if (result.error?.code === 'invalid_credentials' && passwordOf(typed) !== typed) {
+    result = await supabase.auth.signInWithPassword({ phone, password: typed });
+  }
+  if (result.error) throw result.error;
+}
+
+export function Login({ notice, onDone }: Next & { notice?: string }) {
+  const [message, setMessage] = useState(notice);
+  const [recovering, setRecovering] = useState(false);
+  const [number, setNumber] = useState<PhoneValue>({ dial: countries[0].dial, phone: '' });
+  const field = { number, setNumber, onDone };
+  if (recovering) {
+    return (
+      <Recover
+        {...field}
+        onBack={(text) => {
+          setMessage(text);
+          setRecovering(false);
+        }}
+      />
+    );
+  }
+  return <PasswordForm {...field} notice={message} onForgot={() => setRecovering(true)} />;
+}
+
+type NumberProps = Next & { number: PhoneValue; setNumber: (value: PhoneValue) => void };
+
+function PasswordForm({ number, setNumber, notice, onDone, onForgot }: NumberProps & { notice?: string; onForgot: () => void }) {
+  const { busy, error, run } = useSubmit(notice);
+  const [password, setPassword] = useState('');
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      const phone = fullPhone(number.phone, number.dial);
+      if (!phone) throw 'اكتب رقم هاتف صحيحًا ومكتملًا.';
+      if (!password) throw 'اكتب كلمة المرور.';
+      await signIn(phone, password);
+      await onDone();
+    });
+  };
+
+  return (
+    <form onSubmit={submit} noValidate>
+      <h1>تسجيل الدخول</h1>
+      <p>أدخل رقم هاتفك وكلمة المرور لفتح منصة الإدارة.</p>
+      <PhoneField value={number} onChange={setNumber} />
+      <PasswordField
+        id="password" label="كلمة المرور" autoComplete="current-password" value={password} onChange={setPassword}
+      />
       <Problem text={error} />
       <button className="primary" disabled={busy}>
         {busy ? 'جارٍ الدخول…' : 'تسجيل الدخول'}
       </button>
+      <button type="button" className="quiet" disabled={busy} onClick={onForgot}>
+        نسيت كلمة المرور؟
+      </button>
+    </form>
+  );
+}
+
+/** A new password by a WhatsApp code. The second step of the sign-in still follows. */
+function Recover({ number, setNumber, onDone, onBack }: NumberProps & { onBack: (notice?: string) => void }) {
+  const { busy, error, run } = useSubmit();
+  const [sent, setSent] = useState<{ phone: string; challengeId: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [codeAccepted, setCodeAccepted] = useState(false);
+  const [password, setPassword] = useState('');
+  const [repeated, setRepeated] = useState('');
+  const [wait, setWait] = useState(0);
+
+  // The server sends one code a minute to a number.
+  useEffect(() => {
+    if (!wait) return;
+    const timer = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+
+  const send = () =>
+    run(async () => {
+      const phone = sent?.phone ?? fullPhone(number.phone, number.dial);
+      if (!phone) throw 'اكتب رقم هاتف صحيحًا ومكتملًا.';
+      const challengeId = await sendRecoveryCode(phone);
+      setCode('');
+      setSent({ phone, challengeId });
+      setWait(60);
+    });
+
+  const check = () =>
+    run(async () => {
+      if (code.length !== 6) throw 'اكتب الرمز المكوّن من 6 أرقام.';
+      await checkRecoveryCode({ ...sent!, code });
+      setCodeAccepted(true);
+    });
+
+  const save = () =>
+    run(async () => {
+      const problem = newPasswordProblem(password, repeated);
+      if (problem) throw problem;
+      try {
+        await setNewPassword({ ...sent!, code, password: passwordOf(password) });
+      } catch (e) {
+        if (!(e instanceof RecoveryError)) throw e;
+        if (e.code === 'sessions_not_revoked') {
+          return onBack('تغيّرت كلمة المرور، لكن تعذر إخراج الأجهزة الأخرى. سجّل الدخول بالكلمة الجديدة، ثم غيّرها من التطبيق.');
+        }
+        // The code ran out while the password was being typed.
+        if (e.code === 'invalid_otp') {
+          setCode('');
+          setCodeAccepted(false);
+        }
+        throw e;
+      }
+      try {
+        await signIn(sent!.phone, password);
+      } catch {
+        return onBack('تغيّرت كلمة المرور. سجّل الدخول بالكلمة الجديدة.');
+      }
+      await onDone();
+    });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void (!sent ? send() : codeAccepted ? save() : check());
+  };
+  const back = (
+    <button type="button" className="quiet" disabled={busy} onClick={() => onBack()}>
+      العودة إلى تسجيل الدخول
+    </button>
+  );
+
+  if (!sent) {
+    return (
+      <form onSubmit={submit} noValidate>
+        <h1>استعادة كلمة المرور</h1>
+        <p>أدخل رقم حسابك، ونرسل إليه رمزًا على واتساب.</p>
+        <PhoneField value={number} onChange={setNumber} />
+        <Problem text={error} />
+        <button className="primary" disabled={busy}>
+          {busy ? 'جارٍ الإرسال…' : 'إرسال الرمز'}
+        </button>
+        {back}
+      </form>
+    );
+  }
+  if (!codeAccepted) {
+    return (
+      <form key="code" onSubmit={submit} noValidate>
+        <h1>رمز واتساب</h1>
+        <p>
+          أرسلنا رمزًا من 6 أرقام إلى <bdi dir="ltr">{sent.phone}</bdi>. يبقى صالحًا 5 دقائق.
+        </p>
+        <label htmlFor="recovery-code">الرمز</label>
+        <input
+          id="recovery-code" className="code" dir="ltr" inputMode="numeric" autoComplete="one-time-code" autoFocus
+          value={code} onChange={(e) => setCode(digitsOf(e.target.value).slice(0, 6))}
+        />
+        <Problem text={error} />
+        <button className="primary" disabled={busy}>
+          {busy ? 'لحظة…' : 'تحقق'}
+        </button>
+        <button type="button" className="quiet" disabled={busy || wait > 0} onClick={() => void send()}>
+          {wait ? `رمز جديد بعد ${wait} ث` : 'إرسال رمز جديد'}
+        </button>
+        {back}
+      </form>
+    );
+  }
+  return (
+    <form key="password" onSubmit={submit} noValidate>
+      <h1>كلمة مرور جديدة</h1>
+      <p>8 أحرف أو أرقام على الأقل. سيخرج حسابك من كل الأجهزة الأخرى.</p>
+      <input type="hidden" autoComplete="username" value={sent.phone} readOnly />
+      <PasswordField
+        id="new-password" label="كلمة المرور الجديدة" autoComplete="new-password" autoFocus
+        value={password} onChange={setPassword}
+      />
+      <PasswordField
+        id="repeat-password" label="اكتبها مرة أخرى" autoComplete="new-password" value={repeated} onChange={setRepeated}
+      />
+      <Problem text={error} />
+      <button className="primary" disabled={busy}>
+        {busy ? 'جارٍ الحفظ…' : 'حفظ والدخول'}
+      </button>
+      {back}
     </form>
   );
 }
