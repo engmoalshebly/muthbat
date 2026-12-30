@@ -108,6 +108,18 @@ export function digitsOf(value: string): string {
     .replace(/\D/g, '');
 }
 
+/** A password as the app saves it: Arabic-Indic and Persian digits become 0-9. */
+export function passwordOf(value: string): string {
+  return value.replace(/[٠-٩۰-۹]/g, (d) => digitsOf(d));
+}
+
+/** What is wrong with a new password, or null. Same rules as the app. */
+export function newPasswordProblem(password: string, repeated: string): string | null {
+  if (password.length < 8) return 'كلمة المرور 8 أحرف أو أرقام على الأقل.';
+  if (password.length > 128) return 'كلمة المرور 128 حرفًا على الأكثر.';
+  return passwordOf(password) === passwordOf(repeated) ? null : 'كلمتا المرور غير متطابقتين.';
+}
+
 /** A typed number, or null when it is not one. Accepts Arabic digits and separators. */
 export function numberOf(value: string): number | null {
   const text = value
@@ -181,8 +193,27 @@ const messages: Record<string, string> = {
   invalid_name: 'اكتب اسمًا من حرفين على الأقل.',
   invalid_credentials: 'رقم الهاتف أو كلمة المرور غير صحيحة.',
   mfa_verification_failed: 'الرمز غير صحيح أو انتهت صلاحيته. اكتب الرمز الظاهر الآن.',
+  invalid_phone: 'اكتب رقم هاتف صحيحًا ومكتملًا.',
+  invalid_otp: 'الرمز غير صحيح أو انتهت صلاحيته. اكتب أحدث رمز وصلك، أو اطلب رمزًا جديدًا.',
+  recovery_unavailable: 'لا يوجد حساب بهذا الرقم. راجع الرقم ورمز الدولة.',
+  otp_request_failed: 'تعذر إنشاء رمز جديد. حاول بعد دقيقة.',
+  otp_delivery_failed: 'لم يصل الرمز إلى واتساب. تأكد أن الرقم مسجّل فيه، ثم حاول بعد دقيقة.',
+  otp_delivery_unavailable: 'إرسال رموز واتساب غير متاح الآن. حاول بعد قليل.',
+  otp_delivery_disabled: 'إرسال رموز واتساب متوقف في هذه البيئة.',
   over_request_rate_limit: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
 };
+
+/** The refusal of a recovery call. The server says how long a block lasts. */
+export function recoveryErrorText(error: { code?: string; status?: number; retryAfterSeconds?: number }): string {
+  const seconds = error.retryAfterSeconds;
+  if (error.code !== 'rate_limited' || !seconds) return errorText(error);
+  if (seconds <= 60) return `انتظر ${countText(seconds, 'ثانية', 'ثانيتين', 'ثوانٍ')} ثم اطلب رمزًا جديدًا.`;
+  const minutes = Math.ceil(seconds / 60);
+  const wait = minutes <= 60
+    ? countText(minutes, 'دقيقة', 'دقيقتين', 'دقائق')
+    : countText(Math.ceil(minutes / 60), 'ساعة', 'ساعتين', 'ساعات');
+  return `محاولات كثيرة. حاول بعد ${wait}.`;
+}
 
 /** What to tell the person. Known codes come first, then the network. */
 export function errorText(error: unknown): string {
