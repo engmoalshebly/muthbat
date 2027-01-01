@@ -96,6 +96,46 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
   bool _renewing = false;
   String? _promoting;
 
+  /// Another id of the open store, confirmed by the device's id map.
+  String? _sameStore;
+  String? _notSameStore;
+  String? _comparing;
+
+  /// Whether [other] may be the open store under its other id: one of the two
+  /// was given by this phone and the other by the server.
+  bool _mayBeSameStore(String other) =>
+      _notSameStore != other &&
+      (AuthRouteGuard.isProvisionalPromotion(_business!, other) ||
+          AuthRouteGuard.isProvisionalPromotion(other, _business!));
+
+  void _compareStore(String other, String account) {
+    if (_comparing == other) return;
+    _comparing = other;
+    final open = _business!;
+    final otherIsLocal = AuthRouteGuard.isProvisionalPromotion(other, open);
+    final db = AppDatabase.instance;
+    void answer(bool same) {
+      if (!mounted || _comparing != other) return;
+      setState(() {
+        _comparing = null;
+        if (same) {
+          _sameStore = other;
+        } else {
+          _notSameStore = other;
+        }
+      });
+    }
+
+    db
+        .getServerId(otherIsLocal ? other : open)
+        .then(
+          (mapped) => answer(
+            mapped == (otherIsLocal ? open : other) && db.accountId == account,
+          ),
+          onError: (Object _) => answer(false),
+        );
+  }
+
   void _confirmPromotion(String localId, String serverId, String account) {
     if (_promoting == serverId) return;
     _promoting = serverId;
@@ -109,6 +149,8 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
               _promoting = null;
               if (mapped == serverId && db.accountId == account) {
                 _business = serverId;
+                // What the screen was opened with still carries this one.
+                _sameStore = localId;
               } else {
                 _invalidated = true;
               }
@@ -344,9 +386,18 @@ class _AuthRouteGuardState extends ConsumerState<AuthRouteGuard> {
           : args is Map
           ? args['customer']
           : null;
-      if ((customer is BusinessCustomerModel &&
-              customer.businessId != _business) ||
-          (args is DisputeModel && args.businessId != _business)) {
+      final store = customer is BusinessCustomerModel
+          ? customer.businessId
+          : args is DisputeModel
+          ? args.businessId
+          : null;
+      if (store != null && store != _business && store != _sameStore) {
+        if (_mayBeSameStore(store)) {
+          _compareStore(store, auth.userId!);
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
         return _blocked('هذه البيانات لا تخص النشاط المفتوح.');
       }
     }

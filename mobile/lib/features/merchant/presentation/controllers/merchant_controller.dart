@@ -232,6 +232,8 @@ class MerchantController extends StateNotifier<MerchantDashboardState> {
   ///
   /// هوية المستخدم من قاعدة الحساب المفتوحة محلياً؛ لا تنتظر تجديد جلسة الشبكة.
   Future<void> loadDashboard({String? userId, bool silent = false}) async {
+    // A store sent meanwhile has a new controller, which loads its own.
+    if (!mounted) return;
     final dashboardGeneration = ++_dashboardGeneration;
     final directoryGeneration = ++_directoryGeneration;
     final directoryQuery = state.searchQuery;

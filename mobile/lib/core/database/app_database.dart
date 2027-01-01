@@ -36,6 +36,9 @@ dynamic replaceReconciledIdDeep(
   return value;
 }
 
+/// The server id a store made on this phone was given, and whose store it is.
+typedef BusinessPromotion = ({String account, String localId, String serverId});
+
 /// قاعدة البيانات المحلية السريعة (SQLite Offline Cache Engine)
 ///
 /// الإصدار 3: دورة حياة طابور المزامنة (pending/syncing/failed/dead_letter)،
@@ -4988,12 +4991,19 @@ class AppDatabase {
     });
   }
 
+  final _businessPromotions = StreamController<BusinessPromotion>.broadcast();
+
+  /// A store made on this phone got its server id, in the saved data first.
+  Stream<BusinessPromotion> get businessPromotions =>
+      _businessPromotions.stream;
+
   /// تسوية المنشأة التي أُنشئت دون اتصال. لا يكفي تغيير المفتاح في جدول
   /// المنشآت؛ كل أمر محفوظ بعده قد يحتوي `biz-*` داخل حمولة JSON.
   Future<void> reconcileBusinessId({
     required String localId,
     required String serverId,
   }) async {
+    final account = accountId;
     final db = await database;
     await db.transaction((txn) async {
       await txn.insert('local_id_map', {
@@ -5049,6 +5059,13 @@ class AppDatabase {
       );
       await _rewritePayloadsForReconciledId(txn, localId, serverId);
     });
+    if (account != null) {
+      _businessPromotions.add((
+        account: account,
+        localId: localId,
+        serverId: serverId,
+      ));
+    }
   }
 
   /// تسوية معرّف عميل محلي (cust-*) بمعرّف السيرفر بعد نجاح الإنشاء:

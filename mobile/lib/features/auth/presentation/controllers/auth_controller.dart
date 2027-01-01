@@ -204,6 +204,9 @@ class AuthState {
 
 class AuthController extends StateNotifier<AuthState> {
   AuthController() : super(const AuthState()) {
+    _promotionSubscription = AppDatabase.instance.businessPromotions.listen(
+      _storeSent,
+    );
     _readyFuture = _initFromSupabaseSession();
   }
 
@@ -231,6 +234,7 @@ class AuthController extends StateNotifier<AuthState> {
 
   // نوع الحدث الخام هو AuthState الخاصة بـ supabase_flutter (مخفية عن الاستيراد).
   StreamSubscription<dynamic>? _authEventSubscription;
+  late final StreamSubscription<BusinessPromotion> _promotionSubscription;
   bool _explicitSignOut = false;
   Future<SignOutResult>? _signOutFuture;
   Timer? _sessionExpiryTimer;
@@ -241,6 +245,18 @@ class AuthController extends StateNotifier<AuthState> {
   String? _businessAccessRefreshOwner;
   bool _bootstrapCancelled = false;
   bool _initializingSession = true;
+
+  /// The open store got its server id. Its saved data already carries it, so
+  /// the account must too: until then the store's own customers look like
+  /// another store's.
+  void _storeSent(BusinessPromotion promotion) {
+    if (!mounted ||
+        state.userId != promotion.account ||
+        state.activeBusinessId != promotion.localId) {
+      return;
+    }
+    state = state.copyWith(activeBusinessId: promotion.serverId);
+  }
 
   void _requireAuthenticatedAccount() {
     final session = _auth.currentSession;
@@ -498,6 +514,7 @@ class AuthController extends StateNotifier<AuthState> {
   void dispose() {
     _sessionExpiryTimer?.cancel();
     _authEventSubscription?.cancel();
+    _promotionSubscription.cancel();
     super.dispose();
   }
 
